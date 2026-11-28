@@ -1,5 +1,6 @@
 {{#if hero}}
-<section class="hero{{hero.bg_class}}">
+<section class="hero{{hero.bg_class}}{{#if hero_bg}} has-banner-bg{{/if}}">
+  {{{hero_bg}}}
   <div class="container hero-grid">
     <div class="hero-copy">
       {{#if hero.eyebrow}}<span class="eyebrow eyebrow-pill">{{hero.eyebrow}}</span>{{/if}}
@@ -24,12 +25,12 @@
 {{/if}}
 
 {{#if banner}}
-<link rel="stylesheet" href="/static/css/ad-slider.css">
 <div class="container banner-ad">{{{banner.html}}}</div>
-<script src="/static/js/ad-slider.js" defer></script>
 {{/if}}
 
 {{#each sections}}
+  {{{banner_before}}}
+  {{#if banner_bg}}<div class="banner-bg-wrap">{{{banner_bg}}}{{/if}}
   {{#if is_stats}}{{> components/section-stats}}{{/if}}
   {{#if is_text}}{{> components/section-text}}{{/if}}
   {{#if is_features}}{{> components/section-features}}{{/if}}
@@ -44,4 +45,6 @@
   {{#if is_faq}}{{> components/section-faq}}{{/if}}
   {{#if is_cta}}{{> components/section-cta}}{{/if}}
   {{#if is_contact}}{{> components/section-contact}}{{/if}}
+  {{#if banner_bg}}</div>{{/if}}
+  {{{banner_after}}}
 {{/each}}

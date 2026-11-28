@@ -15,6 +15,7 @@
 import { renderTemplate } from "./template.js";
 import { ASSET_VERSION } from "../perf/asset-version.js";
 import { renderCookieBanner } from "../cookie-consent.js";
+import { loadPageBanners, decorateSections, NO_BANNERS } from "../banner-slots.js";
 
 const CSP = [
   "default-src 'self'",
@@ -53,7 +54,13 @@ export function textResponse(body, contentType, { status = 200, cacheControl = P
 
 export async function renderPage(ctx, { template, data = {}, head = "", status = 200, bodyClass = "", cacheControl = null, form = false }) {
   const { env, siteCtx, url } = ctx;
-  const view = { ...data, site: siteCtx.site, icons: siteCtx.icons, ui: siteCtx.ui };
+  // Banners staff placed on this page (above / below the header, above the footer, behind the hero, around homepage sections).
+  // One fail-soft read with a short timeout: a page always renders, with or without them.
+  const banners = status === 200
+    ? await Promise.race([loadPageBanners(env, { template, path: url.pathname }), new Promise((resolve) => setTimeout(() => resolve(NO_BANNERS), 1500))])
+    : NO_BANNERS;
+  const pageData = template === "home" && Array.isArray(data.sections) ? { ...data, sections: decorateSections(data.sections, banners), hero_bg: banners.hero_background } : data;
+  const view = { ...pageData, site: siteCtx.site, icons: siteCtx.icons, ui: siteCtx.ui };
   const content = await renderTemplate(env, `pages/${template}`, view);
   const rendered = await renderTemplate(env, "layout/base", {
     site: siteCtx.site,
@@ -62,6 +69,10 @@ export async function renderPage(ctx, { template, data = {}, head = "", status =
     head_html: head,
     cookie_banner_html: renderCookieBanner(env, siteCtx.ui),
     content,
+    banner_above_header: banners.page.above_header,
+    banner_below_header: banners.page.below_header,
+    banner_above_footer: banners.page.above_footer,
+    has_banners: banners.has || Boolean(data.banner),
     body_class: bodyClass,
     show_brand_strip: bodyClass === "page-home",
     current_path: url.pathname

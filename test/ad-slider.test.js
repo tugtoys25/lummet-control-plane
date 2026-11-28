@@ -146,7 +146,7 @@ describe('staff editor', () => {
     assert.match(await (await call('GET', '/cms/advertisements/new')).text(), /Save first, then open the advertisement to build its slider/);
     assert.ok(!(await (await call('GET', '/cms/brands/new')).text()).includes('adSliderEditor'));
     const other = await newAd(db, { placement: 'homepage_sidebar' });
-    assert.match(await (await call('GET', `/cms/advertisements/${other}/edit`)).text(), /Only the placement/);
+    assert.match(await (await call('GET', `/cms/advertisements/${other}/edit`)).text(), /id="adSlotsList"/);
   });
   test('save, reload, reorder; numbers survive a save; bad input is refused with reasons and writes nothing', async () => {
     const { env, db, call } = await setup(); const id = await newAd(db);

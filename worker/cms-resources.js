@@ -173,7 +173,7 @@ export const CMS_RESOURCES = {
     orderBy: "sort_order, name",
     fields: [
       { name: "name", label: "Name", type: "text", required: true },
-      { name: "placement", label: "Placement", type: "select", options: ["homepage_hero", "homepage_banner", "homepage_sidebar", "homepage_footer"] },
+      { name: "placement", label: "Placement", type: "select", options: ["slots", "homepage_banner"], optionLabels: { slots: "Wherever I place it (see “Where it shows” below)", homepage_banner: "Classic: homepage, under the hero" }, hint: "Use “Wherever I place it” for a reusable banner: it can be shown above or below the header, behind the hero, around homepage sections, or on any page." },
       { name: "image_url", label: "Image URL", type: "text" },
       { name: "link_url", label: "Link URL", type: "text" },
       { name: "alt_text", label: "Alt text", type: "text" },

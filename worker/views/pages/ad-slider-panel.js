@@ -7,7 +7,7 @@ import * as repo from "../../repositories/ad-slider.js";
 import * as media from "../../platform-media.js";
 import { DEFAULTS, LIMITS, CHOICES, normalizeSettings, renderAdSlider } from "../../ad-slider.js";
 
-const STYLE = `
+export const PANEL_STYLE = `
 .adx { margin-top: 20px; }
 .adx h2 { margin: 0 0 4px; font-size: 18px; } .adx h3 { margin: 18px 0 8px; font-size: 15px; }
 .adx .hint { margin: 0 0 12px; color: var(--text-dim); font-size: 13px; }
@@ -44,10 +44,9 @@ export async function adSliderPanel(env, ad) {
   const data = { adId: ad.id, settings: normalizeSettings(slider.settings), slides: slider.slides.map(({ position, ...s }) => s), stats, defaults: DEFAULTS, limits: LIMITS, choices: CHOICES, mediaOk: media.storageConfigured(env) };
   const json = JSON.stringify(data).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
   const preview = renderAdSlider({ ad, slides: slider.slides, settings: slider.settings, preview: true, now: null });
-  const live = ad.placement === "homepage_banner";
   return `<section class="card adx" aria-labelledby="adxTitle">
   <h2 id="adxTitle">Slider</h2>
-  <p class="hint">Add several pictures to this advertisement. They rotate on their own, every slide can link somewhere, and each slide is counted separately.${live ? "" : ` <strong>Only the placement “homepage_banner” is shown on the site today; this advertisement's placement is “${escapeHtml(ad.placement || "")}”.</strong>`}</p>
+  <p class="hint">Add several pictures to this advertisement. They rotate on their own, every slide can link somewhere, and each slide is counted separately.</p>
   <div class="adx-stats" aria-label="Numbers">
     <div class="adx-stat"><b>${stats.total.views}</b><span>views (all time)</span></div><div class="adx-stat"><b>${stats.total.clicks}</b><span>clicks (all time)</span></div>
     <div class="adx-stat"><b>${pct(stats.total.clicks, stats.total.views)}</b><span>click rate</span></div><div class="adx-stat"><b>${stats.last7.views} / ${stats.last7.clicks}</b><span>views / clicks, last 7 days</span></div>
@@ -63,7 +62,7 @@ export async function adSliderPanel(env, ad) {
   </div>
   <script type="application/json" id="adSliderData">${json}</script>
   <link rel="stylesheet" href="/static/css/ad-slider.css">
-  <style>${STYLE}</style>
+  <style>${PANEL_STYLE}</style>
   <script nonce="${nonceToken()}">${AD_SLIDER_CLIENT}</script>
 </section>`;
 }

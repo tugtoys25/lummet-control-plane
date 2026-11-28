@@ -49,6 +49,11 @@ import { createDeploymentService } from "./deployments.js";
 import { createSiteTeardownService } from "./site-teardown.js";
 
 export const JOB_TYPE = "site_hosting_transfer";
+/** " - the site is held in maintenance mode (suspended)": what a 503 from the tenant's own gate means, when it says so. */
+function whyHeld(health) {
+  return health && health.access ? `, held by the site's maintenance gate: ${String(health.access).slice(0, 20)}` : "";
+}
+
 export const COPY_JOB_TYPE = "site_hosting_copy";
 export const COPY_STEPS = ["provision", "deploy", "copy_media", "copy_kv", "copy_database", "finalize"];
 export const TRANSFER_STEPS = ["validate", "create_resources", "copy_media", "copy_kv", "deploy_target", "cutover"];
@@ -304,7 +309,7 @@ export function createTransferService(infra, { templateService = tenantTemplate,
           spend();
           const url = state.progress.healthUrl || customHosting.healthUrl(ctx, names.workerName, "/");
           const health = await infra.checkHealth(ctx.cfEnv, { url });
-          if (!health.ok) throw new Error(`the copy in your account did not answer at ${url} with the imported data (status ${health.statusCode ?? "unreachable"}); the site keeps running on Lummet`);
+          if (!health.ok) throw new Error(`the copy in your account did not answer at ${url} with the imported data (status ${health.statusCode ?? "unreachable"}${whyHeld(health)}); the site keeps running on Lummet`);
           c.phase = "switch"; await save();
         }
         if (c.phase === "switch") {
@@ -570,7 +575,7 @@ export function createTransferService(infra, { templateService = tenantTemplate,
       const t = await sites.getSite(env, targetSite.id);
       const url = `https://${t.primary_domain}/`;
       const health = await infra.checkHealth(ctx.cfEnv, { url });
-      if (!health.ok) throw new Error(`the copy did not answer at ${url} after the data was copied (status ${health.statusCode ?? "unreachable"})`);
+      if (!health.ok) throw new Error(`the copy did not answer at ${url} after the data was copied (status ${health.statusCode ?? "unreachable"}${whyHeld(health)})`);
       // The new site starts from the copied configuration: the first-run wizard planned for a blank site is marked done.
       if (state.progress.setupRequestId) await setupRepo.setOutcome(env, state.progress.setupRequestId, "applied", null).catch(() => {});
       return { host: t.primary_domain };

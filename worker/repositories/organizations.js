@@ -11,3 +11,12 @@ export async function findPendingInvitationByEmail(env, organizationId, email, n
     `SELECT id FROM organization_invitations WHERE organization_id = ? AND lower(email) = ? AND status = 'pending' AND expires_at > ? LIMIT 1`
   ).bind(organizationId, String(email || '').trim().toLowerCase(), nowIso).first();
 }
+
+/** How many open (not closed) organizations this user owns; used for the per-account creation limit. */
+export async function countOwnedOpenOrganizations(env, userId) {
+  const row = await env.LUMMET_DB.prepare(
+    `SELECT COUNT(*) c FROM organization_users ou JOIN organizations o ON o.id = ou.organization_id
+     WHERE ou.user_id = ? AND ou.role = 'owner' AND o.status != 'closed'`
+  ).bind(userId).first();
+  return row?.c || 0;
+}

@@ -37,6 +37,7 @@ export function renderAccountPage({ customer, ownedOrganizations, isSsoManaged }
         <thead><tr><th>Organization</th><th>Status</th><th></th></tr></thead>
         <tbody>${orgRows}</tbody>
       </table>
+      <p style="margin-top:12px;"><a class="btn" href="/app/organizations/new">+ New organization</a></p>
     </div>
 
     <div class="card">

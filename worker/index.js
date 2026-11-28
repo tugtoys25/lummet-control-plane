@@ -58,6 +58,8 @@ import { observe } from "./observability.js";
 import * as healthRepo from "./repositories/health.js";
 import * as adSlider from "./ad-slider.js";
 import * as adSliderRepo from "./repositories/ad-slider.js";
+import * as slotsRepo from "./repositories/banner-slots.js";
+import * as bannerSlots from "./banner-slots.js";
 import * as requestErrorsRepo from "./repositories/request-errors.js";
 import * as organizationsRepo from "./repositories/organizations.js";
 import * as tenantLinks from "./tenant-links.js";
@@ -5880,6 +5882,50 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
           await adSliderRepo.saveSlider(env, Number(adTarget.id), checked.settings, checked.slides);
           await logAudit(env, { adminId: admin.id, tenantId: null, endpoint: path, method, resource: "lummet_ad_slider", resourceId: adTarget.id, action: "update", success: true, statusCode: 200, requestId, ipHash });
           return json({ success: true, slides: checked.slides.length });
+        }
+      }
+
+      // Banner slots: where a banner shows (from the banner), the banners around a homepage section (from the section), quick-create.
+      {
+        const slotsSave = method === "POST" ? matchPath("/cms/advertisements/:id/slots", path) : null;
+        const sectionSave = method === "POST" ? matchPath("/cms/homepage_sections/:id/banners", path) : null;
+        const quick = method === "POST" && path === "/cms/advertisements/quick";
+        if (slotsSave || sectionSave || quick) {
+          const guard = quick ? await requirePermission("cms", "advertisements", "create") : slotsSave ? await requirePermission("cms", "advertisements", "update") : await requirePermission("cms", "homepage_sections", "update");
+          if (guard) return guard;
+          let body = null;
+          try { const text = await request.text(); body = text.length <= 50000 ? JSON.parse(text) : null; } catch (_) { body = null; }
+          const audit = (resource, resourceId, action, ok, status, err) => logAudit(env, { adminId: admin.id, tenantId: null, endpoint: path, method, resource, resourceId, action, success: ok, statusCode: status, errorMessage: err || null, requestId, ipHash });
+          if (quick) {
+            const name = String(body?.name ?? "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 120);
+            if (!name) return json({ success: false, error: "name_required" }, 422);
+            const id = await slotsRepo.createDraftBanner(env, name);
+            await audit("lummet_advertisements", String(id), "create", Boolean(id), id ? 200 : 500);
+            return id ? json({ success: true, id }) : json({ success: false, error: "could_not_create" }, 500);
+          }
+          if (slotsSave) {
+            const adId = /^\d+$/.test(slotsSave.id) ? Number(slotsSave.id) : 0;
+            if (!adId || !(await adSliderRepo.adExists(env, adId))) return json({ success: false, error: "not_found" }, 404);
+            const checked = bannerSlots.validateSlots(body?.slots);
+            if (!checked.ok) return json({ success: false, errors: checked.errors }, 422);
+            await slotsRepo.replaceSlotsOfAd(env, adId, checked.slots);
+            await audit("lummet_banner_slots", String(adId), "update", true, 200);
+            return json({ success: true, places: checked.slots.length });
+          }
+          const sectionId = /^\d+$/.test(sectionSave.id) ? Number(sectionSave.id) : 0;
+          const sectionKey = sectionId ? await slotsRepo.sectionExists(env, sectionId) : null;
+          if (!sectionKey) return json({ success: false, error: "not_found" }, 404);
+          const picks = {}; const wanted = [];
+          for (const loc of bannerSlots.SECTION_LOCATIONS) {
+            const v = body?.[loc]; if (v === null || v === undefined || v === "") { picks[loc] = null; continue; }
+            if (!Number.isInteger(v) || v < 1) return json({ success: false, errors: ["Choose a banner from the list."] }, 422);
+            picks[loc] = v; wanted.push(v);
+          }
+          const known = await slotsRepo.adIdsThatExist(env, wanted);
+          if (wanted.some((id) => !known.has(id))) return json({ success: false, errors: ["One of the banners no longer exists. Reload the page."] }, 422);
+          await slotsRepo.setSectionSlots(env, sectionKey, picks);
+          await audit("lummet_banner_slots", sectionKey, "update", true, 200);
+          return json({ success: true });
         }
       }
 

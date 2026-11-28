@@ -68,3 +68,18 @@
   .ad-sl.is-ready .ad-slide, .ad-sl__arrow, .ad-sl__dot::before { transition: none; }
   .ad-sl.is-ready .ad-slide.is-active .ad-sl__text > *, .ad-sl--kenburns.is-ready .ad-slide.is-active .ad-sl__img, .ad-sl__bar.is-run { animation: none; }
 }
+
+/* ---- Banner slots: banners placed above / below the header, above the footer, around and behind homepage sections ---- */
+.banner-slot { margin-block: 12px; }
+.banner-slot--full { margin-block: 0; }
+.banner-slot--full .ad-sl { border-radius: 0; }
+.banner-slot .ad-sl { margin: 0; }
+/* a banner behind a section or the hero: a quiet backdrop, never a link, with a scrim so the section's text stays readable */
+.banner-bg-wrap, .hero.has-banner-bg { position: relative; isolation: isolate; overflow: hidden; }
+.banner-bg-wrap > :not(.ad-bg), .hero.has-banner-bg > :not(.ad-bg) { position: relative; z-index: 1; }
+.banner-bg-wrap > section, .hero.has-banner-bg { background: transparent; }
+.ad-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.ad-bg .ad-sl { position: absolute; inset: 0; border-radius: 0; }
+.ad-bg .ad-sl__stage { position: absolute; inset: 0; aspect-ratio: auto; }
+.ad-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(15, 23, 42, .55), rgba(15, 23, 42, .72)); }
+.banner-bg-wrap > section, .banner-bg-wrap > section :is(h1, h2, h3, p, li, .eyebrow, .lede), .hero.has-banner-bg :is(h1, h2, h3, p, li, .eyebrow, .lede) { color: #fff; }

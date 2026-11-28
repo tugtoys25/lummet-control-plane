@@ -11,6 +11,7 @@
 
 import { getCmsResourceConfig } from "./cms-resources.js";
 import * as adSliderRepo from "./repositories/ad-slider.js";
+import * as slotsRepo from "./repositories/banner-slots.js";
 
 function isUniqueConstraintError(err) {
   return /UNIQUE constraint failed/i.test(String(err?.message || err));
@@ -141,8 +142,10 @@ export async function deleteCmsRecord(env, resourceKey, id) {
   const config = getCmsResourceConfig(resourceKey);
   if (!config) return { ok: false, status: 404, error: "unknown_resource" };
 
+  const sectionKey = resourceKey === "homepage_sections" ? await slotsRepo.sectionExists(env, id).catch(() => null) : null;
   await env.LUMMET_DB.prepare(`DELETE FROM ${config.table} WHERE id = ?`).bind(id).run();
-  if (resourceKey === "advertisements") await adSliderRepo.purge(env, id).catch(() => {}); // slides, settings and numbers go with the advertisement
+  if (resourceKey === "advertisements") { await adSliderRepo.purge(env, id).catch(() => {}); await slotsRepo.purgeSlotsOfAd(env, id).catch(() => {}); } // slides, settings, numbers and places go with the advertisement
+  if (sectionKey) await slotsRepo.purgeSlotsOfSection(env, sectionKey).catch(() => {}); // a deleted section no longer has banners around it
   return { ok: true };
 }
 

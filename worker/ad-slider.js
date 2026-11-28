@@ -110,19 +110,20 @@ export function slidesOf(ad, stored, now = Date.now()) {
 }
 
 function slideHtml(s, i, n, o) {
-  const href = linkOf(s.url), name = s.title || s.alt || "", label = name || `Slide ${i + 1}`;
+  const bg = o.mode === "background"; // decorative backdrop: picture only, not a link, no text, hidden from screen readers
+  const href = bg ? "" : linkOf(s.url), name = s.title || s.alt || "", label = name || `Slide ${i + 1}`;
   const pic = pictureOf(s.image); if (!pic) return "";
   const mob = pictureOf(s.image_mobile);
   const loading = o.eager && i === 0 ? ' fetchpriority="high" decoding="async"' : ' loading="lazy" fetchpriority="low" decoding="async"';
   const source = mob ? `<source media="(max-width: 640px)" srcset="${esc(mob)}" width="800" height="${o.mh}">` : "";
   // "Show the whole picture": the same picture, blurred and cropped, fills whatever the contained one leaves free (same URL, no extra download)
   const fill = o.cfg.fit === "contain" ? `<picture class="ad-sl__bgpic" aria-hidden="true">${source}<img class="ad-sl__bg" src="${esc(pic)}" alt="" width="1600" height="${o.h}" loading="lazy" fetchpriority="low" decoding="async"></picture>` : "";
-  const picture = `${fill}<picture class="ad-sl__pic">${source}<img class="ad-sl__img" src="${esc(pic)}" alt="${esc(s.alt || s.title || "")}" width="1600" height="${o.h}"${loading}></picture>`;
+  const picture = `${fill}<picture class="ad-sl__pic">${source}<img class="ad-sl__img" src="${esc(pic)}" alt="${bg ? "" : esc(s.alt || s.title || "")}" width="1600" height="${o.h}"${loading}></picture>`;
   const cta = s.cta_label || "";
   const showText = s.title || s.subtitle || s.badge || (cta && href);
   const pos = CHOICES.text_pos.includes(s.text_pos) ? s.text_pos : "left";
-  const text = showText ? `<span class="ad-sl__shade" aria-hidden="true"></span><span class="ad-sl__text ad-sl__text--${pos}">${s.badge ? `<span class="ad-sl__badge">${esc(s.badge)}</span>` : ""}${s.title ? `<strong class="ad-sl__h">${esc(s.title)}</strong>` : ""}${s.subtitle ? `<span class="ad-sl__sub">${esc(s.subtitle)}</span>` : ""}${cta && href ? `<span class="ad-sl__cta">${esc(cta)}</span>` : ""}</span>` : "";
-  const tag = o.cfg.ad_label || s.sponsored ? `<span class="ad-sl__ad">${esc(o.cfg.ad_text)}</span>` : "";
+  const text = showText && !bg ? `<span class="ad-sl__shade" aria-hidden="true"></span><span class="ad-sl__text ad-sl__text--${pos}">${s.badge ? `<span class="ad-sl__badge">${esc(s.badge)}</span>` : ""}${s.title ? `<strong class="ad-sl__h">${esc(s.title)}</strong>` : ""}${s.subtitle ? `<span class="ad-sl__sub">${esc(s.subtitle)}</span>` : ""}${cta && href ? `<span class="ad-sl__cta">${esc(cta)}</span>` : ""}</span>` : "";
+  const tag = !bg && (o.cfg.ad_label || s.sponsored) ? `<span class="ad-sl__ad">${esc(o.cfg.ad_text)}</span>` : "";
   const target = href && (s.new_tab || external(href)) ? ' target="_blank"' : "";
   const rel = href && external(href) ? "sponsored noopener" : href && s.sponsored ? "sponsored" : ""; // an external advertisement link is always marked as paid
   const named = name || s.subtitle || s.badge || (cta && href);
@@ -131,27 +132,31 @@ function slideHtml(s, i, n, o) {
     : `<div class="ad-sl__link">${picture}${text}${tag}</div>`;
   const dur = Number(s.duration) > 0 ? ` data-dur="${Math.round(Number(s.duration) * 1000)}"` : "";
   const win = (ms(s.start_at) ? ` data-start="${ms(s.start_at)}"` : "") + (ms(s.end_at) ? ` data-end="${ms(s.end_at)}"` : "");
-  return `<li class="ad-slide${i === 0 ? " is-active" : ""}" data-ad-slide data-sid="${esc(s.key)}" data-title="${esc(label)}"${dur}${win} role="group" aria-roledescription="slide" aria-label="${i + 1} of ${n}: ${esc(label)}"${i ? " hidden" : ""}>${box}</li>`;
+  const roles = bg ? "" : ` role="group" aria-roledescription="slide" aria-label="${i + 1} of ${n}: ${esc(label)}"`;
+  return `<li class="ad-slide${i === 0 ? " is-active" : ""}" data-ad-slide data-sid="${esc(s.key)}" data-title="${esc(label)}"${dur}${win}${roles}${i ? " hidden" : ""}>${box}</li>`;
 }
 
 /** Complete markup of the slider. Returns "" when there is nothing to show. */
-export function renderAdSlider({ ad, slides, settings, now = Date.now(), preview = false, label = "" }) {
+export function renderAdSlider({ ad, slides, settings, now = Date.now(), preview = false, label = "", mode = "inline" }) {
   const shown = slidesOf(ad, slides, now);
+  const bg = mode === "background";
   const cfg = normalizeSettings(settings);
+  if (bg) Object.assign(cfg, { arrows: false, nav: "none", counter: false, progress: false, ad_label: false, swipe: false, keyboard: false, pause_hover: false, overlay: "none", fit: "cover" });
   const [rw, rh] = cfg.ratio.split(":").map(Number), [mw, mh] = (cfg.mobile_ratio === "same" ? cfg.ratio : cfg.mobile_ratio).split(":").map(Number);
-  const o = { cfg, eager: true, h: Math.round((1600 * rh) / rw), mh: Math.round((800 * mh) / mw) };
+  const o = { cfg, mode, eager: !bg, h: Math.round((1600 * rh) / rw), mh: Math.round((800 * mh) / mw) };
   const lis = shown.map((s, i) => slideHtml(s, i, shown.length, o)).filter(Boolean);
   if (!lis.length) return "";
   const n = lis.length, multi = n > 1, uid = `ad-sl-${Number(ad?.id) || 0}`;
   const items = shown.filter((s) => pictureOf(s.image));
   const dots = multi && cfg.nav !== "none" ? `<div class="ad-sl__nav" role="group" aria-label="Choose a slide">${items.map((s, i) => `<button type="button" class="ad-sl__dot" data-ad-dot="${i}" aria-label="Slide ${i + 1}${s.title || s.alt ? `: ${esc(s.title || s.alt)}` : ""}" aria-current="${i === 0 ? "true" : "false"}"></button>`).join("")}</div>` : "";
   const arrows = multi && cfg.arrows ? `<button type="button" class="ad-sl__arrow" data-ad-prev aria-controls="${uid}-s" aria-label="Previous slide">‹</button><button type="button" class="ad-sl__arrow" data-ad-next aria-controls="${uid}-s" aria-label="Next slide">›</button>` : "";
-  const ctrl = multi ? `<div class="ad-sl__ctrl">${cfg.counter ? `<span class="ad-sl__count" data-ad-count aria-hidden="true">1 / ${n}</span>` : ""}${cfg.autoplay ? `<button type="button" class="ad-sl__play" data-ad-play aria-controls="${uid}-s" aria-label="Pause automatic slide show"></button>` : ""}</div>` : "";
+  const ctrl = multi && !bg ? `<div class="ad-sl__ctrl">${cfg.counter ? `<span class="ad-sl__count" data-ad-count aria-hidden="true">1 / ${n}</span>` : ""}${cfg.autoplay ? `<button type="button" class="ad-sl__play" data-ad-play aria-controls="${uid}-s" aria-label="Pause automatic slide show"></button>` : ""}</div>` : "";
   const bar = multi && cfg.autoplay ? `<span class="ad-sl__bar" data-ad-bar aria-hidden="true"></span>` : "";
   const cls = ["ad-sl", `ad-sl--${cfg.transition}`, `ad-sl--ov-${cfg.overlay}`, `ad-sl--nav-${cfg.nav}`, cfg.fit === "contain" ? "ad-sl--contain" : "", cfg.progress ? "ad-sl--prog" : ""].filter(Boolean).join(" ");
   const data = `data-ad-slider data-ad="${Number(ad?.id) || 0}" data-auto="${multi && cfg.autoplay ? 1 : 0}" data-interval="${cfg.interval * 1000}" data-speed="${cfg.speed}" data-hover="${cfg.pause_hover ? 1 : 0}" data-loop="${cfg.loop ? 1 : 0}" data-swipe="${cfg.swipe ? 1 : 0}" data-keys="${cfg.keyboard ? 1 : 0}"${preview ? ' data-preview="1"' : ""}`;
   const vars = `--ad-ratio:${ratioCss(cfg.ratio)};--ad-ratio-m:${ratioCss(cfg.mobile_ratio === "same" ? cfg.ratio : cfg.mobile_ratio)};--ad-speed:${cfg.speed}ms`;
-  const out = `<div class="${cls}" ${data} role="region" aria-roledescription="carousel" aria-label="${esc(label || ad?.name || "Featured")}" style="${vars}">${ctrl}<div class="ad-sl__stage"><ul class="ad-sl__slides" id="${uid}-s" aria-live="off">${lis.join("")}</ul>${arrows}${dots}${bar}</div></div>`;
+  const aria = bg ? 'aria-hidden="true"' : `role="region" aria-roledescription="carousel" aria-label="${esc(label || ad?.name || "Featured")}"`;
+  const out = `<div class="${cls}${bg ? " ad-sl--bg" : ""}" ${data}${bg ? " data-bg=\"1\"" : ""} ${aria} style="${vars}">${ctrl}<div class="ad-sl__stage"><ul class="ad-sl__slides" id="${uid}-s" aria-live="off">${lis.join("")}</ul>${arrows}${dots}${bar}</div></div>`;
   return out; // the stylesheet and script are linked by public/templates/pages/home.html (scripts are never written from worker code, see test/csp.test.js)
 }
 

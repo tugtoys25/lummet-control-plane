@@ -23,6 +23,7 @@
   document.addEventListener("visibilitychange", function () { if (document.hidden) flush(); });
 
   function init(root) {
+    if (root.getAttribute("data-ad-ready")) return; root.setAttribute("data-ad-ready", "1"); // never start twice
     var preview = root.getAttribute("data-preview") === "1", ad = preview ? 0 : root.getAttribute("data-ad");
     var now = Date.now(), slides = $$(root, "[data-ad-slide]"), dots = $$(root, "[data-ad-dot]");
     // pages can be cached for a while: drop slides whose own start / end window is not open right now

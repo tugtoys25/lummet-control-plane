@@ -23,6 +23,7 @@ import { nonceToken } from "../../csp.js";
 import * as publicSiteRepo from "../../repositories/public-site.js";
 import * as marketImages from "../../aftermarket-images.js";
 import { adSliderPanel } from "./ad-slider-panel.js";
+import { adSlotsPanel, sectionBannersPanel } from "./banner-slots-panels.js";
 
 // The two lists whose items can carry images (uploaded here by staff, or by the seller in the portal).
 const IMAGE_KINDS = { listings: "listing", aftermarket_domains: "domain" };
@@ -224,7 +225,9 @@ export async function renderCmsForm(env, admin, resourceKey, id, formError, flas
       </div>
     </form>
     ${id && resourceKey === "advertisements" ? await adSliderPanel(env, record) : ""}
-    ${id ? await imagesPanel(env, resourceKey, id) : `${IMAGE_KINDS[resourceKey] ? `<p class="muted">Save first, then open the item to add images.</p>` : resourceKey === "advertisements" ? `<p class="muted">Save first, then open the advertisement to build its slider.</p>` : ""}`}`;
+    ${id && resourceKey === "advertisements" ? await adSlotsPanel(env, record) : ""}
+    ${id && resourceKey === "homepage_sections" ? await sectionBannersPanel(env, record) : ""}
+    ${id ? await imagesPanel(env, resourceKey, id) : `${IMAGE_KINDS[resourceKey] ? `<p class="muted">Save first, then open the item to add images.</p>` : resourceKey === "advertisements" ? `<p class="muted">Save first, then open the advertisement to build its slider.</p>` : resourceKey === "homepage_sections" ? `<p class="muted">Save first, then open the section to place banners above, below or behind it.</p>` : ""}`}`;
 
   return renderShell({ title: `${id ? "Edit" : "New"} ${config.label}`, activeKey, admin, bodyHtml: body, env });
 }

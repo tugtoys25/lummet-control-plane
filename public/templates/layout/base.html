@@ -20,19 +20,24 @@
   <link rel="stylesheet" href="/static/css/base.css">
   <link rel="stylesheet" href="/static/css/components.css">
   <link rel="stylesheet" href="/static/css/pages.css">
+  {{#if has_banners}}<link rel="stylesheet" href="/static/css/ad-slider.css">{{/if}}
   {{#if site.accent_css}}<style>{{{site.accent_css}}}</style>{{/if}}
 </head>
 <body id="top" class="{{body_class}}">
   <a class="skip-link" href="#main">{{ui.skip_to_content}}</a>
+  {{{banner_above_header}}}
   {{> layout/announce}}
   {{> layout/header}}
+  {{{banner_below_header}}}
   {{#if show_brand_strip}}{{#if site.has_brand_strip}}{{> components/brand-strip}}{{/if}}{{/if}}
   <main id="main">
     {{{content}}}
+    {{{banner_above_footer}}}
   </main>
   {{> layout/footer}}
   {{#if cookie_banner_html}}{{{cookie_banner_html}}}
   <script src="/static/js/cookie-consent.js" defer></script>{{/if}}
+  {{#if has_banners}}<script src="/static/js/ad-slider.js" defer></script>{{/if}}
   <script src="/static/js/nav.js" defer></script>
   <script src="/static/js/session.js" defer></script>
   <script src="/static/js/reveal.js" defer></script>

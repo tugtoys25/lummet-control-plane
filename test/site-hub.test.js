@@ -40,7 +40,9 @@ test('Sites page: a card per site with Open dashboard / View site / Manage; the 
   assert.match(r.text, new RegExp(`href="/app/sites/${id}"`));
   assert.match(r.text, /Open dashboard/); assert.match(r.text, /https:\/\/main\.example\.com\/en\/dashboard/);
   assert.match(r.text, /Alpha &lt;b&gt;/); assert.doesNotMatch(r.text, /Alpha <b>/);
-  assert.match(r.text, /id="sites-live"/); assert.match(r.text, /id="create-site-form"/);
+  assert.match(r.text, /id="sites-live"/);
+  // the create form is its own page; the list only has the button
+  assert.match(r.text, /id="create-site-link" href="\/app\/sites\/new"/); assert.doesNotMatch(r.text, /id="create-site-form"/);
 });
 
 test('single-site page: details, dashboard access, domains, releases, grow links; only this organization\'s sites', async () => {
@@ -87,7 +89,10 @@ test('single-site page: every inline script parses (no broken quoting)', async (
 // ---- Create-site wizard (progressive enhancement over the original form) ----
 test('create form: three steps, original ids kept, usage line shown; at the plan limit the form is hidden and Billing is offered', async () => {
   const e = env(); const o = await org(e, 'wiz@example.com');
-  const r = await call(e, 'GET', '/app/sites', null, o.cookie);
+  // with no sites yet the form is right on the Sites page; the dedicated create page has it too
+  const first = await call(e, 'GET', '/app/sites', null, o.cookie);
+  assert.match(first.text, /id="create-site-form"/); assert.doesNotMatch(first.text, /id="create-site-link"/);
+  const r = await call(e, 'GET', '/app/sites/new', null, o.cookie);
   for (const id of ['create-site-form', 'site-name', 'site-product', 'site-subdomain', 'site-preset', 'wiz-next', 'wiz-back', 'wiz-submit', 'wiz-review']) assert.match(r.text, new RegExp(`id="${id}"`), id);
   assert.equal((r.text.match(/class="wiz-step"/g) || []).length, 3);
   assert.match(r.text, /Review and create/);
@@ -95,7 +100,7 @@ test('create form: three steps, original ids kept, usage line shown; at the plan
   for (const s of scripts) assert.doesNotThrow(() => new vm.Script(s));
   // the starter plan allows one site (migration 0007): after creating one, the form is replaced by an upgrade prompt
   await site(e, o);
-  const full = await call(e, 'GET', '/app/sites', null, o.cookie);
+  const full = await call(e, 'GET', '/app/sites/new', null, o.cookie);
   assert.match(full.text, /<strong>1 of 1<\/strong> site used/);
   assert.match(full.text, /used all the sites your plan includes/);
   assert.match(full.text, /<form id="create-site-form" hidden>/);
@@ -113,4 +118,41 @@ test('single-site page lists the same three kinds of domains as the Domains page
   for (const h of ['level.casino', 'www.example.com', 'shop.example.com', 'zone-&lt;b&gt;.com']) assert.ok(html.includes(h), h);
   assert.ok(!html.includes('zone-<b>.com'));
   assert.ok(!html.includes('No custom domains yet.'));
+});
+
+// ---- Create site on its own page; compact, searchable list for big organizations ----
+import { renderSitesPage, SITES_CARD_LIMIT, SITES_PAGE_SIZE } from '../worker/views/customer-pages/sites.js';
+const mkSites = (n, status = 'active') => Array.from({ length: n }, (_, i) => ({ id: `s${i}`, name: `Site ${i}`, product_name: 'News', status, primary_domain: `s${i}.example.com`, app_version: '1.0.0' }));
+const prod = [{ id: 'p1', name: 'Casino News' }];
+const scriptsOf = (h) => [...h.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].filter((m) => !/src=/.test(m[0])).map((m) => m[1]);
+
+test('/app/sites/new: the create page has the wizard and no sites table; it is not mistaken for a site id; non-managers go back to the list', async () => {
+  const e = env(); const o = await org(e, 'newpage@example.com'); await site(e, o);
+  const r = await call(e, 'GET', '/app/sites/new', null, o.cookie);
+  assert.equal(r.status, 200);
+  assert.match(r.text, /<h1>Create a site<\/h1>/); assert.match(r.text, /id="create-site-form"/); assert.match(r.text, /&larr; All sites/);
+  assert.doesNotMatch(r.text, /id="sites-live"/); assert.doesNotMatch(r.text, /Site not found/);
+  assert.equal((await call(e, 'GET', '/app/sites/new')).status === 200, false, 'needs a login');
+  // after creating, the page sends the person back to the list (the list reloads in place)
+  assert.match(r.text, /location\.href = '\/app\/sites'/);
+});
+
+test('Sites list: up to the card limit shows cards and no toolbar; beyond it a compact table with search, status filter and Show more', () => {
+  const few = renderSitesPage({ sites: mkSites(SITES_CARD_LIMIT), products: prod, canManage: true });
+  assert.match(few, /class="site-cards"/); assert.doesNotMatch(few, /id="sites-toolbar"/);
+  const many = renderSitesPage({ sites: mkSites(SITES_CARD_LIMIT + 1).map((s, i) => ({ ...s, status: i === 0 ? 'failed' : i === 1 ? 'suspended' : i === 2 ? 'provisioning' : 'active' })), products: prod, canManage: true });
+  assert.doesNotMatch(many, /class="site-cards"/);
+  for (const id of ['sites-toolbar', 'sites-q', 'sites-status', 'sites-count', 'sites-more', 'create-site-link']) assert.match(many, new RegExp(`id="${id}"`), id);
+  for (const g of ['failed', 'paused', 'setup', 'active']) assert.match(many, new RegExp(`data-group="${g}"`), g);
+  assert.match(many, new RegExp(`PAGE = ${SITES_PAGE_SIZE}`));
+  assert.doesNotMatch(many, /id="create-site-form"/);
+  for (const s of scriptsOf(many)) assert.doesNotThrow(() => new vm.Script(s));
+});
+
+test('create page script parses and the filter script is absent where there is no table', () => {
+  const html = renderSitesPage({ sites: mkSites(2), products: prod, canManage: true, mode: 'new' });
+  for (const s of scriptsOf(html)) assert.doesNotThrow(() => new vm.Script(s));
+  assert.doesNotMatch(html, /id="sites-toolbar"/);
+  const none = renderSitesPage({ sites: [], products: prod, canManage: true });
+  assert.match(none, /id="create-site-form"/); assert.doesNotMatch(none, /id="create-site-link"/);
 });

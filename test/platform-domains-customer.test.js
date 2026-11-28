@@ -106,12 +106,13 @@ test('changing the default pins sites with no stored domain to the old default, 
 test('page: picker only with a real choice, hidden input with one, live preview text, site address shown, escaping', async () => {
   const products = [{ id: 'prod_casino_news', name: 'Casino news' }];
   const base = { sites: [{ id: 's1', name: 'S', product_name: 'P', status: 'pending', primary_domain: null, app_version: null }], products, canManage: true, siteHosts: { s1: 's.lummet.app' } };
-  const one = renderSitesPage({ ...base, platformDomains: [{ id: 'd1', label: 'Lummet', hostname: 'lummet.app', isDefault: true }] });
-  assert.ok(!one.includes('id="site-domain">') && one.includes('type="hidden" id="site-domain"') && one.includes('s.lummet.app'));
-  const two = renderSitesPage({ ...base, platformDomains: [{ id: 'd1', label: 'Lummet', hostname: 'lummet.app', isDefault: true }, { id: 'd2', label: '<b>X</b>', hostname: 'x.com', isDefault: false }] });
+  const one = renderSitesPage({ ...base, mode: 'new', platformDomains: [{ id: 'd1', label: 'Lummet', hostname: 'lummet.app', isDefault: true }] });
+  assert.ok(!one.includes('id="site-domain">') && one.includes('type="hidden" id="site-domain"'));
+  assert.ok(renderSitesPage({ ...base, platformDomains: [{ id: 'd1', label: 'Lummet', hostname: 'lummet.app', isDefault: true }] }).includes('s.lummet.app'), 'the list shows the site address');
+  const two = renderSitesPage({ ...base, mode: 'new', platformDomains: [{ id: 'd1', label: 'Lummet', hostname: 'lummet.app', isDefault: true }, { id: 'd2', label: '<b>X</b>', hostname: 'x.com', isDefault: false }] });
   assert.ok(two.includes('<select id="site-domain">') && two.includes('value="d1" data-host="lummet.app" selected'));
   assert.ok(two.includes('lummetCheckAddress') && two.includes('platformDomainId = dom.value'));
   assert.ok(!two.includes('<b>X</b>') && two.includes('&lt;b&gt;X&lt;/b&gt;'));
-  const none = renderSitesPage({ ...base, platformDomains: [] });
+  const none = renderSitesPage({ ...base, mode: 'new', platformDomains: [] });
   assert.ok(!none.includes('site-domain"'));
 });

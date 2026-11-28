@@ -3629,7 +3629,7 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
         }
 
         // The single-site page: everything about ONE site (the id is looked up among this organization's sites, never trusted).
-        const siteHubMatch = path.match(/^\/app\/sites\/([^/]+)$/);
+        const siteHubMatch = path === "/app/sites/new" ? null : path.match(/^\/app\/sites\/([^/]+)$/);
         if (siteHubMatch) {
           let hubId = ""; try { hubId = decodeURIComponent(siteHubMatch[1]); } catch { hubId = ""; }
           const hubSites = await sites.listSitesForOrganization(env, activeOrgId);
@@ -3650,7 +3650,10 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
           }));
         }
 
-        if (path === "/app/sites") {
+        if (path === "/app/sites" || path === "/app/sites/new") {
+          const isNewSitePage = path === "/app/sites/new";
+          // The create page is for people who can create sites; everyone else goes back to the list.
+          if (isNewSitePage && !canManage) return redirect("/app/sites");
           // Everything the page needs is read together (it used to be four rounds, one after another). Each read is fail-open: if one
           // fails the page still shows the sites and the plain create form.
           const [{ sitesList, setupViews, siteHosts }, products, platformDomains, customHostingForm] = await Promise.all([
@@ -3666,9 +3669,9 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
           const siteUsage = typeof siteLimit === "number" ? { used: await sites.countActiveSitesForOrganization(env, activeOrgId).catch(() => null), limit: siteLimit } : null;
           return html(
             shell({
-              title: "Sites", activeKey: "sites", customer: portalCustomer,
+              title: isNewSitePage ? "Create a site" : "Sites", activeKey: "sites", customer: portalCustomer,
               organizations: myOrgs, activeOrganizationId: activeOrgId,
-              bodyHtml: renderSitesPage({ sites: sitesList, products, canManage, setupOptions, setupViews, platformDomains, siteHosts, organizationId: activeOrgId, customHosting: customHostingForm, siteUsage })
+              bodyHtml: renderSitesPage({ sites: sitesList, products, canManage, setupOptions, setupViews, platformDomains, siteHosts, organizationId: activeOrgId, customHosting: customHostingForm, siteUsage, mode: isNewSitePage ? "new" : "list" })
             })
           );
         }

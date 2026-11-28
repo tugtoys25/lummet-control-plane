@@ -91,10 +91,12 @@ test('/app/sites: shows the preset select with the default label, the copy selec
   const page = await call(env, 'GET', '/app/sites', { cookie: a.cookie });
   assert.equal(page.status, 200);
   assert.match(page.text, /<th>Setup<\/th>/);
-  assert.match(page.text, /id="site-preset"/);
-  assert.match(page.text, /Recommended for you: /);
-  assert.match(page.text, /id="site-clone"/);
-  assert.match(page.text, /Or copy from my site/);
+  const create = await call(env, 'GET', '/app/sites/new', { cookie: a.cookie });
+  assert.equal(create.status, 200);
+  assert.match(create.text, /id="site-preset"/);
+  assert.match(create.text, /Recommended for you: /);
+  assert.match(create.text, /id="site-clone"/);
+  assert.match(create.text, /Or copy from my site/);
   assert.match(page.text, /Waiting to apply:/);
 });
 

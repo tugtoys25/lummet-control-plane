@@ -73,6 +73,20 @@ function setupSection(options, products) {
 }
 
 /** The table rows. Used by the page and by the live-rows endpoint, so a refresh can never show something the page would not. */
+/** At most this many sites show as cards; beyond it the page is the compact, searchable table only. */
+export const SITES_CARD_LIMIT = 6;
+/** Rows shown at a time in the searchable table (\"Show more\" adds this many). */
+export const SITES_PAGE_SIZE = 25;
+
+/** The filter group of a site: active, paused (paused or suspended), setup (still being set up or deleted), failed. */
+function statusGroup(site) {
+  const st = String(site.status || "");
+  if (st === "active") return "active";
+  if (st === "suspended" || st === "maintenance") return "paused";
+  if (st === "failed") return "failed";
+  return "setup";
+}
+
 export function renderSiteRows({ sites, canManage, setupViews = null, siteHosts = {} }) {
   const views = setupViews && typeof setupViews === "object" ? setupViews : {};
   return sites.length
@@ -81,7 +95,7 @@ export function renderSiteRows({ sites, canManage, setupViews = null, siteHosts 
           const setup = describeSetup(Object.prototype.hasOwnProperty.call(views, site.id) ? views[site.id] : null, site.status);
           const retry = canManage && setup.retry ? ` <button class="btn"${onClick("lummetRetrySetup", [site.id])}>Retry</button>` : "";
           return `
-          <tr id="${escapeHtml(site.id)}">
+          <tr id="${escapeHtml(site.id)}" data-group="${statusGroup(site)}">
             <td><a href="/app/sites/${encodeURIComponent(site.id)}">${escapeHtml(site.name)}</a></td>
             <td>${escapeHtml(site.product_name || "")}</td>
             <td><span class="badge badge-${escapeHtml(site.status)}">${escapeHtml(site.status === "suspended" && site.suspended_by === "customer_user" ? "paused" : site.status)}</span></td>
@@ -101,7 +115,12 @@ export function sitesAreBusy(sites, setupViews = null) {
   return sites.some((s) => SITE_TRANSIENT.has(s.status) || (s.status === "active" && views[s.id]?.status === "pending"));
 }
 
-export function renderSitesPage({ sites, products, canManage, setupOptions = null, setupViews = null, platformDomains = [], siteHosts = {}, organizationId = null, customHosting = null, siteUsage = null }) {
+export function renderSitesPage({ sites, products, canManage, setupOptions = null, setupViews = null, platformDomains = [], siteHosts = {}, organizationId = null, customHosting = null, siteUsage = null, mode = "list" }) {
+  const isNewPage = mode === "new";
+  const liveSites = sites.filter((x) => x.status !== "deleted");
+  const noSites = liveSites.length === 0;
+  // Big organizations get a compact searchable list instead of one card per site.
+  const manySites = liveSites.length > SITES_CARD_LIMIT;
   const rows = renderSiteRows({ sites, canManage, setupViews, siteHosts });
   const liveSrc = organizationId ? `/api/organizations/${encodeURIComponent(organizationId)}/sites/live-rows` : null;
 
@@ -148,10 +167,12 @@ export function renderSitesPage({ sites, products, canManage, setupOptions = nul
     : "";
   // The create form is a 3-step guided flow (start, name and address, review). The fields and ids are the original ones, so the address
   // check, the product-based suggestions and the submit code keep working; without JavaScript all three steps simply show on one page.
-  const createForm = canManage
+  // The form lives on its own page (/app/sites/new). It only shows on the list page when there are no sites yet (nothing to push down).
+  const showForm = canManage && (isNewPage || noSites);
+  const createForm = showForm
     ? `
       <div class="card" id="create-site-card">
-        <h2>Create a site</h2>
+        ${isNewPage ? "" : `<h2>Create a site</h2>`}
         ${usageLine}
         <ol id="wiz-steps" hidden aria-label="Steps" style="display:flex;gap:8px;list-style:none;padding:0;margin:8px 0 12px;flex-wrap:wrap">
           <li data-wiz-dot="1" class="badge">1 · Start</li><li data-wiz-dot="2" class="badge">2 · Name &amp; address</li><li data-wiz-dot="3" class="badge">3 · Review</li>
@@ -197,18 +218,49 @@ export function renderSitesPage({ sites, products, canManage, setupOptions = nul
     : "";
   const deleting = sites.some((x) => x.status === "deleting");
 
-  return `
-    <h1>Sites</h1>
-    <p class="subtitle">Every site this organization owns, and its current lifecycle status.</p>
+  const toolbar = manySites
+    ? `
+    <div class="card" id="sites-toolbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <label for="sites-q" style="position:absolute;left:-9999px">Search sites</label>
+      <input type="search" id="sites-q" placeholder="Search by name, address or product" autocomplete="off" style="flex:1;min-width:200px" />
+      <label for="sites-status" style="position:absolute;left:-9999px">Status</label>
+      <select id="sites-status">
+        <option value="">All statuses</option><option value="active">Active</option><option value="paused">Paused or suspended</option><option value="setup">Setting up</option><option value="failed">Failed</option>
+      </select>
+      <span id="sites-count" class="subtitle" role="status" aria-live="polite"></span>
+    </div>`
+    : "";
+  const showMore = manySites ? `<p><button type="button" class="btn btn-secondary" id="sites-more" hidden>Show more sites</button></p>` : "";
+  const createButton = canManage && !isNewPage && !noSites ? `<a class="btn" id="create-site-link" href="/app/sites/new">Create site</a>` : "";
 
-    ${siteCardsHtml(sites, canManage)}
+  const head = isNewPage
+    ? `
+    <p><a href="/app/sites">&larr; All sites</a></p>
+    <h1>Create a site</h1>
+    <p class="subtitle">Three short steps: what you are building, its name and address, then review.</p>`
+    : `
+    <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap">
+      <div><h1>Sites</h1>
+      <p class="subtitle">Every site this organization owns, and its current lifecycle status.</p></div>
+      ${createButton}
+    </div>`;
+  const listBody = isNewPage
+    ? ""
+    : `
+    ${manySites ? "" : siteCardsHtml(sites, canManage)}
     ${deleting ? `<p class="subtitle">Sites marked <strong>deleting</strong> are being removed. This takes a few minutes; their addresses become available again when it finishes.</p>` : ""}
+    ${toolbar}
     <div class="card">
       <table>
         <thead><tr><th>Name</th><th>Product</th><th>Status</th><th>Domain</th><th>Version</th><th>Setup</th><th>Actions</th></tr></thead>
         <tbody id="sites-live"${liveSrc ? liveAttrs(liveSrc, rows) : ""}>${rows}</tbody>
       </table>
     </div>
+    ${showMore}`;
+
+  return `
+    ${head}
+    ${listBody}
 
     ${createForm}
     ${deleteDialog}
@@ -387,7 +439,7 @@ ${custom ? CUSTOM_HOSTING_SCRIPT : "function lummetHostingChoice() { return null
           })
             .then(function (r) { return r.json(); })
             .then(function (data) {
-              if (data.success) { location.reload(); }
+              if (data.success) { if (location.pathname === '/app/sites') { location.reload(); } else { location.href = '/app/sites'; } }
               else if (data.reason) { lummetApplyCheck({ available: false, reason: data.reason, message: data.message, label: data.label, host: data.host, suggestions: data.suggestions, otherDomains: data.otherDomains }); var se2 = document.getElementById('site-subdomain'); if (se2) { se2.focus(); } }
               else { alert('Could not create site: ' + (data.error === 'invalid_platform_domain' ? 'that domain is not available. Choose another.' : (data.message || data.error || 'unknown error'))); }
             });
@@ -413,6 +465,31 @@ ${custom ? CUSTOM_HOSTING_SCRIPT : "function lummetHostingChoice() { return null
             .catch(function () {})
             .then(function () { busy = false; });
         });
+      })();
+
+      // ---- Big organizations: search, status filter and "Show more" over the same live table (kept in step when the table refreshes). ----
+      (function () {
+        var tb = document.getElementById('sites-live'), q = document.getElementById('sites-q'), st = document.getElementById('sites-status');
+        var more = document.getElementById('sites-more'), count = document.getElementById('sites-count');
+        if (!tb || !q || !st) { return; }
+        var PAGE = ${SITES_PAGE_SIZE}, shown = PAGE, applying = false;
+        function apply() {
+          applying = true;
+          var term = q.value.trim().toLowerCase(), grp = st.value, matched = 0, total = 0;
+          Array.prototype.forEach.call(tb.querySelectorAll('tr[data-group]'), function (r) {
+            total++;
+            var ok = (!term || r.textContent.toLowerCase().indexOf(term) > -1) && (!grp || r.getAttribute('data-group') === grp);
+            if (ok) { matched++; r.hidden = matched > shown; } else { r.hidden = true; }
+          });
+          if (count) { count.textContent = (term || grp) ? matched + ' of ' + total + ' sites' : total + ' sites'; }
+          if (more) { more.hidden = matched <= shown; }
+          applying = false;
+        }
+        q.addEventListener('input', function () { shown = PAGE; apply(); });
+        st.addEventListener('change', function () { shown = PAGE; apply(); });
+        if (more) { more.addEventListener('click', function () { shown += PAGE; apply(); }); }
+        new MutationObserver(function () { if (!applying) { apply(); } }).observe(tb, { childList: true });
+        apply();
       })();
 
       // ---- Create a site: guided steps. Progressive enhancement over the same form, same ids, same submit code. ----

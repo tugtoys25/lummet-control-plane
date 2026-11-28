@@ -135,6 +135,7 @@ import { liveHash } from "./live.js";
 import { renderSitePresetsPage } from "./views/pages/site-presets-admin.js";
 import { renderAccountPage } from "./views/customer-pages/account.js";
 import { renderSiteHubPage, renderSiteNotFound } from "./views/customer-pages/site-hub.js";
+import { renderNewOrganizationPage } from "./views/customer-pages/new-organization.js";
 import { renderBillingPage } from "./views/customer-pages/billing.js";
 import { renderDomainsPage } from "./views/customer-pages/domains.js";
 import { renderUsagePage } from "./views/customer-pages/usage.js";
@@ -3342,13 +3343,26 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
         if (portalSessionCustomer && portalPolicy.blocked) return html(renderOrg2faRequiredPage({ enrollPath: customer2faEnrollMode(env) === "on" ? ENROLL_PAGE_PATH : null }), 403, { "Cache-Control": "no-store" });
         if (!portalCustomer) return redirect("/app/login");
 
-        const myOrgs = await organizations.listOrganizationsForUser(env, portalCustomer.id);
+        const allMyOrgs = await organizations.listOrganizationsForUser(env, portalCustomer.id);
         const requestedOrgId = new URL(request.url).searchParams.get("org");
+        // Deleted (closed) organizations leave the switcher once the person has at least one open one. A deep link with ?org= still
+        // opens a closed one, and when every organization is closed the full list is kept so the portal never ends up empty.
+        const anyOpenOrg = allMyOrgs.some((o) => o.status !== "closed");
+        const myOrgs = anyOpenOrg ? allMyOrgs.filter((o) => o.status !== "closed" || o.id === requestedOrgId) : allMyOrgs;
         const activeOrgId =
           (requestedOrgId && myOrgs.some((o) => o.id === requestedOrgId) && requestedOrgId) ||
           (myOrgs.some((o) => o.id === portalCustomer.activeOrganizationId) && portalCustomer.activeOrganizationId) ||
           myOrgs[0]?.id ||
           null;
+
+        if (path === "/app/organizations/new") {
+          const ownedCount = await organizationsRepo.countOwnedOpenOrganizations(env, portalCustomer.id);
+          return html(renderCustomerShell({
+            title: "New organization", activeKey: "", customer: portalCustomer,
+            organizations: myOrgs, activeOrganizationId: activeOrgId,
+            bodyHtml: renderNewOrganizationPage({ ownedCount, limit: organizations.MAX_OWNED_ORGANIZATIONS })
+          }));
+        }
 
         // Accept-invitation landing page — checked before the
         // no-organization fallback below, since accepting an

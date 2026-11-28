@@ -183,7 +183,7 @@ function renderOrgSwitcher(organizations, activeOrganizationId) {
       (org) =>
         `<option value="${escapeHtml(org.id)}" ${org.id === activeOrganizationId ? "selected" : ""}>${escapeHtml(org.name)}</option>`
     )
-    .join("");
+    .join("") + `<option value="__new__">+ New organization</option>`;
 
   return `
     <div class="switcher">
@@ -275,6 +275,7 @@ export function renderCustomerShell({ title, activeKey, customer, organizations 
   <script nonce="${nonceToken()}">
     function lummetLogout() { fetch('/api/customer/logout', { method: 'POST' }).then(function () { location.href = '/app/login'; }); }
     function lummetSwitchOrg(id) {
+      if (id === '__new__') { location.href = '/app/organizations/new'; return; }
       fetch('/api/organizations/' + encodeURIComponent(id) + '/switch', { method: 'POST' })
         .then(function (r) { return r.json(); })
         .then(function (data) {

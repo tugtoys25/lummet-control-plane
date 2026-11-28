@@ -37,10 +37,16 @@ async function uniqueSlug(env, base) {
   return slug;
 }
 
+// One account may own several organizations, up to this many open ones (a soft limit against abuse; closed ones do not count).
+export const MAX_OWNED_ORGANIZATIONS = 10;
+
 export async function createOrganization(env, { name, ownerUserId }) {
   const trimmedName = (name || "").trim();
   if (!trimmedName) return { ok: false, status: 422, error: "name_required" };
   if (!ownerUserId) return { ok: false, status: 422, error: "owner_required" };
+  if ((await repository.countOwnedOpenOrganizations(env, ownerUserId)) >= MAX_OWNED_ORGANIZATIONS) {
+    return { ok: false, status: 409, error: "organization_limit_reached" };
+  }
 
   const id = crypto.randomUUID();
   const slug = await uniqueSlug(env, slugify(trimmedName));

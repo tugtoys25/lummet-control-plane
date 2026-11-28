@@ -397,7 +397,9 @@ export async function deleteCustomHostname(env, resourceId) {
 export async function checkHealth(env, { url }) {
   try {
     const response = await fetch(url, { method: "GET" });
-    return { ok: response.ok, statusCode: response.status };
+    // A tenant that is held by the maintenance gate says so in a header (tenant 2026-11 and later); it lets a failed check explain itself.
+    const access = response.headers && typeof response.headers.get === "function" ? response.headers.get("x-lummet-access") : null;
+    return { ok: response.ok, statusCode: response.status, ...(access ? { access } : {}) };
   } catch (error) {
     return { ok: false, statusCode: null };
   }

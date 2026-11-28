@@ -342,3 +342,15 @@ test('DNS: a zone that is not in the saved account, or belongs to another organi
   assert.equal((await hosting.listZoneRecords(env, { organizationId: other.organizationId, id, zoneId: strange, infra })).ok, false);
   assert.equal((await hosting.addZoneRecord(env, { organizationId: org.organizationId, id, zoneId: strange, record: { type: 'A', name: 'a', content: '1.1.1.1' }, infra })).ok, false);
 });
+
+test('a failed check on a site held by the maintenance gate says so', async () => {
+  const { checkHealth } = await import('../worker/infra-cloudflare.js');
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => new Response('x', { status: 503, headers: { 'x-lummet-access': 'suspended' } });
+  try {
+    const h = await checkHealth({}, { url: 'https://site.test/' });
+    assert.equal(h.ok, false); assert.equal(h.statusCode, 503); assert.equal(h.access, 'suspended');
+  } finally { globalThis.fetch = real; }
+  globalThis.fetch = async () => new Response('ok', { status: 200 });
+  try { assert.deepEqual(await checkHealth({}, { url: 'https://site.test/' }), { ok: true, statusCode: 200 }); } finally { globalThis.fetch = real; }
+});

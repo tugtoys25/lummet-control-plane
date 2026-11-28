@@ -505,7 +505,9 @@ ${custom ? CUSTOM_HOSTING_SCRIPT : "function lummetHostingChoice() { return null
           var start = clone && clone.value ? 'Copy of ' + text('site-clone') : (preset ? text('site-preset') : '');
           var custom = typeof lummetIsCustom === 'function' && lummetIsCustom();
           var hosting = custom ? 'Your Cloudflare account: ' + text('ch-account') : '';
-          var address = custom ? text('ch-preview') : (sub ? sub : '(automatic)') + suffix;
+          if (custom && typeof lummetChPreview === 'function') { lummetChPreview(); }
+          var chAddr = ((document.getElementById('ch-preview') || {}).textContent || '').trim();
+          var address = custom ? (chAddr === '\\u2014' ? '' : chAddr) : (sub ? sub : '(automatic)') + suffix;
           var rows = [['Product', text('site-product')], ['Start', start], ['Name', text('site-name')], ['Hosting', hosting], ['Address', address]];
           review.innerHTML = '';
           rows.forEach(function (r) { if (!r[1]) { return; } var dt = document.createElement('dt'), dd = document.createElement('dd'); dt.className = 'subtitle'; dt.textContent = r[0]; dd.style.fontWeight = '600'; dd.textContent = r[1]; review.appendChild(dt); review.appendChild(dd); });

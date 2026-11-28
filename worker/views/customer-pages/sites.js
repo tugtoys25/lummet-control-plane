@@ -426,7 +426,10 @@ ${custom ? CUSTOM_HOSTING_SCRIPT : "function lummetHostingChoice() { return null
           var sub = text('site-subdomain'), suffix = (document.getElementById('site-address-suffix') || {}).textContent || '';
           var clone = document.getElementById('site-clone'), preset = document.getElementById('site-preset');
           var start = clone && clone.value ? 'Copy of ' + text('site-clone') : (preset ? text('site-preset') : '');
-          var rows = [['Product', text('site-product')], ['Start', start], ['Name', text('site-name')], ['Address', (sub ? sub : '(automatic)') + suffix]];
+          var custom = typeof lummetIsCustom === 'function' && lummetIsCustom();
+          var hosting = custom ? 'Your Cloudflare account: ' + text('ch-account') : '';
+          var address = custom ? text('ch-preview') : (sub ? sub : '(automatic)') + suffix;
+          var rows = [['Product', text('site-product')], ['Start', start], ['Name', text('site-name')], ['Hosting', hosting], ['Address', address]];
           review.innerHTML = '';
           rows.forEach(function (r) { if (!r[1]) { return; } var dt = document.createElement('dt'), dd = document.createElement('dd'); dt.className = 'subtitle'; dt.textContent = r[0]; dd.style.fontWeight = '600'; dd.textContent = r[1]; review.appendChild(dt); review.appendChild(dd); });
         }
@@ -441,7 +444,11 @@ ${custom ? CUSTOM_HOSTING_SCRIPT : "function lummetHostingChoice() { return null
           if (n === 2) {
             var name = document.getElementById('site-name');
             if (!name.value.trim()) { name.focus(); return false; }
-            if (typeof addrOk !== 'undefined' && addrOk === false) { var se = document.getElementById('site-subdomain'); if (se) { se.focus(); } return false; }
+            var custom = typeof lummetIsCustom === 'function' && lummetIsCustom();
+            if (custom) {
+              var chErr = typeof lummetChValidate === 'function' ? lummetChValidate() : null;
+              if (chErr) { alert(chErr); var chEl = document.getElementById(document.getElementById('ch-account').value ? 'ch-zone' : 'ch-account'); if (chEl) { chEl.focus(); } return false; }
+            } else if (typeof addrOk !== 'undefined' && addrOk === false) { var se = document.getElementById('site-subdomain'); if (se) { se.focus(); } return false; }
           }
           return true;
         }

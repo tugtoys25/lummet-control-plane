@@ -201,8 +201,9 @@ function zoneCard(v, canManage) {
     </div>`;
 }
 
-export function renderDomainsPage({ sites, domainsBySite, zonesBySite = {}, subdomainsBySite = {}, canManage }) {
-  const siteOptions = sites.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join("");
+export function renderDomainsPage({ sites, domainsBySite, zonesBySite = {}, subdomainsBySite = {}, canManage, selectedSiteId = null }) {
+  // ?site=<id> (from the site page's Connect domain button) preselects that site; an id that is not one of this organization's sites is ignored.
+  const siteOptions = sites.map((s) => `<option value="${escapeHtml(s.id)}"${selectedSiteId && s.id === selectedSiteId ? " selected" : ""}>${escapeHtml(s.name)}</option>`).join("");
 
   const sections = sites.length
     ? sites.map((site) => {
@@ -231,7 +232,7 @@ export function renderDomainsPage({ sites, domainsBySite, zonesBySite = {}, subd
 
   const addForm = canManage && sites.length
     ? `
-      <div class="card">
+      <div class="card" id="connect-domain">
         <h2>Connect your domain</h2>
         <form id="add-zone-form">
           <label for="zone-site">Site</label>

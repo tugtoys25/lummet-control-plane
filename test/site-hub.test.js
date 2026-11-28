@@ -156,3 +156,40 @@ test('create page script parses and the filter script is absent where there is n
   const none = renderSitesPage({ sites: [], products: prod, canManage: true });
   assert.match(none, /id="create-site-form"/); assert.doesNotMatch(none, /id="create-site-link"/);
 });
+
+// ---- Connect domain from the single-site page ----
+const hubSite = { id: 'sd1', name: 'N', status: 'active', primary_domain: 'level.casino', tenant_id: 't', template_line: 'casino' };
+const hubHtml = (o = {}) => renderSiteHubPage({ site: hubSite, canManage: true, organizationId: 'o1', ...o });
+
+test('single-site page: Connect domain for an admin of an active site (pre-selects this site); nothing for others; custom-hosted sites go to Cloud hosting', () => {
+  const admin = hubHtml();
+  assert.match(admin, /id="connect-domain-link" href="\/app\/domains\?site=sd1#connect-domain">Connect domain</);
+  assert.match(admin, /<a href="\/app\/domains">Manage domains<\/a>/);
+  const editor = hubHtml({ canManage: false });
+  assert.doesNotMatch(editor, /connect-domain-link/); assert.match(editor, /Manage domains/);
+  const notReady = hubHtml({ site: { ...hubSite, status: 'provisioning' } });
+  assert.doesNotMatch(notReady, /connect-domain-link/); assert.match(notReady, /once this site is active/);
+  const custom = hubHtml({ customHosted: true });
+  assert.match(custom, /id="connect-domain-link" href="\/app\/cloud-hosting">Manage domain and DNS</);
+  assert.doesNotMatch(custom, /\/app\/domains\?site=/); assert.match(custom, /your own Cloudflare account/);
+  assert.doesNotMatch(hubHtml({ customHosted: true, canManage: false }), /connect-domain-link/);
+});
+
+test('Domains page: ?site= pre-selects that site and the form can be linked to; another organization\'s id or junk selects nothing and is never shown', async () => {
+  const e = env(); const o = await org(e, 'dom1@example.com'); const id = await site(e, o, { name: 'Mine' });
+  const other = await org(e, 'dom2@example.com'); const foreign = await site(e, other, { name: 'Theirs' });
+  const ok = await call(e, 'GET', `/app/domains?site=${id}`, null, o.cookie);
+  assert.equal(ok.status, 200);
+  assert.match(ok.text, /id="connect-domain"/); assert.match(ok.text, new RegExp(`<option value="${id}" selected>Mine</option>`));
+  const plain = await call(e, 'GET', '/app/domains', null, o.cookie);
+  assert.doesNotMatch(plain.text.match(/<select id="zone-site"[^>]*>([\s\S]*?)<\/select>/)[1], /selected/);
+  for (const q of [foreign, '"><script>alert(1)</script>']) {
+    const r = await call(e, 'GET', `/app/domains?site=${encodeURIComponent(q)}`, null, o.cookie);
+    assert.equal(r.status, 200);
+    const picker = r.text.match(/<select id="zone-site"[^>]*>([\s\S]*?)<\/select>/)[1];
+    assert.doesNotMatch(picker, /selected/); assert.match(picker, /Mine/); assert.ok(!r.text.includes(foreign)); assert.ok(!r.text.includes('<script>alert(1)'));
+  }
+  // the real site page carries the link
+  const page = await call(e, 'GET', `/app/sites/${id}`, null, o.cookie);
+  assert.match(page.text, new RegExp(`href="/app/domains\\?site=${id}#connect-domain"`));
+});

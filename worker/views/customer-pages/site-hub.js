@@ -52,7 +52,7 @@ export function siteCardsHtml(sites) {
 const when = (v) => e(v || "");
 function list(items, empty) { return items.length ? `<ul style="margin:0;padding-left:1.1rem">${items.join("")}</ul>` : `<p class="subtitle">${empty}</p>`; }
 
-export function renderSiteHubPage({ site, canManage, email, organizationId, domains = [], zones = [], subdomains = [], deployments = [], backups = [], backupsEnabled = false, latestVersion = null }) {
+export function renderSiteHubPage({ site, canManage, email, organizationId, domains = [], zones = [], subdomains = [], deployments = [], backups = [], backupsEnabled = false, latestVersion = null, customHosted = false }) {
   const sid = encodeURIComponent(site.id);
   const outdated = latestVersion && site.app_version && site.app_version !== latestVersion;
   const lifecycle = !canManage ? "" : site.status === "active"
@@ -64,6 +64,15 @@ export function renderSiteHubPage({ site, canManage, email, organizationId, doma
   const zoneItems = (zones || []).map((v) => `<li class="mono">${e((v.zone && v.zone.zone_name) || "")} <span class="subtitle">${e((v.progress && v.progress.phase) || "")}</span></li>`);
   const subItems = (subdomains || []).map((v) => `<li class="mono">${e((v.domain && v.domain.hostname) || "")} <span class="subtitle">${e((v.progress && v.progress.phase) || "")}</span></li>`);
   const allDomainItems = domainItems.concat(zoneItems, subItems);
+  // Connect a custom domain to THIS site. A site that runs in the customer's own Cloudflare account manages its domain and DNS on the Cloud hosting page
+  // (the Domains page refuses those sites); an ordinary site goes to the Domains form with this site already chosen.
+  const connectDomain = customHosted
+    ? `<p class="subtitle">This site runs in your own Cloudflare account, so its domain and DNS are managed on the Cloud hosting page.</p>${canManage ? `<p><a class="btn" id="connect-domain-link" href="/app/cloud-hosting">Manage domain and DNS</a></p>` : ""}`
+    : !canManage
+      ? `<p><a href="/app/domains">Manage domains</a></p>`
+      : site.status === "active"
+        ? `<p><a class="btn" id="connect-domain-link" href="/app/domains?site=${sid}#connect-domain">Connect domain</a> <a href="/app/domains">Manage domains</a></p>`
+        : `<p class="subtitle">You can connect a domain once this site is active.</p><p><a href="/app/domains">Manage domains</a></p>`;
   const depItems = deployments.slice(0, 3).map((d) => `<li><span class="mono">${e(d.version)}</span>${d.is_current ? " <span class=\"badge\">current</span>" : ""} <span class="subtitle">${e(d.status || "")} · ${when(d.created_at)}</span></li>`);
   const bkItems = backups.slice(0, 3).map((b) => `<li>${when(b.created_at)} <span class="subtitle">${e(b.status || "")}</span></li>`);
   return `
@@ -85,7 +94,7 @@ export function renderSiteHubPage({ site, canManage, email, organizationId, doma
       <div>${siteAccessCell(site, canManage)}</div>
       ${canManage ? `<p class="subtitle">Sign in with <strong>${e(email || "your email address")}</strong> and the password you set here. Setting it again replaces it and signs you out of that dashboard.</p>` : `<p class="subtitle">Ask an organization admin to set up your dashboard access.</p>`}
     </div>
-    <div class="card" id="site-domains"><h2>Domains</h2>${list(allDomainItems, "No custom domains yet.")}<p><a href="/app/domains">Manage domains</a></p></div>
+    <div class="card" id="site-domains"><h2>Domains</h2>${list(allDomainItems, "No custom domains yet.")}${connectDomain}</div>
     <div class="card" id="site-releases"><h2>Releases</h2>${list(depItems, "No releases recorded yet.")}<p><a href="/app/deployments">All deployments</a></p></div>
     ${backupsEnabled ? `<div class="card" id="site-backups"><h2>Backups</h2>${list(bkItems, "No backups yet.")}<p><a href="/app/backups">Manage backups</a></p></div>` : ""}
     <div class="card"><h2>Grow</h2><p><a href="/app/analytics">Analytics</a> · <a href="/app/reports">Reports</a> · <a href="/app/campaigns">Campaigns</a> · <a href="/app/alerts">Alerts</a></p></div>

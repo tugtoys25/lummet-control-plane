@@ -67,8 +67,11 @@ test('renderSitesPage escapes site names and shows the create form only when can
   });
   assert.doesNotMatch(withManage, /<b>Evil<\/b> Site/);
   assert.match(withManage, /&lt;b&gt;Evil&lt;\/b&gt; Site/);
-  assert.match(withManage, /id="create-site-form"/);
+  assert.match(withManage, /href="\/app\/sites\/new"/);
+  assert.doesNotMatch(withManage, /id="create-site-form"/);
   assert.match(withManage, /lummetProvision/);
+  // the form itself is on the create page
+  assert.match(renderSitesPage({ sites: [], products: [{ id: 'p1', name: 'Casino News' }], canManage: true, mode: 'new' }), /id="create-site-form"/);
 
   const withoutManage = renderSitesPage({ sites: [], products: [], canManage: false });
   assert.doesNotMatch(withoutManage, /id="create-site-form"/);

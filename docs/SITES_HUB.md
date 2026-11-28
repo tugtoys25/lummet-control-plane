@@ -12,3 +12,10 @@ Additive: every existing page, route, API and table keeps working. Nothing was r
 
 ## Create-site wizard
 The Create a site form is now three steps: **1 Start** (product and starting point or copy of an existing site), **2 Name & address** (name, domain, address with the live availability check), **3 Review** (a summary, then Create site). It is the same form with the same field ids and the same submit and address-check code, enhanced with a few lines of script: Continue/Back, Enter moves to the next step instead of submitting early, and an empty name or a taken address blocks Continue. Without JavaScript all three steps show on one page. Above the form: "N of M sites used on your plan" (from the `sites.max` entitlement; informational, the create API still enforces the limit). At the limit the form is hidden and Billing is offered.
+
+## Create site on its own page; big organizations
+
+- **`/app/sites/new`** is the create-site wizard on a page of its own (steps: start, name and address, review; the custom Cloudflare hosting choice is in step 2). People who cannot manage sites are sent back to `/app/sites`. After a site is created the page returns to the list, where its setup shows live.
+- **`/app/sites`** has a **Create site** button at the top right. When the organization has no sites yet, the wizard shows right on this page instead.
+- Up to 6 sites show as cards plus the table. Beyond 6 the list is the compact table only, with a **search box** (name, address, product), a **status filter** (Active, Paused or suspended, Setting up, Failed) and **Show more** (25 rows at a time). It filters in the browser and stays in step when the live table refreshes.
+- No migrations and no API changes.

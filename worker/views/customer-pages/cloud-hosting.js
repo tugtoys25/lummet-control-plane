@@ -226,7 +226,7 @@ function guide() {
         <li>One domain can serve many sites on different subdomains, and different accounts can each have their own domains. A hostname can only serve one site.</li></ol></details>
 
       <details id="guide-create"><summary><strong>5. Choosing the hosting when you create a site</strong></summary>
-        <p>On <a href="/app/sites">Sites</a>, the <em>Where to host</em> list shows the Lummet domains and <em>Custom Cloudflare hosting</em>. Choose the latter, pick a saved account (or add one right there), then
+        <p>On <a href="/app/sites/new">Create a site</a>, the <em>Where to host</em> list shows the Lummet domains and <em>Custom Cloudflare hosting</em>. Choose the latter, pick a saved account (or add one right there), then
         workers.dev or one of your domains. The address is shown before you create the site. Everything is validated before anything is created: an unverified account, an inactive domain or a taken hostname is refused.</p></details>
 
       <details id="guide-releases"><summary><strong>6. Releases and automated deployments</strong></summary>

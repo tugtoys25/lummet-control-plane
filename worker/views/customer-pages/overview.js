@@ -137,7 +137,7 @@ export function renderOverviewPage({ organization, subscription, plan, usage, si
   const upgradeCta = !subscription
     ? banner("Get started", "This organization has no plan yet — start a trial to create your first site.", "/app/billing", "Choose a plan")
     : sites.length === 0
-      ? banner("Create your first site", "Your plan is ready. Create a site to see it live.", "/app/sites", "Create a site")
+      ? banner("Create your first site", "Your plan is ready. Create a site to see it live.", "/app/sites/new", "Create a site")
       : trialNote
         ? banner("Your trial is running", trialNote, "/app/billing", "Choose a plan")
         : "";

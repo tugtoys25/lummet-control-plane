@@ -3535,7 +3535,7 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
             shell({
               title: "Domains", activeKey: "domains", customer: portalCustomer,
               organizations: myOrgs, activeOrganizationId: activeOrgId,
-              bodyHtml: renderDomainsPage({ sites: sitesList, domainsBySite, zonesBySite, subdomainsBySite, canManage })
+              bodyHtml: renderDomainsPage({ sites: sitesList, domainsBySite, zonesBySite, subdomainsBySite, canManage, selectedSiteId: url.searchParams.get("site") || null })
             })
           );
         }
@@ -3659,10 +3659,11 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
             canManage ? entitlementsService.requireEntitlement(env, activeOrgId, "backups.enabled").catch(() => false) : false,
             tenantTemplate.getCurrentRelease(env, hubSite.template_line || "casino").catch(() => ({ ok: false }))
           ]);
+          const hubCustomHosted = await siteIsCustomHosted(env, hubSite.id).catch(() => false);
           const hubBackups = hubBackupsOn ? await backups.listBackups(env, activeOrgId, hubSite.id).catch(() => []) : [];
           return html(shell({
             title: hubSite.name, activeKey: "sites", customer: portalCustomer, organizations: myOrgs, activeOrganizationId: activeOrgId,
-            bodyHtml: renderSiteHubPage({ site: hubSite, canManage, email: portalCustomer.email, organizationId: activeOrgId, domains: hubDomains.filter((d) => !d.method || d.method === "txt"), zones: hubZones, subdomains: hubSubs, deployments: hubDeployments, backups: hubBackups, backupsEnabled: !!hubBackupsOn, latestVersion: hubRelease && hubRelease.ok ? hubRelease.version : null })
+            bodyHtml: renderSiteHubPage({ site: hubSite, canManage, email: portalCustomer.email, organizationId: activeOrgId, domains: hubDomains.filter((d) => !d.method || d.method === "txt"), zones: hubZones, subdomains: hubSubs, deployments: hubDeployments, backups: hubBackups, backupsEnabled: !!hubBackupsOn, latestVersion: hubRelease && hubRelease.ok ? hubRelease.version : null, customHosted: hubCustomHosted })
           }));
         }
 

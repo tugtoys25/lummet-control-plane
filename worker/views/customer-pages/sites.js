@@ -1,6 +1,7 @@
 import { escapeHtml } from "../customer-layout.js";
 import { nonceToken, onClick } from "../../csp.js";
 import { liveAttrs, SITE_TRANSIENT } from "../../live.js";
+import { siteCardsHtml } from "./site-hub.js";
 
 // A site can be deleted from any state except deleting/deleted, including one stuck in provisioning (its other jobs are cancelled first).
 const DELETABLE = new Set(["pending", "provisioning", "provisioned", "configuring", "deploying", "active", "suspended", "maintenance", "failed"]);
@@ -81,7 +82,7 @@ export function renderSiteRows({ sites, canManage, setupViews = null, siteHosts 
           const retry = canManage && setup.retry ? ` <button class="btn"${onClick("lummetRetrySetup", [site.id])}>Retry</button>` : "";
           return `
           <tr id="${escapeHtml(site.id)}">
-            <td>${escapeHtml(site.name)}</td>
+            <td><a href="/app/sites/${encodeURIComponent(site.id)}">${escapeHtml(site.name)}</a></td>
             <td>${escapeHtml(site.product_name || "")}</td>
             <td><span class="badge badge-${escapeHtml(site.status)}">${escapeHtml(site.status === "suspended" && site.suspended_by === "customer_user" ? "paused" : site.status)}</span></td>
             <td class="mono">${escapeHtml(site.primary_domain || siteHosts[site.id] || "—")}</td>
@@ -100,7 +101,7 @@ export function sitesAreBusy(sites, setupViews = null) {
   return sites.some((s) => SITE_TRANSIENT.has(s.status) || (s.status === "active" && views[s.id]?.status === "pending"));
 }
 
-export function renderSitesPage({ sites, products, canManage, setupOptions = null, setupViews = null, platformDomains = [], siteHosts = {}, organizationId = null, customHosting = null }) {
+export function renderSitesPage({ sites, products, canManage, setupOptions = null, setupViews = null, platformDomains = [], siteHosts = {}, organizationId = null, customHosting = null, siteUsage = null }) {
   const rows = renderSiteRows({ sites, canManage, setupViews, siteHosts });
   const liveSrc = organizationId ? `/api/organizations/${encodeURIComponent(organizationId)}/sites/live-rows` : null;
 
@@ -138,16 +139,45 @@ export function renderSitesPage({ sites, products, canManage, setupOptions = nul
           <div id="site-address-suggest" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>
           </div>`;
 
+  // Plan usage ("2 of 3 sites used"). The server still enforces the limit; this only tells the customer before they fill the form in.
+  const used = siteUsage && Number.isFinite(siteUsage.used) ? siteUsage.used : null;
+  const limit = siteUsage && Number.isFinite(siteUsage.limit) ? siteUsage.limit : null;
+  const atLimit = used !== null && limit !== null && used >= limit;
+  const usageLine = limit !== null
+    ? `<p class="subtitle" id="site-usage" role="status"><strong>${escapeHtml(String(used ?? 0))} of ${escapeHtml(String(limit))}</strong> site${limit === 1 ? "" : "s"} used on your plan.${atLimit ? ` <a href="/app/billing">Upgrade your plan to add more</a>.` : ""}</p>`
+    : "";
+  // The create form is a 3-step guided flow (start, name and address, review). The fields and ids are the original ones, so the address
+  // check, the product-based suggestions and the submit code keep working; without JavaScript all three steps simply show on one page.
   const createForm = canManage
     ? `
-      <div class="card">
+      <div class="card" id="create-site-card">
         <h2>Create a site</h2>
-        <form id="create-site-form">
-          <label for="site-name">Site name</label>
-          <input type="text" id="site-name" required />
-          <label for="site-product">Product</label>
-          <select id="site-product" required>${productOptions}</select>${domainBlock}${addressBlock}${setupSection(setupOptions, products)}
-          <button class="btn" type="submit">Create site</button>
+        ${usageLine}
+        <ol id="wiz-steps" hidden aria-label="Steps" style="display:flex;gap:8px;list-style:none;padding:0;margin:8px 0 12px;flex-wrap:wrap">
+          <li data-wiz-dot="1" class="badge">1 · Start</li><li data-wiz-dot="2" class="badge">2 · Name &amp; address</li><li data-wiz-dot="3" class="badge">3 · Review</li>
+        </ol>
+        ${atLimit ? `<p class="flash flash-error" role="status">You have used all the sites your plan includes. <a href="/app/billing">Choose a bigger plan</a> to add another.</p>` : ""}
+        <form id="create-site-form"${atLimit ? " hidden" : ""}>
+          <div class="wiz-step" data-wiz="1">
+            <h3 class="wiz-title">What are you building?</h3>
+            <label for="site-product">Product</label>
+            <select id="site-product" required>${productOptions}</select>${setupSection(setupOptions, products)}
+          </div>
+          <div class="wiz-step" data-wiz="2">
+            <h3 class="wiz-title">Name and address</h3>
+            <label for="site-name">Site name</label>
+            <input type="text" id="site-name" required />${domainBlock}${addressBlock}
+          </div>
+          <div class="wiz-step" data-wiz="3">
+            <h3 class="wiz-title">Review and create</h3>
+            <dl id="wiz-review" style="display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0 0 8px"></dl>
+            <p class="subtitle">Setup usually takes a few minutes. You can change everything later, and you will see the site here as soon as it starts.</p>
+          </div>
+          <p class="wiz-nav" style="margin-top:12px">
+            <button type="button" class="btn btn-secondary" id="wiz-back" hidden>Back</button>
+            <button type="button" class="btn" id="wiz-next" hidden>Continue</button>
+            <button class="btn" type="submit" id="wiz-submit">Create site</button>
+          </p>
         </form>
       </div>`
     : "";
@@ -171,6 +201,7 @@ export function renderSitesPage({ sites, products, canManage, setupOptions = nul
     <h1>Sites</h1>
     <p class="subtitle">Every site this organization owns, and its current lifecycle status.</p>
 
+    ${siteCardsHtml(sites, canManage)}
     ${deleting ? `<p class="subtitle">Sites marked <strong>deleting</strong> are being removed. This takes a few minutes; their addresses become available again when it finishes.</p>` : ""}
     <div class="card">
       <table>
@@ -362,6 +393,65 @@ ${custom ? CUSTOM_HOSTING_SCRIPT : "function lummetHostingChoice() { return null
             });
         });
       }
+
+      // ---- Keep the site cards in step with the live table: when the table changes (setup finished, paused, resumed...), refresh the cards. ----
+      (function () {
+        var busy = false;
+        document.addEventListener('lummet:live', function (ev) {
+          if (!ev.target || ev.target.id !== 'sites-live' || busy) { return; }
+          busy = true;
+          fetch(location.pathname + location.search, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'text/html' } })
+            .then(function (r) { return r.ok ? r.text() : ''; })
+            .then(function (t) {
+              if (!t) { return; }
+              var fresh = new DOMParser().parseFromString(t, 'text/html').querySelector('.site-cards');
+              var old = document.querySelector('.site-cards');
+              if (fresh && old) { old.replaceWith(fresh); }
+              else if (fresh) { var tb = document.getElementById('sites-live'); var card = tb && tb.closest('.card'); if (card) { card.before(fresh); } }
+              else if (old) { old.remove(); }
+            })
+            .catch(function () {})
+            .then(function () { busy = false; });
+        });
+      })();
+
+      // ---- Create a site: guided steps. Progressive enhancement over the same form, same ids, same submit code. ----
+      (function () {
+        var form = document.getElementById('create-site-form'); if (!form) { return; }
+        var steps = Array.prototype.slice.call(form.querySelectorAll('.wiz-step')); if (steps.length < 3) { return; }
+        var dots = document.getElementById('wiz-steps'), back = document.getElementById('wiz-back'), next = document.getElementById('wiz-next'), submit = document.getElementById('wiz-submit'), review = document.getElementById('wiz-review');
+        var cur = 1;
+        function text(id) { var el = document.getElementById(id); if (!el) { return ''; } if (el.tagName === 'SELECT') { return el.options[el.selectedIndex] ? el.options[el.selectedIndex].text : ''; } return el.value; }
+        function fill() {
+          var sub = text('site-subdomain'), suffix = (document.getElementById('site-address-suffix') || {}).textContent || '';
+          var clone = document.getElementById('site-clone'), preset = document.getElementById('site-preset');
+          var start = clone && clone.value ? 'Copy of ' + text('site-clone') : (preset ? text('site-preset') : '');
+          var rows = [['Product', text('site-product')], ['Start', start], ['Name', text('site-name')], ['Address', (sub ? sub : '(automatic)') + suffix]];
+          review.innerHTML = '';
+          rows.forEach(function (r) { if (!r[1]) { return; } var dt = document.createElement('dt'), dd = document.createElement('dd'); dt.className = 'subtitle'; dt.textContent = r[0]; dd.style.fontWeight = '600'; dd.textContent = r[1]; review.appendChild(dt); review.appendChild(dd); });
+        }
+        function show(n) {
+          cur = n;
+          steps.forEach(function (s, i) { s.hidden = (i + 1) !== n; });
+          Array.prototype.forEach.call(dots.querySelectorAll('[data-wiz-dot]'), function (d) { var on = Number(d.getAttribute('data-wiz-dot')) === n; d.style.fontWeight = on ? '700' : '400'; d.setAttribute('aria-current', on ? 'step' : 'false'); });
+          back.hidden = n === 1; next.hidden = n === 3; submit.hidden = n !== 3;
+          if (n === 3) { fill(); }
+        }
+        function valid(n) {
+          if (n === 2) {
+            var name = document.getElementById('site-name');
+            if (!name.value.trim()) { name.focus(); return false; }
+            if (typeof addrOk !== 'undefined' && addrOk === false) { var se = document.getElementById('site-subdomain'); if (se) { se.focus(); } return false; }
+          }
+          return true;
+        }
+        function go(delta) { var n = cur + delta; if (n < 1 || n > 3) { return; } if (delta > 0 && !valid(cur)) { return; } show(n); var h = steps[n - 1].querySelector('input,select'); if (h && delta > 0) { h.focus(); } }
+        dots.hidden = false; show(1);
+        back.addEventListener('click', function () { go(-1); });
+        next.addEventListener('click', function () { go(1); });
+        form.addEventListener('keydown', function (e) { if (e.key === 'Enter' && cur < 3 && e.target.tagName !== 'BUTTON') { e.preventDefault(); go(1); } });
+        form.addEventListener('submit', function (e) { if (cur < 3) { e.preventDefault(); e.stopImmediatePropagation(); go(1); } }, true);
+      })();
 
       // ---- Delete a site: typed-name confirmation, enforced again by the server. ----
       var delState = { id: null, name: '' };

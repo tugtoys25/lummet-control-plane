@@ -263,33 +263,49 @@ export function renderInsightSearch({ query, results }) {
     ${section("Team", results.members.map((m) => `<li><a href="/app/team">${e(m.full_name || m.email)}</a> <span class="subtitle">${e(m.email)} · ${e(m.role)}</span></li>`))}`}`;
 }
 
-export function renderInsightContent({ sites, email, canManage }) {
-  const rows = sites.map((s) => {
-    const live = s.tenant_id && s.status === "active" && s.primary_domain;
-    const base = live ? `https://${s.primary_domain}` : null;
-    // A brokerage site is a different application: it has no /en/dashboard and no dashboard password. Its first administrator is created
-    // from the Admin setup on the Deployments tab (a one-time setup code), so this row points there instead of offering a password field.
-    if (s.template_line === "brokerage") {
-      const links = base
-        ? `<a href="${e(base)}/admin/login" rel="noopener" target="_blank">Open admin</a> · <a href="${e(base)}/" rel="noopener" target="_blank">View site</a>`
-        : "Available when the site is live";
-      const guide = base && canManage
-        ? `<p class="subtitle">This is a brokerage site. Its administrator account is created from <strong>Admin setup</strong> on the Deployments tab, not with a password here.</p>
-           <p><a class="btn" href="/app/deployments">Go to Deployments</a></p>`
-        : "";
-      return `<tr><td>${e(s.name)}</td><td>${e(s.status)}</td><td>${links}${guide}</td></tr>`;
-    }
+/** The "open the dashboard / set the dashboard password" part for one site. Shared by Contents & passwords and the single-site page. */
+export function siteAccessCell(s, canManage) {
+  const live = s.tenant_id && s.status === "active" && s.primary_domain;
+  const base = live ? `https://${s.primary_domain}` : null;
+  // A brokerage site is a different application: it has no /en/dashboard and no dashboard password. Its first administrator is created
+  // from the Admin setup on the Deployments tab (a one-time setup code), so this row points there instead of offering a password field.
+  if (s.template_line === "brokerage") {
     const links = base
-      ? `<a href="${e(base)}/en/dashboard" rel="noopener" target="_blank">Open dashboard</a> · <a href="${e(base)}/en/" rel="noopener" target="_blank">View site</a>`
+      ? `<a href="${e(base)}/admin/login" rel="noopener" target="_blank">Open admin</a> · <a href="${e(base)}/" rel="noopener" target="_blank">View site</a>`
       : "Available when the site is live";
-    const form = base && canManage
-      ? `<form class="dash-pw"${onSubmit("lummetSetDashboardPassword", ["$el", s.id], { prevent: true })}>
-           <input type="password" name="password" minlength="12" maxlength="200" autocomplete="new-password" placeholder="Dashboard password (12+ characters)" required />
-           <button class="btn" type="submit">Set dashboard password</button> <span class="dash-msg subtitle"></span></form>`
+    const guide = base && canManage
+      ? `<p class="subtitle">This is a brokerage site. Its administrator account is created from <strong>Admin setup</strong> on the Deployments tab, not with a password here.</p>
+         <p><a class="btn" href="/app/deployments">Go to Deployments</a></p>`
       : "";
-    return `<tr><td>${e(s.name)}</td><td>${e(s.status)}</td><td>${links}${form}</td></tr>`;
-  }).join("");
-  return `<h1>Content</h1>
+    return `${links}${guide}`;
+  }
+  const links = base
+    ? `<a href="${e(base)}/en/dashboard" rel="noopener" target="_blank">Open dashboard</a> · <a href="${e(base)}/en/" rel="noopener" target="_blank">View site</a>`
+    : "Available when the site is live";
+  const form = base && canManage
+    ? `<form class="dash-pw"${onSubmit("lummetSetDashboardPassword", ["$el", s.id], { prevent: true })}>
+         <input type="password" name="password" minlength="12" maxlength="200" autocomplete="new-password" placeholder="Dashboard password (12+ characters)" required />
+         <button class="btn" type="submit">Set dashboard password</button> <span class="dash-msg subtitle"></span></form>`
+    : "";
+  return `${links}${form}`;
+}
+
+/** Client script for the password form above (needs SHARED_SCRIPT's api() and enc()). */
+export const ACCESS_SCRIPT = `${SHARED_SCRIPT}
+    function lummetSetDashboardPassword(form, siteId) {
+      var msg = form.querySelector('.dash-msg'); var pw = form.elements.password;
+      msg.textContent = 'Saving…';
+      api('/sites/' + enc(siteId) + '/dashboard-admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw.value }) }).then(function (d) {
+        pw.value = '';
+        msg.textContent = d.success ? 'Saved. You can sign in to the dashboard now.' :
+          ({ password_length: 'Use 12 to 200 characters.', site_not_live: 'The site is not live yet.', rate_limited: 'Too many attempts. Try again later.', forbidden: 'Only organization admins can do this.' }[d.error] || 'Could not save. Try again.');
+      });
+    }
+`;
+
+export function renderInsightContent({ sites, email, canManage }) {
+  const rows = sites.map((s) => `<tr><td><a href="/app/sites/${e(encodeURIComponent(s.id))}">${e(s.name)}</a></td><td>${e(s.status)}</td><td>${siteAccessCell(s, canManage)}</td></tr>`).join("");
+  return `<h1>Contents &amp; passwords</h1>
   <p class="subtitle">Pages, news, reviews, SEO, media and affiliate content are edited in each site's own dashboard.</p>
   <div class="card">${sites.length ? `<table><thead><tr><th>Site</th><th>Status</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : "<p>You have no sites yet.</p>"}</div>
   <p class="subtitle">${canManage

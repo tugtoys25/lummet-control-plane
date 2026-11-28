@@ -32,7 +32,7 @@ const NAV = [
     items: [
       { label: "Overview", href: "/app/overview", key: "overview" },
       { label: "Sites", href: "/app/sites", key: "sites" },
-      { label: "Content", href: "/app/content", key: "content" },
+      { label: "Contents & passwords", href: "/app/content", key: "content" },
       { label: "Search", href: "/app/search", key: "search" }
     ]
   },

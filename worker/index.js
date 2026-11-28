@@ -134,6 +134,7 @@ import { renderSitesPage, renderSiteRows, sitesAreBusy } from "./views/customer-
 import { liveHash } from "./live.js";
 import { renderSitePresetsPage } from "./views/pages/site-presets-admin.js";
 import { renderAccountPage } from "./views/customer-pages/account.js";
+import { renderSiteHubPage, renderSiteNotFound } from "./views/customer-pages/site-hub.js";
 import { renderBillingPage } from "./views/customer-pages/billing.js";
 import { renderDomainsPage } from "./views/customer-pages/domains.js";
 import { renderUsagePage } from "./views/customer-pages/usage.js";
@@ -3453,7 +3454,7 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
         if (path === "/app/reports") return insightPage("Reports", "reports", (s) => renderInsightReports({ sites: s, entitled: hasReports, canRun: myMembership ? roleAtLeast(myMembership.my_role, "analyst") : false }));
         if (path === "/app/campaigns") return insightPage("Campaigns", "campaigns", (s) => renderInsightCampaigns({ sites: s, entitled: hasAffiliate, canCreate: myMembership ? roleAtLeast(myMembership.my_role, "editor") : false }));
         if (path === "/app/alerts") return insightPage("Alerts", "alerts", (s) => renderInsightAlerts({ sites: s, entitled: hasAlerts, canAck: myMembership ? roleAtLeast(myMembership.my_role, "analyst") : false }));
-        if (path === "/app/content") return insightPage("Content", "content", (s) => renderInsightContent({ sites: s, email: portalCustomer.email, canManage: myMembership ? roleAtLeast(myMembership.my_role, "admin") : false }));
+        if (path === "/app/content") return insightPage("Contents & passwords", "content", (s) => renderInsightContent({ sites: s, email: portalCustomer.email, canManage: myMembership ? roleAtLeast(myMembership.my_role, "admin") : false }));
         if (path === "/app/notifications") {
           const status = new URL(request.url).searchParams.get("status") === "all" ? "all" : "open";
           const items = await notificationsRepo.list(env, activeOrgId, { status });
@@ -3627,6 +3628,28 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
           );
         }
 
+        // The single-site page: everything about ONE site (the id is looked up among this organization's sites, never trusted).
+        const siteHubMatch = path.match(/^\/app\/sites\/([^/]+)$/);
+        if (siteHubMatch) {
+          let hubId = ""; try { hubId = decodeURIComponent(siteHubMatch[1]); } catch { hubId = ""; }
+          const hubSites = await sites.listSitesForOrganization(env, activeOrgId);
+          const hubSite = hubSites.find((s) => s.id === hubId);
+          if (!hubSite) return html(shell({ title: "Site not found", activeKey: "sites", customer: portalCustomer, organizations: myOrgs, activeOrganizationId: activeOrgId, bodyHtml: renderSiteNotFound() }), 404);
+          const [hubDomains, hubZones, hubSubs, hubDeployments, hubBackupsOn, hubRelease] = await Promise.all([
+            domains.listDomainsForSite(env, hubSite.id).catch(() => []),
+            zoneDomains.listForSite(env, hubSite.id).catch(() => []),
+            zoneDomains.listSubdomainsForSite(env, hubSite.id).catch(() => []),
+            deployments.listDeploymentsForSite(env, hubSite.id).catch(() => []),
+            canManage ? entitlementsService.requireEntitlement(env, activeOrgId, "backups.enabled").catch(() => false) : false,
+            tenantTemplate.getCurrentRelease(env, hubSite.template_line || "casino").catch(() => ({ ok: false }))
+          ]);
+          const hubBackups = hubBackupsOn ? await backups.listBackups(env, activeOrgId, hubSite.id).catch(() => []) : [];
+          return html(shell({
+            title: hubSite.name, activeKey: "sites", customer: portalCustomer, organizations: myOrgs, activeOrganizationId: activeOrgId,
+            bodyHtml: renderSiteHubPage({ site: hubSite, canManage, email: portalCustomer.email, organizationId: activeOrgId, domains: hubDomains.filter((d) => !d.method || d.method === "txt"), zones: hubZones, subdomains: hubSubs, deployments: hubDeployments, backups: hubBackups, backupsEnabled: !!hubBackupsOn, latestVersion: hubRelease && hubRelease.ok ? hubRelease.version : null })
+          }));
+        }
+
         if (path === "/app/sites") {
           // Everything the page needs is read together (it used to be four rounds, one after another). Each read is fail-open: if one
           // fails the page still shows the sites and the plain create form.
@@ -3638,11 +3661,14 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
           ]);
           // The create form's starting points depend on the first product, so they follow the product list.
           const setupOptions = await siteSetup.getSetupOptions(env, { organizationId: activeOrgId, productId: products[0]?.id || null }).catch(() => null);
+          // "2 of 3 sites used": informational only (the create API enforces the limit). Fail-open to no line at all.
+          const siteLimit = await entitlementsService.checkEntitlement(env, activeOrgId, "sites.max").catch(() => null);
+          const siteUsage = typeof siteLimit === "number" ? { used: await sites.countActiveSitesForOrganization(env, activeOrgId).catch(() => null), limit: siteLimit } : null;
           return html(
             shell({
               title: "Sites", activeKey: "sites", customer: portalCustomer,
               organizations: myOrgs, activeOrganizationId: activeOrgId,
-              bodyHtml: renderSitesPage({ sites: sitesList, products, canManage, setupOptions, setupViews, platformDomains, siteHosts, organizationId: activeOrgId, customHosting: customHostingForm })
+              bodyHtml: renderSitesPage({ sites: sitesList, products, canManage, setupOptions, setupViews, platformDomains, siteHosts, organizationId: activeOrgId, customHosting: customHostingForm, siteUsage })
             })
           );
         }

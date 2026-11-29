@@ -127,11 +127,11 @@ function badgeText(count) {
  * A group with nothing left to show disappears. The group holding the current page is open; so is the first
  * group, so a new visitor sees where to start.
  */
-function renderNav(activeKey, hiddenNavKeys = [], navBadges = {}) {
+function renderNav(activeKey, hiddenNavKeys = [], navBadges = {}, nav = NAV, comingSoon = COMING_SOON) {
   const hidden = new Set(hiddenNavKeys);
   let firstRendered = true;
 
-  const groups = NAV.map((section) => {
+  const groups = nav.map((section) => {
     const visibleItems = section.items.filter((item) => !hidden.has(item.key) || item.key === activeKey);
     if (visibleItems.length === 0) return null;
 
@@ -161,16 +161,16 @@ function renderNav(activeKey, hiddenNavKeys = [], navBadges = {}) {
       </details>`;
   }).filter(Boolean);
 
-  const soon = COMING_SOON.length ? `
+  const soon = comingSoon.length ? `
       <details class="nav-group" data-group="coming-soon">
         <summary>
           <span class="icon group-icon">${ICONS.layout}</span>
           <span class="group-label">Coming soon</span>
-          <span class="group-count">${COMING_SOON.length}</span>
+          <span class="group-count">${comingSoon.length}</span>
           <span class="icon chevron">${ICONS.chevron}</span>
         </summary>
         <div class="nav-links">
-          ${COMING_SOON.map((label) => `<span class="nav-disabled" aria-disabled="true">${escapeHtml(label)}<em>soon</em></span>`).join("")}
+          ${comingSoon.map((label) => `<span class="nav-disabled" aria-disabled="true">${escapeHtml(label)}<em>soon</em></span>`).join("")}
         </div>
       </details>` : "";
 
@@ -219,7 +219,7 @@ function renderUserMenu(customer, role, securityLink = false) {
  * one. Which organization a page shows is decided by the route handler before this is called, the same way
  * the staff shell's tenant switcher works.
  */
-export function renderCustomerShell({ title, activeKey, customer, organizations = [], activeOrganizationId, bodyHtml, hiddenNavKeys = [], navBadges = {}, securityLink = false }) {
+export function renderCustomerShell({ title, activeKey, customer, organizations = [], activeOrganizationId, bodyHtml, hiddenNavKeys = [], navBadges = {}, securityLink = false, portal = null }) {
   const activeOrg = organizations.find((org) => org.id === activeOrganizationId) || null;
   const role = activeOrg && activeOrg.my_role ? String(activeOrg.my_role) : "";
   const scope = activeOrg && activeOrg.name ? activeOrg.name : "Lummet";
@@ -242,14 +242,14 @@ export function renderCustomerShell({ title, activeKey, customer, organizations 
   <div class="app">
     <aside class="sidebar" id="sidebar" aria-label="Main navigation">
       <div class="sidebar-head">
-        <a class="brand" href="/app/overview" aria-label="Dashboard home"><!--lummet:site-brand--></a>
+        <a class="brand" href="${portal ? portal.home : "/app/overview"}" aria-label="Dashboard home"><!--lummet:site-brand--></a>
         <button type="button" class="icon-btn nav-close" id="nav-close" aria-label="Close menu">${ICONS.close}</button>
       </div>
       <div class="nav-filter-wrap">
         <input type="search" id="nav-filter" placeholder="Find a page…" aria-label="Find a page" autocomplete="off" />
       </div>
       <nav class="nav-scroll" aria-label="Sections">
-        ${renderNav(activeKey, securityLink ? hiddenNavKeys : [...hiddenNavKeys, "security"], navBadges)}
+        ${portal ? renderNav(activeKey, [], {}, portal.nav, []) : renderNav(activeKey, securityLink ? hiddenNavKeys : [...hiddenNavKeys, "security"], navBadges)}
         <div class="nav-empty" id="nav-empty" hidden>No matching pages.</div>
       </nav>
     </aside>
@@ -260,7 +260,7 @@ export function renderCustomerShell({ title, activeKey, customer, organizations 
         <div class="page-crumb">${escapeHtml(scope)} <span aria-hidden="true">/</span> <strong>${escapeHtml(title)}</strong></div>
         <div class="topbar-right">
           <button type="button" class="icon-btn theme-toggle" id="theme-toggle" aria-label="Switch color theme"><span class="icon sun">${ICONS.sun}</span><span class="icon moon">${ICONS.moon}</span></button>
-          ${customer ? renderUserMenu(customer, role, securityLink) : ""}
+          ${portal ? portal.userMenu : customer ? renderUserMenu(customer, role, securityLink) : ""}
         </div>
         ${organizations.length ? renderOrgSwitcher(organizations, activeOrganizationId) : ""}
       </header>

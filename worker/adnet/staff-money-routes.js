@@ -7,6 +7,8 @@
 //                                                                                                     (adnet_agreements read / update)
 //   finance     GET finance | GET finance/ledger | POST finance/budgets | POST finance/budgets/:id/retire | POST finance/reverse | POST finance/release
 //               money settings are saved through POST /platform/ads/settings                           (adnet_finance read / update)
+import { expandTargets } from "./targets.js";
+import { adsOptions } from "../repositories/adnet-pickers.js";
 import { hasPermission } from "../rbac.js";
 import { adsDb, SETTING_DEFAULTS, REASON_MAX, settingsInGroup } from "./config.js";
 import { parseMoney } from "./money.js";
@@ -59,11 +61,11 @@ export async function handleAdnetMoneyRoute(ctx) {
       let preview = null;
       const cid = url.searchParams.get("campaign"), country = String(url.searchParams.get("country") || "").toUpperCase();
       if (cid && ID.test(cid) && /^[A-Z]{2}$/.test(country)) { const camp = await ads.getCampaign(db, cid); if (camp) preview = { country, ...(await resolveRate(db, { partnerId: camp.partner_id, campaignId: cid, country })) }; }
-      return isApi ? json({ success: true, data: { tiers, countryTiers, rules, preview } }) : html(await renderRates(env, admin, { tiers, countryTiers, rules, preview, canEdit: await can("update"), flash }));
+      return isApi ? json({ success: true, data: { tiers, countryTiers, rules, preview } }) : html(await renderRates(env, admin, { pick: await adsOptions(db), tiers, countryTiers, rules, preview, canEdit: await can("update"), flash }));
     }
     if (method !== "POST") return null;
     if (!(await can("update"))) return deny();
-    const body = await readBody();
+    const body = expandTargets(await readBody());
     if (a === "countries" && !b) {
       const country = clean(body.country, 8).toUpperCase(); const tier = clean(body.tier_id, 20);
       if (!/^[A-Z]{2}$/.test(country) || ["XX", "T1"].includes(country)) return done(false, "two_letter_country_code_required");
@@ -107,11 +109,11 @@ export async function handleAdnetMoneyRoute(ctx) {
     if (!a && method === "GET") {
       if (!(await can("read"))) return deny();
       const list = await repo.listAgreements(db);
-      return isApi ? json({ success: true, data: list }) : html(await renderAgreements(env, admin, { agreements: list, canEdit: await can("update"), hasStandard: list.some((x) => !x.partner_id), flash }));
+      return isApi ? json({ success: true, data: list }) : html(await renderAgreements(env, admin, { pick: await adsOptions(db), agreements: list, canEdit: await can("update"), hasStandard: list.some((x) => !x.partner_id), flash }));
     }
     if (!a && method === "POST") {
       if (!(await can("update"))) return deny();
-      const body = await readBody(); const name = clean(body.name, 100); const partnerId = clean(body.partner_id, 64) || null;
+      const body = expandTargets(await readBody()); const name = clean(body.name, 100); const partnerId = clean(body.partner_id, 64) || null;
       if (name.length < 3) return done(false, "name_required");
       if (partnerId && !(ID.test(partnerId) && (await base.getPartner(db, partnerId)))) return done(false, "unknown_partner");
       if (!partnerId && (await repo.standardAgreement(db))) return done(false, "a_standard_agreement_already_exists", { status: 409 });
@@ -123,7 +125,7 @@ export async function handleAdnetMoneyRoute(ctx) {
       const v = await repo.getVersion(db, b); if (!v) return isApi ? json({ success: false, error: "not_found" }, 404) : html("Not found", 404);
       const to = `/platform/ads/agreements/${v.agreement_id}`;
       if (c === "update") {
-        const body = await readBody(); const title = clean(body.title, 150), text = String(body.body ?? "").replace(/\u0000/g, "").trim().slice(0, 20000);
+        const body = expandTargets(await readBody()); const title = clean(body.title, 150), text = String(body.body ?? "").replace(/\u0000/g, "").trim().slice(0, 20000);
         if (!title || text.length < 10) return done(false, "title_and_terms_required", {}, to);
         return (await repo.updateDraft(db, { id: b, title, body: text })) ? done(true, "Draft saved", {}, to) : done(false, "only_drafts_can_be_edited", { status: 409 }, to);
       }
@@ -140,7 +142,7 @@ export async function handleAdnetMoneyRoute(ctx) {
       }
       if (b === "versions" && !c && method === "POST") {
         if (!(await can("update"))) return deny();
-        const body = await readBody(); const title = clean(body.title, 150), text = String(body.body ?? "").replace(/\u0000/g, "").trim().slice(0, 20000);
+        const body = expandTargets(await readBody()); const title = clean(body.title, 150), text = String(body.body ?? "").replace(/\u0000/g, "").trim().slice(0, 20000);
         if (!title || text.length < 10) return done(false, "title_and_terms_required", {}, `/platform/ads/agreements/${a}`);
         const id = await repo.addDraftVersion(db, { agreementId: a, title, body: text }, a0);
         return isApi ? json({ success: true, id }) : back(`/platform/ads/agreements/${a}`, "Draft saved");
@@ -154,7 +156,7 @@ export async function handleAdnetMoneyRoute(ctx) {
     if (!(await can("read"))) return deny();
     const [bal, budgets, settings] = await Promise.all([repo.allBalances(db, { limit: PAGE, offset: (pageNo - 1) * PAGE }), repo.listBudgets(db), base.getSettings(db, SETTING_DEFAULTS)]);
     const moneySettings = Object.fromEntries(settingsInGroup("money").map((k) => [k, settings[k]]));
-    return isApi ? json({ success: true, data: { balances: bal.rows, total: bal.total, budgets, settings: moneySettings } }) : html(await renderFinance(env, admin, { balances: bal.rows, total: bal.total, page: pageNo, pageSize: PAGE, budgets, settings: moneySettings, canEdit: await can("update"), canSettings: await can("update"), flash }));
+    return isApi ? json({ success: true, data: { balances: bal.rows, total: bal.total, budgets, settings: moneySettings } }) : html(await renderFinance(env, admin, { pick: await adsOptions(db), balances: bal.rows, total: bal.total, page: pageNo, pageSize: PAGE, budgets, settings: moneySettings, canEdit: await can("update"), canSettings: await can("update"), flash }));
   }
   if (a === "ledger" && !b && method === "GET") {
     if (!(await can("read"))) return deny();
@@ -164,7 +166,7 @@ export async function handleAdnetMoneyRoute(ctx) {
   }
   if (method !== "POST") return null;
   if (!(await can("update"))) return deny();
-  const body = await readBody();
+  const body = expandTargets(await readBody());
   if (a === "budgets" && !b) {
     const scope = ["global", "site", "campaign", "partner"].includes(body.scope) ? body.scope : null, period = ["total", "day", "week", "month"].includes(body.period) ? body.period : null;
     if (!scope || !period) return done(false, "scope_and_period_required");

@@ -8,6 +8,7 @@
 //   POST /partner-ads/logout
 //   /partner-ads/campaigns...      campaigns, links, banners (partner-campaign-routes.js)
 //   POST /partner-ads/notifications/read
+import { hasChromeMarkers, CHROME_HEADER } from "../site-chrome.js";
 import { adsDb, SETTING_DEFAULTS } from "./config.js";
 import * as repo from "../repositories/adnet.js";
 import * as svc from "./partner-service.js";
@@ -16,7 +17,7 @@ import { handlePartnerMoneyRoute } from "./partner-money-routes.js";
 import { renderRegister, renderRegistered, renderLogin, renderDashboard } from "../views/pages/adnet-partner.js";
 
 const NO_STORE = { "cache-control": "no-store" };
-const page = (html, status = 200, extra = {}) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...NO_STORE, ...extra } });
+const page = (html, status = 200, extra = {}) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...(hasChromeMarkers(html) ? { [CHROME_HEADER]: "1" } : {}), ...NO_STORE, ...extra } });
 const redirect = (to, extra = {}) => new Response(null, { status: 302, headers: { Location: to, ...NO_STORE, ...extra } });
 
 function applicationFromForm(form) {

@@ -19,6 +19,7 @@
 //   tokens, auth challenges) are deliberately not exported.
 // =====================================================
 import { encryptSecret, decryptSecret, aadFor } from "./crypto.js";
+import * as runs from "./repositories/cp-backup-runs.js";
 
 export const EXCLUDED_TABLES = new Set([
   "lummet_sessions", "customer_sessions", "lummet_auth_attempts", "customer_mfa_challenges",
@@ -27,7 +28,12 @@ export const EXCLUDED_TABLES = new Set([
 ]);
 export const KEEP_COMPLETE_BACKUPS = 14;
 export const BACKUP_INTERVAL_HOURS = 20;
-const PAGE_ROWS = 2000;
+// Pages are sized by bytes, not only rows: 2000 large rows made D1 exceed its memory limit and reset.
+const PAGE_ROWS = 200;
+const PAGE_TARGET_BYTES = 500_000;
+const PAGE_ATTEMPTS = 8;
+export const RETRY_AFTER_FAILURE_MINUTES = 60;
+const RETRYABLE = /memory limit|isolate|was reset|Network connection lost|internal error|SQLITE_NOMEM|response is too large|storage operation exceeded/i;
 const PART_MAX_CHARS = 1_500_000;
 
 const q = (name) => `"${String(name).replace(/"/g, '""')}"`;
@@ -78,8 +84,30 @@ async function putPart(env, prefix, index, lines) {
   return { key, sha256: await sha256Hex(body), rows: lines.length, bytes: body.length };
 }
 
-export async function createControlPlaneBackup(env, { now = Date.now() } = {}) {
+/** One page of a table. On a D1 memory or connection error, asks again for fewer rows. */
+async function readPage(env, table, after, limit, delayMs) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const rows = (await env.LUMMET_DB.prepare(`SELECT rowid AS __rowid, * FROM ${q(table)} WHERE rowid > ? ORDER BY rowid LIMIT ?`).bind(after, limit).all()).results;
+      return { rows, limit };
+    } catch (e) {
+      const message = String(e?.message || e);
+      if (attempt >= PAGE_ATTEMPTS || !RETRYABLE.test(message)) throw new Error(`${table} (after row ${after}, ${limit} rows): ${message}`);
+      limit = Math.max(1, Math.floor(limit / 4));
+      await new Promise((r) => setTimeout(r, delayMs * attempt));
+    }
+  }
+}
+
+const sqlTime = (ms) => new Date(ms).toISOString().replace("T", " ").slice(0, 19);
+
+export async function createControlPlaneBackup(env, { now = Date.now(), retryDelayMs = 300 } = {}) {
   if (!env.BACKUPS) return { ok: false, status: 501, error: "backup_storage_not_configured" };
+  // A run that was cut off (limits, deploy) never reports back; do not leave it "running" for ever.
+  await runs.failStaleRuns(env, sqlTime(now));
+  // Two exports at once double the load on the database.
+  const busy = await runs.findBusyRun(env, sqlTime(now));
+  if (busy) return { ok: false, status: 409, error: "backup_already_running", backupId: busy.id };
   const id = crypto.randomUUID();
   const prefix = `control-plane/${new Date(now).toISOString().slice(0, 10)}/${id}`;
   await env.LUMMET_DB.prepare(`INSERT INTO control_plane_backups (id, status, storage_prefix) VALUES (?, 'running', ?)`).bind(id, prefix).run();
@@ -95,17 +123,20 @@ export async function createControlPlaneBackup(env, { now = Date.now() } = {}) {
     };
     for (const table of tables) {
       rowCounts[table] = 0;
-      let last = -1;
+      let last = -1, limit = PAGE_ROWS;
       for (;;) {
-        const page = (await env.LUMMET_DB.prepare(`SELECT rowid AS __rowid, * FROM ${q(table)} WHERE rowid > ? ORDER BY rowid LIMIT ?`).bind(last, PAGE_ROWS).all()).results;
+        const read = await readPage(env, table, last, limit, retryDelayMs);
+        const page = read.rows, asked = read.limit;
         if (!page.length) break;
+        let bytes = 0;
         for (const row of page) {
           last = row.__rowid; delete row.__rowid;
           const line = JSON.stringify({ t: table, r: row });
-          lines.push(line); chars += line.length; rowCounts[table] += 1;
+          lines.push(line); chars += line.length; bytes += line.length; rowCounts[table] += 1;
           if (chars >= PART_MAX_CHARS) await flush();
         }
-        if (page.length < PAGE_ROWS) break;
+        if (page.length < asked) break;
+        limit = Math.max(1, Math.min(PAGE_ROWS, asked * 2, Math.floor(PAGE_TARGET_BYTES / (bytes / page.length))));
       }
     }
     await flush();
@@ -199,6 +230,9 @@ export async function purgeOldControlPlaneBackups(env, { keep = KEEP_COMPLETE_BA
  */
 export async function runControlPlaneBackupIfDue(env, { now = Date.now() } = {}) {
   if (!env.BACKUPS) return { ran: false, reason: "backup_storage_not_configured" };
+  // After a failure, wait before trying again: retrying every few minutes keeps the database under pressure.
+  const failed = await runs.findRecentFailure(env, sqlTime(now), RETRY_AFTER_FAILURE_MINUTES);
+  if (failed) return { ran: false, reason: "waiting_after_failure" };
   const recent = await env.LUMMET_DB.prepare(
     `SELECT id FROM control_plane_backups WHERE (status = 'complete' AND created_at > datetime(?, '-${BACKUP_INTERVAL_HOURS} hours'))
         OR (status = 'running' AND created_at > datetime(?, '-30 minutes')) LIMIT 1`

@@ -1,9 +1,11 @@
 // Partner Ads: partner-facing pages (sign-up, sign-in, status). Plain forms, no scripts. Everything that comes from data goes through h().
 import { renderAuthShell } from "../layout.js";
+import { wrap } from "./adnet-partner-campaigns.js";
+import { countrySelect } from "./adnet-pickers.js";
 import { CHANNEL_KINDS, MAX_CHANNELS, PASSWORD_MIN } from "../../adnet/validate.js";
 
 const h = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const WIDE = `<style>.auth-card{max-width:640px}.auth-card textarea,.auth-card select{width:100%;padding:11px 14px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--border-strong);border-radius:var(--radius-sm)}.auth-card textarea{min-height:96px}.auth-card .row{display:flex;gap:8px;flex-wrap:wrap}.auth-card .row>*{flex:1 1 140px}.auth-card .check{display:flex;gap:8px;align-items:flex-start;font-weight:400}.auth-card .check input{margin-top:5px}.auth-card table{width:100%;border-collapse:collapse;font-size:var(--fs-sm)}.auth-card td,.auth-card th{padding:6px 4px;text-align:left;border-bottom:1px solid var(--border)}.auth-card .tag{display:inline-block;padding:2px 10px;border-radius:999px;border:1px solid var(--border-strong);font-size:var(--fs-xs);font-weight:700}</style>`;
+const WIDE = `<style>.auth-card textarea,.auth-card select{width:100%;padding:11px 14px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--border-strong);border-radius:var(--radius-sm)}.auth-card textarea{min-height:96px}.auth-card .row{display:flex;gap:8px;flex-wrap:wrap}.auth-card .row>*{flex:1 1 140px}.auth-card .check{display:flex;gap:8px;align-items:flex-start;font-weight:400}.auth-card .check input{margin-top:5px}.auth-card table{width:100%;border-collapse:collapse;font-size:var(--fs-sm)}.auth-card td,.auth-card th{padding:6px 4px;text-align:left;border-bottom:1px solid var(--border)}.auth-card .tag{display:inline-block;padding:2px 10px;border-radius:999px;border:1px solid var(--border-strong);font-size:var(--fs-xs);font-weight:700}</style>`;
 const flash = (f) => (f && f.message ? `<div class="auth-flash"><div class="flash-${f.type === "success" ? "success" : "error"}">${h(f.message)}</div></div>` : "");
 
 export const ERROR_TEXT = {
@@ -29,7 +31,7 @@ export function renderRegister({ values = {}, errors = {}, flashMessage = null, 
     <label for="business_name">Business or channel name (optional)</label>${err("business_name")}<input type="text" id="business_name" name="business_name" maxlength="120" value="${h(values.business_name)}" />
     <label for="email">Email</label>${err("email")}<input type="email" id="email" name="email" maxlength="254" required value="${h(values.email)}" />
     <label for="password">Password (at least ${PASSWORD_MIN} characters)</label>${err("password")}<input type="password" id="password" name="password" minlength="${PASSWORD_MIN}" maxlength="200" required autocomplete="new-password" />
-    <label for="country">Country (two-letter code, for example US)</label>${err("country")}<input type="text" id="country" name="country" maxlength="2" required value="${h(values.country)}" />
+    <label>Country</label>${err("country")}${countrySelect("country", { selected: String(values.country || "").toUpperCase() })}
     <label>Channels: where you will promote (up to ${MAX_CHANNELS}; three rows shown)</label>${err("channels")}${rows}
     <label for="strategy">How will you promote?</label>${err("strategy")}<textarea id="strategy" name="strategy" maxlength="2000" required>${h(values.strategy)}</textarea>
     <label for="traffic_sources">Expected traffic sources (optional)</label>${err("traffic_sources")}<input type="text" id="traffic_sources" name="traffic_sources" maxlength="500" value="${h(values.traffic_sources)}" />
@@ -58,17 +60,16 @@ const STATUS_TEXT = {
 
 export function renderDashboard({ partner, channels, notifications }) {
   const unread = notifications.filter((n) => !n.read_at).length;
-  const body = `${WIDE}<h1>Welcome, ${h(partner.display_name)}</h1>
-  <p class="auth-sub">Application status: <span class="tag">${h(partner.status)}</span></p>
+  const body = `<h1>Welcome, ${h(partner.display_name)}</h1>
+  <p class="muted">Application status: <span class="tag">${h(partner.status)}</span></p>
   <p>${h(STATUS_TEXT[partner.status] || "")}</p>
   ${partner.status_reason && ["rejected", "suspended"].includes(partner.status) ? `<p><strong>Message from staff:</strong> ${h(partner.status_reason)}</p>` : ""}
   <h2>Notifications${unread ? ` (${unread} new)` : ""}</h2>
-  ${notifications.length ? `<table><tbody>${notifications.map((n) => `<tr><td>${n.read_at ? "" : "<strong>New</strong> "}${h(n.title)}${n.body ? `<div style="color:var(--ink-dim)">${h(n.body)}</div>` : ""}</td><td>${h(n.created_at)}</td></tr>`).join("")}</tbody></table>
-  ${unread ? `<form method="post" action="/partner-ads/notifications/read"><button class="auth-btn" type="submit">Mark all as read</button></form>` : ""}` : `<p class="auth-sub">Nothing yet.</p>`}
+  ${notifications.length ? `<table><tbody>${notifications.map((n) => `<tr><td>${n.read_at ? "" : "<strong>New</strong> "}${h(n.title)}${n.body ? `<div style="color:var(--text-dim)">${h(n.body)}</div>` : ""}</td><td>${h(n.created_at)}</td></tr>`).join("")}</tbody></table>
+  ${unread ? `<form method="post" action="/partner-ads/notifications/read"><button class="btn" type="submit">Mark all as read</button></form>` : ""}` : `<p class="muted">Nothing yet.</p>`}
   <h2>Your application</h2>
   <table><tbody><tr><th>Email</th><td>${h(partner.email)}</td></tr><tr><th>Country</th><td>${h(partner.country)}</td></tr>${partner.business_name ? `<tr><th>Business</th><td>${h(partner.business_name)}</td></tr>` : ""}<tr><th>Submitted</th><td>${h(partner.created_at)}</td></tr></tbody></table>
   <h2>Channels</h2><table><tbody>${channels.map((c) => `<tr><td>${h(c.kind)}</td><td>${h(c.url)}</td><td>${c.audience_size == null ? "" : h(c.audience_size)}</td></tr>`).join("")}</tbody></table>
-  ${partner.status === "approved" ? `<p><a href="/partner-ads/campaigns">Your campaigns</a></p>` : ""}
-  <form method="post" action="/partner-ads/logout"><button class="auth-btn" type="submit">Sign out</button></form>`;
-  return renderAuthShell({ title: "Partner dashboard", bodyHtml: body });
+  ${partner.status === "approved" ? `<p><a href="/partner-ads/campaigns">Your campaigns</a></p>` : ""}`;
+  return wrap("Dashboard", body);
 }

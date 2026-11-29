@@ -23,6 +23,8 @@
 import * as siteResources from "./repositories/site-resources.js";
 import { decryptSecret, aadFor } from "./crypto.js";
 import { lineProfile } from "./template-lines.js";
+import { siteIntegration } from "./repositories/adnet-pickers.js";
+import { adsKeyEnv } from "./adnet/key.js";
 
 const activeResource = siteResources.findActiveResource;
 
@@ -84,8 +86,30 @@ export async function buildSiteBindings(env, { site, deploymentId, host, hasAsse
     bindings.push({ type: "secret_text", name: "IP_HASH_SECRET", text: await siteDerivedSecret(env.TENANT_SECRET_ROOT, site.id, "ip-hash") });
     bindings.push({ type: "secret_text", name: "OTP_ENCRYPTION_KEY", text: await siteDerivedSecret(env.TENANT_SECRET_ROOT, site.id, "otp-key", true) });
   }
+  bindings.push(...await partnerAdsBindings(env, site, host));
   if (hasAssets) bindings.push({ type: "assets", name: "ASSETS" });
   return bindings;
+}
+
+/**
+ * Partner Ads: an approved ads site linked to this tenant gets ADS_BASE_URL, ADS_INTEGRATION_ID and ADS_SECRET on every
+ * deploy. A problem here never blocks the site's deployment; the site simply ships without ads, and it is logged.
+ */
+async function partnerAdsBindings(env, site, host) {
+  if (!env.ADS_DB) return [];
+  try {
+    const key = await siteIntegration(env.ADS_DB, site.tenant_id, host);
+    if (!key) return [];
+    const secret = await decryptSecret(adsKeyEnv(env), key.secret_enc, key.secret_iv, aadFor("adnet_site_integrations", key.id, "secret_enc"));
+    return [
+      { type: "plain_text", name: "ADS_BASE_URL", text: key.baseUrl },
+      { type: "plain_text", name: "ADS_INTEGRATION_ID", text: key.id },
+      { type: "secret_text", name: "ADS_SECRET", text: secret }
+    ];
+  } catch (e) {
+    console.warn(JSON.stringify({ event: "partner_ads_binding_skipped", site_id: site.id, error: String(e?.message || e).slice(0, 200) }));
+    return [];
+  }
 }
 
 /**

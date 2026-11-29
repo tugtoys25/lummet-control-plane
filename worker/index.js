@@ -193,7 +193,7 @@ import * as staffSaas from "./staff-saas.js";
 import * as revenueAnalytics from "./revenue-analytics.js";
 import {
   renderSaasOverview, renderRevenueAnalyticsPage, renderOrganizationsPage, renderOrganizationDetailPage, renderSubscriptionsPage,
-  renderPlansPage, renderJobsPage, renderJobDetailPage, renderEmailPage, renderPlatformSettingsPage, renderNotificationsPage, renderTenantTemplatePage, renderCouponsPage, renderOpsAlertsPage, renderServerErrorsPage, renderCpBackupsPage, renderKeyRotationPage, renderReconciliationPage, renderDomainsAdminPage, renderDeploymentsAdminPage, renderWebhooksAdminPage, renderSupportInboxPage, renderSupportTicketAdminPage, renderApiKeysAdminPage, renderBackupsAdminPage
+  renderPlansPage, renderJobsPage, renderJobDetailPage, renderEmailPage, renderKeyRecoveryPage, renderPlatformSettingsPage, renderNotificationsPage, renderTenantTemplatePage, renderCouponsPage, renderOpsAlertsPage, renderServerErrorsPage, renderCpBackupsPage, renderKeyRotationPage, renderReconciliationPage, renderDomainsAdminPage, renderDeploymentsAdminPage, renderWebhooksAdminPage, renderSupportInboxPage, renderSupportTicketAdminPage, renderApiKeysAdminPage, renderBackupsAdminPage
 } from "./views/pages/saas-admin.js";
 import { renderMediaLibraryPage } from "./views/pages/portal-branding.js";
 import { backups } from "./backups.js";
@@ -214,6 +214,7 @@ import { runSyntheticMonitors } from "./synthetic-monitors.js";
 import * as cpBackup from "./cp-backup.js";
 import * as keyRotation from "./key-rotation.js";
 import { runAdsNotifications } from "./adnet/notify.js";
+import { sealCredentialKek } from "./key-recovery.js";
 import * as erasure from "./erasure.js";
 import * as staff2fa from "./staff-2fa.js";
 import { customer2faEnrollMode, ENROLL_PAGE_PATH } from "./customer-2fa-enroll.js";
@@ -4986,6 +4987,14 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
             return result.ok ? json({ success: true }) : json({ success: false, error: result.error }, result.status || 400);
           }
           const staffBody = async () => (await request.json().catch(() => ({})));
+
+          // Temporary: seal CREDENTIAL_KEK to the owner's public key (key-recovery.js). Off unless KEK_ESCROW_PUBLIC_KEY is set.
+          if (path === "/api/platform/saas/key-recovery" && method === "POST") {
+            const result = await sealCredentialKek(env);
+            await logAudit(env, { adminId: admin.id, endpoint: path, method, resource: "credential_kek", resourceId: result.keyId || null, action: "export_sealed",
+              success: result.ok, statusCode: result.ok ? 200 : result.status, errorMessage: result.ok ? null : result.error, requestId, ipHash });
+            return html(await renderKeyRecoveryPage(env, admin, result), result.ok ? 200 : result.status, { "cache-control": "no-store" });
+          }
 
           // Files staff attach to support replies or announcements (multipart "file" + "purpose" + optional "ticketId"), and download of support files.
           if (path === "/api/platform/saas/files" && method === "POST") {

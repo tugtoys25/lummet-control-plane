@@ -6,6 +6,7 @@ import { configIssues, platformDomainIssues } from "../../config-check.js";
 import * as alertsModule from "../../alerts.js";
 import { monitorStatuses } from "../../synthetic-monitors.js";
 import * as cpBackupModule from "../../cp-backup.js";
+import { recoveryEnabled, escrowPublicKey } from "../../key-recovery.js";
 import * as keyRotationModule from "../../key-rotation.js";
 import { renderShell, escapeHtml as h } from "../layout.js";
 import * as staff from "../../staff-saas.js";
@@ -678,7 +679,26 @@ export async function renderKeyRotationPage(env, admin) {
     <div class="card"><p>${verdict}</p></div>
     ${st.previousKeyId ? `<button class="btn"${onClick("act", ["/api/platform/saas/key-rotation/run", {}, `Re-encrypt up to ${keyRotationModule.DEFAULT_BATCH} values under the current key?`])}>Re-encrypt now</button> <small>Repeat until nothing remains.</small>` : ""}
     ${table(["Stored in", "Values", "Under current key", "Under another key"], st.tables.map((t) => [h(t.table), h(t.total), h(t.underActiveKey), h(t.underOtherKey)]), "")}
-    <p style="color:var(--text-dim)">Database backups checked: ${h(st.backupsChecked)}; still using another key: ${h(st.backupsUnderOtherKeys)}. Those age out as new backups replace them (the newest ${h(cpBackupModule.KEEP_COMPLETE_BACKUPS)} are kept).</p>`);
+    <p style="color:var(--text-dim)">Database backups checked: ${h(st.backupsChecked)}; still using another key: ${h(st.backupsUnderOtherKeys)}. Those age out as new backups replace them (the newest ${h(cpBackupModule.KEEP_COMPLETE_BACKUPS)} are kept).</p>${await recoveryCard(env)}`);
+}
+
+async function recoveryCard(env) {
+  if (!recoveryEnabled(env)) return "";
+  let fingerprint;
+  try { fingerprint = (await escrowPublicKey(env)).fingerprint; }
+  catch (e) { return `<div class="card"><h2>Key recovery</h2><p>KEK_ESCROW_PUBLIC_KEY cannot be used (${h(e.message)}).</p></div>`; }
+  return `<div class="card"><h2>Key recovery is switched on</h2>
+    <p>Public key fingerprint: <strong>${h(fingerprint)}</strong>. Continue only if it matches the one on your device.</p>
+    <form method="post" action="/api/platform/saas/key-recovery"><button class="btn" type="submit">Seal the key for recovery</button></form>
+    <p>Delete the KEK_ESCROW_PUBLIC_KEY secret as soon as you have saved the key.</p></div>`;
+}
+
+export async function renderKeyRecoveryPage(env, admin, result) {
+  const back = `<p><a href="/platform/saas/key-rotation">Back to Key rotation</a></p>`;
+  if (!result.ok) return shell(env, admin, "Key recovery", "saas-keyrotation", `<div class="card"><p>Nothing was sealed: ${h(result.error)}.</p></div>${back}`);
+  return shell(env, admin, "Key recovery", "saas-keyrotation", `<div class="card"><p>Key id <strong>${h(result.keyId)}</strong>, sealed to public key <strong>${h(result.fingerprint)}</strong>. Only your private key can open this.</p>
+    <textarea readonly rows="9" aria-label="Sealed key" style="width:100%;word-break:break-all">${h(result.sealed)}</textarea>
+    <p>Copy all of it, then run <code>bash scripts/kek-recovery.sh open ${h(result.keyId)}</code></p></div>${back}`);
 }
 
 // Round 6.1C: revenue analytics remains behind REVENUE_ANALYTICS=shadow|on until owner validates definitions and finance costs.

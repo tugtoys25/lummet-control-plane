@@ -59,17 +59,20 @@ export async function handleAdnetStaffRoute(ctx) {
 
   // ---- settings
   if (a === "settings" && !b) {
-    if (method === "GET" && isApi) { if (!(await can("adnet_settings", "read")) && !(await can("adnet_rules", "read")) && !(await can("adnet_finance", "read"))) return deny(); return json({ success: true, data: await repo.getSettings(db, SETTING_DEFAULTS) }); }
+    if (method === "GET" && isApi) { if (!(await can("adnet_settings", "read")) && !(await can("adnet_rules", "read")) && !(await can("adnet_finance", "read")) && !(await can("adnet_payouts", "read"))) return deny(); return json({ success: true, data: await repo.getSettings(db, SETTING_DEFAULTS) }); }
     if ((method === "POST" && isPage) || (method === "PUT" && isApi)) {
       const body = await readBody();
       const key = String(body.key ?? "");
-      const group = ADNET_SETTINGS[key]?.group; const verification = group === "verification"; // verification rules and money settings have their own permissions
-      if (!(await can(group === "money" ? "adnet_finance" : verification ? "adnet_rules" : "adnet_settings", "update"))) return deny();
+      const group = ADNET_SETTINGS[key]?.group; const verification = group === "verification"; // verification rules, money and payout settings have their own permissions
+      if (!(await can(group === "money" ? "adnet_finance" : group === "payouts" ? "adnet_payouts" : verification ? "adnet_rules" : "adnet_settings", "update"))) return deny();
+      const home = group === "money" ? "/platform/ads/finance" : group === "payouts" ? "/platform/ads/payouts" : verification ? "/platform/ads/rules" : "/platform/ads";
       const norm = normalizeSettingValue(key, body.value);
-      if (!norm.ok) return isApi ? json({ success: false, error: norm.error }, 422) : back(group === "money" ? "/platform/ads/finance" : verification ? "/platform/ads/rules" : "/platform/ads", `Could not save: ${String(norm.error).replace(SAFE_CODE, "")}`, "error");
+      if (!norm.ok) return isApi ? json({ success: false, error: norm.error }, 422) : back(home, `Could not save: ${String(norm.error).replace(SAFE_CODE, "")}`, "error");
+      // Payouts cannot be switched on until staff confirm that open decisions 1 to 5 are answered (docs/PLACEHOLDERS.md).
+      if (key === "payouts_enabled" && norm.value === "on" && (await repo.getSettings(db, SETTING_DEFAULTS)).payouts_go_live_ack !== "on") return isApi ? json({ success: false, error: "confirm_open_decisions_first" }, 422) : back(home, "Could not save: confirm the open decisions first (payouts_go_live_ack)", "error");
       await repo.setSetting(db, key, norm.value, { actorId: admin.id, requestId });
       await audit("adnet_setting", key, "update", true, 200);
-      return isApi ? json({ success: true, key, value: norm.value }) : back(group === "money" ? "/platform/ads/finance" : verification ? "/platform/ads/rules" : "/platform/ads", `Saved ${key}`);
+      return isApi ? json({ success: true, key, value: norm.value }) : back(home, `Saved ${key}`);
     }
     return null;
   }

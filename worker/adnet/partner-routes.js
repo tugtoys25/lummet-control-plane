@@ -7,6 +7,7 @@
 //   GET/POST /partner-ads/login       sign-in
 //   POST /partner-ads/logout
 //   /partner-ads/campaigns...      campaigns, links, banners (partner-campaign-routes.js)
+//   /partner-ads/payments, /security, /statements   payments, two-factor, statements (partner-payout-routes.js)
 //   POST /partner-ads/notifications/read
 import { hasChromeMarkers, CHROME_HEADER } from "../site-chrome.js";
 import { adsDb, SETTING_DEFAULTS } from "./config.js";
@@ -14,6 +15,7 @@ import * as repo from "../repositories/adnet.js";
 import * as svc from "./partner-service.js";
 import { handlePartnerCampaignRoute } from "./partner-campaign-routes.js";
 import { handlePartnerMoneyRoute } from "./partner-money-routes.js";
+import { handlePartnerPayoutRoute } from "./partner-payout-routes.js";
 import { renderRegister, renderRegistered, renderLogin, renderDashboard } from "../views/pages/adnet-partner.js";
 
 const NO_STORE = { "cache-control": "no-store" };
@@ -74,6 +76,7 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
   }
   if (path.startsWith("/partner-ads/campaigns") || path === "/partner-ads/reports") return handlePartnerCampaignRoute({ db, request, url: url || new URL(request.url), method, path, partner, requestId });
   if (path === "/partner-ads/earnings" || path.startsWith("/partner-ads/terms")) return handlePartnerMoneyRoute({ db, request, url: url || new URL(request.url), method, path, partner, ipHash, requestId });
+  if (path === "/partner-ads/payments" || path.startsWith("/partner-ads/payments/") || path === "/partner-ads/security" || path.startsWith("/partner-ads/security/") || path.startsWith("/partner-ads/statements")) return handlePartnerPayoutRoute({ env, db, request, url: url || new URL(request.url), method, path, partner, requestId });
   if (path === "/partner-ads/notifications/read" && method === "POST") {
     await repo.markNotificationsRead(db, partner.id);
     return redirect("/partner-ads");

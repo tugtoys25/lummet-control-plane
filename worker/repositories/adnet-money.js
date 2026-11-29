@@ -163,14 +163,15 @@ export async function releaseHold(db, e) {
 
 /** Reverses an earning that sits in `from` ('pending' or 'approved'): gives the budget back, takes the money out of the bucket it is in. */
 export async function reverseEarning(db, e, { reason, actor, requestId }) {
-  const guard = `(SELECT state FROM adnet_earnings WHERE visit_id = ?) = ?`;
+  // payout_id IS NULL: money that is part of a payout is settled through the payout (reject it) or an adjustment (if already paid), never silently reversed.
+  const guard = `(SELECT state FROM adnet_earnings WHERE visit_id = ? AND payout_id IS NULL) = ?`;
   const keys = String(e.counter_keys || "").split(",").filter(Boolean);
   const bucket = e.from === "pending" ? "pending" : "available";
   const r = await db.batch([
     db.prepare(`INSERT INTO adnet_audit (actor_type, actor_id, action, entity_type, entity_id, old_value, new_value, reason, request_id) SELECT ?, ?, 'earning.reverse', 'visit', ?, ?, 'reversed', ?, ? WHERE ${guard}`).bind(actor.type, String(actor.id), e.visit_id, e.from, reason || null, requestId || null, e.visit_id, e.from),
     ...keys.map((k) => db.prepare(`UPDATE adnet_limit_counters SET spent_micro = MAX(spent_micro - ?, 0), visits = MAX(visits - 1, 0) WHERE counter_key = ? AND ${guard}`).bind(e.amount_micro, k, e.visit_id, e.from)),
     db.prepare(`INSERT INTO adnet_ledger (partner_id, bucket, amount_micro, kind, visit_id, campaign_id, ref, reason, actor) SELECT ?, ?, ?, 'reversal', ?, ?, ?, ?, ? WHERE ${guard}`).bind(e.partner_id, bucket, -e.amount_micro, e.visit_id, e.campaign_id, e.visit_id, reason || null, `${actor.type}:${actor.id}`, e.visit_id, e.from),
-    db.prepare(`UPDATE adnet_earnings SET state = 'reversed', reversed_at = CURRENT_TIMESTAMP, reason = ? WHERE visit_id = ? AND state = ?`).bind(reason || null, e.visit_id, e.from),
+    db.prepare(`UPDATE adnet_earnings SET state = 'reversed', reversed_at = CURRENT_TIMESTAMP, reason = ? WHERE visit_id = ? AND state = ? AND payout_id IS NULL`).bind(reason || null, e.visit_id, e.from),
     db.prepare(`UPDATE adnet_visits SET status = 'reversed', reason = ? WHERE id = ? AND EXISTS (SELECT 1 FROM adnet_earnings WHERE visit_id = ? AND state = 'reversed')`).bind(reason || "reversed", e.visit_id, e.visit_id)
   ]);
   return changed(r[keys.length + 2]) === 1;

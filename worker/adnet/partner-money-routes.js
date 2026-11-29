@@ -2,12 +2,13 @@
 //   GET  /partner-ads/earnings                balances, by campaign, rates
 //   GET  /partner-ads/terms                   the terms on offer (current standard version, and any custom deal made for them)
 //   POST /partner-ads/terms/:versionId/accept accept one fixed version
+import { hasChromeMarkers, CHROME_HEADER } from "../site-chrome.js";
 import * as repo from "../repositories/adnet-money.js";
 import { ratePreviewList } from "./rates.js";
 import { renderEarnings, renderTerms } from "../views/pages/adnet-partner-money.js";
 
 const NO_STORE = { "cache-control": "no-store" };
-const page = (html, status = 200) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...NO_STORE } });
+const page = (html, status = 200) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...(hasChromeMarkers(html) ? { [CHROME_HEADER]: "1" } : {}), ...NO_STORE } });
 const go = (to, message, type = "success") => new Response(null, { status: 302, headers: { Location: message ? `${to}?flash=${encodeURIComponent(message)}&flash_type=${type}` : to, ...NO_STORE } });
 const flashOf = (url) => { const m = url.searchParams.get("flash"); return m ? { message: m.slice(0, 200), type: url.searchParams.get("flash_type") === "error" ? "error" : "success" } : null; };
 

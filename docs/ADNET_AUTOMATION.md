@@ -45,5 +45,9 @@ prepare, migrate (restore point first), deploy lummet-ads, set the key on both W
 
 ## Still manual
 - Staff settings: `ads_base_url`, `module_enabled`, countries to tiers, rates, budgets, agreements.
-- Site keys (`ADS_BASE_URL`, `ADS_INTEGRATION_ID`, `ADS_SECRET`) on tenant sites. The control plane does not send them when it deploys a
-  managed site, and its upload replaces the Worker's bindings, so hand-set values are expected to be lost on the next redeploy.
+- Sites hosted outside Lummet: set `ADS_BASE_URL`, `ADS_INTEGRATION_ID`, `ADS_SECRET` by hand.
+
+## Managed sites get their key automatically
+Partner Ads > Sites: pick the Lummet site when adding it (or **Save link** on an existing one), record consent, approve, set
+`ads_base_url`, **Make a new key**, then redeploy the site. Every later deployment includes the three settings. A revoked key or a
+disabled ads site is left out on the next deployment (a revoked key stops working at once anyway).

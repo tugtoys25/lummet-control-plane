@@ -5,6 +5,8 @@
 //   GET  review | POST review/:id/decision {decision: approve|reject, reason} | POST review/sweep   (adnet_review read / update)
 //   GET  rules | POST rules/geo | POST rules/geo/:id/delete | POST rules/networks | POST rules/networks/:asn/delete   (adnet_rules read / update)
 //   GET  reports ?days=&site=&partner=&campaign=&by=                                                (adnet_reports read)
+import { expandTargets } from "./targets.js";
+import { adsOptions } from "../repositories/adnet-pickers.js";
 import { hasPermission } from "../rbac.js";
 import { adsDb, SETTING_DEFAULTS, REASON_MAX, settingsInGroup } from "./config.js";
 import { sweepVerification } from "./verification.js";
@@ -61,7 +63,7 @@ export async function handleAdnetVerifyRoute(ctx) {
     }
     if (ID.test(a || "") && b === "decision" && !c) {
       if (!(await can("update"))) return deny();
-      const body = await readBody(); const reason = clean(body.reason, REASON_MAX + 1);
+      const body = expandTargets(await readBody()); const reason = clean(body.reason, REASON_MAX + 1);
       if (!["approve", "reject"].includes(body.decision)) return done(false, "unknown_decision");
       if (reason.length > REASON_MAX) return done(false, "reason_too_long");
       if (body.decision === "reject" && reason.length < 5) return done(false, "reason_required");
@@ -79,12 +81,12 @@ export async function handleAdnetVerifyRoute(ctx) {
       if (!(await can("read"))) return deny();
       const [settings, geo, networks] = await Promise.all([base.getSettings(db, SETTING_DEFAULTS), repo.listGeoRules(db), repo.listNetworks(db)]);
       const verification = Object.fromEntries(settingsInGroup("verification").map((k) => [k, settings[k]]));
-      return isApi ? json({ success: true, data: { settings: verification, geo, networks } }) : html(await renderRules(env, admin, { settings: verification, geo, networks, canEdit: await can("update"), flash }));
+      return isApi ? json({ success: true, data: { settings: verification, geo, networks } }) : html(await renderRules(env, admin, { pick: await adsOptions(db), settings: verification, geo, networks, canEdit: await can("update"), flash }));
     }
     if (method !== "POST") return null;
     if (!(await can("update"))) return deny();
     if (a === "geo" && !b) {
-      const body = await readBody();
+      const body = expandTargets(await readBody());
       const scope = ["global", "site", "campaign"].includes(body.scope) ? body.scope : null, mode = ["allow", "block"].includes(body.mode) ? body.mode : null, kind = ["country", "continent"].includes(body.kind) ? body.kind : null;
       // value is not cut to 2 characters: a three-letter code must be refused, not quietly shortened
       const value = clean(body.value, 8).toUpperCase(); const scopeId = scope === "global" ? "" : clean(body.scope_id, 64);
@@ -101,7 +103,7 @@ export async function handleAdnetVerifyRoute(ctx) {
       return ok ? done(true, "Rule removed") : done(false, "not_found", { status: 404 });
     }
     if (a === "networks" && !b) {
-      const body = await readBody(); const asn = /^\d{1,10}$/.test(String(body.asn ?? "").trim()) ? Number(String(body.asn).trim()) : 0; const label = clean(body.label, 80);
+      const body = expandTargets(await readBody()); const asn = /^\d{1,10}$/.test(String(body.asn ?? "").trim()) ? Number(String(body.asn).trim()) : 0; const label = clean(body.label, 80);
       if (!(asn >= 1 && asn <= 4294967295) || label.length < 2) return done(false, "asn_and_label_required");
       const ok = await repo.addNetwork(db, { asn, label }, a0);
       await audit("adnet_network", String(asn), "block", ok, ok ? 200 : 409);
@@ -130,7 +132,7 @@ export async function handleAdnetVerifyRoute(ctx) {
     }
     const keys = ["day", "country", "continent", "reason", "device", "referrer"];
     const reports = Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await repo.report(db, { ...common, by: k })])));
-    return html(await renderReports(env, admin, { days, filters, reports, flash }));
+    return html(await renderReports(env, admin, { pick: await adsOptions(db), days, filters, reports, flash }));
   }
   return null;
 }

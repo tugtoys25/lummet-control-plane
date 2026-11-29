@@ -8,6 +8,7 @@
 import { hasPermission } from "../rbac.js";
 import { encryptSecret, aadFor, generateSecret } from "../crypto.js";
 import { adsKeyEnv } from "./key.js";
+import { platformSites, platformSite, linkAdsSite } from "../repositories/adnet-pickers.js";
 import { adsDb, SETTING_DEFAULTS, REASON_MAX } from "./config.js";
 import { validDestinationPath } from "./protocol.js";
 import { normalizeChannelUrl } from "./validate.js";
@@ -60,13 +61,14 @@ export async function handleAdnetSitesRoute(ctx) {
     if (!a && method === "GET") {
       if (!(await can("read"))) return deny();
       const sites = await repo.listSites(db);
-      return isApi ? json({ success: true, data: sites }) : html(await renderSites(env, admin, { sites, canEdit: await can("update"), flash }));
+      return isApi ? json({ success: true, data: sites }) : html(await renderSites(env, admin, { sites, canEdit: await can("update"), flash, platform: await platformSites(env) }));
     }
     if (!a && method === "POST") {
       if (!(await can("update"))) return deny();
       const body = await readBody();
-      const host = clean(body.host, 253).toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
-      const name = clean(body.name, 80);
+      const linked = clean(body.tenant_id, 64) ? await platformSite(env, clean(body.tenant_id, 64)) : null;
+      const host = clean(body.host || linked?.host, 253).toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+      const name = clean(body.name || linked?.name, 80);
       if (name.length < 2 || !HOST.test(host)) return done("/platform/ads/sites", false, "name_and_host_required");
       const id = crypto.randomUUID();
       const ok = await repo.createSite(db, { id, tenantId: clean(body.tenant_id, 64) || null, name, host }, a0);
@@ -80,11 +82,19 @@ export async function handleAdnetSitesRoute(ctx) {
     if (!b && method === "GET") {
       if (!(await can("read"))) return deny();
       const [integrations, pages, creatives] = await Promise.all([repo.listIntegrations(db, a), repo.listPages(db, a), repo.listCreatives(db, a)]);
-      return isApi ? json({ success: true, data: { site, integrations, pages, creatives } }) : html(await renderSite(env, admin, { site, integrations, pages, creatives, canEdit: await can("update"), baseUrl: settings.ads_base_url, flash }));
+      return isApi ? json({ success: true, data: { site, integrations, pages, creatives } }) : html(await renderSite(env, admin, { platform: await platformSites(env), site, integrations, pages, creatives, canEdit: await can("update"), baseUrl: settings.ads_base_url, flash }));
     }
     if (method !== "POST" || !b) return null;
     if (!(await can("update"))) return deny();
     const body = await readBody();
+    if (b === "link" && !c && method === "POST") {
+      if (!(await can("update"))) return deny();
+      const tenantId = clean((await readBody()).tenant_id, 64) || null;
+      if (tenantId && !(await platformSite(env, tenantId))) return done(home, false, "unknown_lummet_site");
+      await linkAdsSite(db, a, tenantId);
+      await audit("adnet_site", a, "link", true, 200);
+      return done(home, true, tenantId ? "Linked. Redeploy the site to apply its key." : "Link removed");
+    }
     if (b === "consent" && !c) {
       const note = clean(body.note, 300);
       if (note.length < 5) return done(home, false, "note_required");

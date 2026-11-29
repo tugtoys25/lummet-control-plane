@@ -2,6 +2,7 @@
 import { renderShell, escapeHtml as h } from "../layout.js";
 import { linkUrl, LINK_KIND_LABEL } from "../../adnet/links.js";
 import { formatMoney } from "../../adnet/money.js";
+import { select } from "./adnet-pickers.js";
 
 const dim = (t) => `<span style="color:var(--text-dim);font-size:12px">${h(t)}</span>`;
 const flashBox = (f) => (f ? `<div class="flash ${f.type === "error" ? "flash-error" : "flash-success"}">${h(f.message)}</div>` : "");
@@ -11,18 +12,19 @@ const table = (heads, rows, empty) => rows.length
   : `<p style="color:var(--text-dim)">${h(empty)}</p>`;
 const shell = (env, admin, key, title, body) => renderShell({ title, activeKey: key, admin, bodyHtml: body, env });
 const post = (action, inner, btn, extra = "") => `<form method="post" action="${h(action)}" style="display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center;${extra}">${inner}<button class="btn" type="submit">${h(btn)}</button></form>`;
+const platformPicker = (list, selected, empty) => select("tenant_id", (list || []).map((s) => ({ value: s.tenant_id, label: `${s.name} (${s.host || "no domain yet"})` })), { empty, selected, label: "Lummet site" });
 const hid = (n, v) => `<input type="hidden" name="${h(n)}" value="${h(v)}" />`;
 
-export function renderSites(env, admin, { sites, canEdit, flash }) {
+export function renderSites(env, admin, { sites, canEdit, flash, platform = [] }) {
   const form = canEdit ? `<h2>Add a site</h2><form method="post" action="/platform/ads/sites" style="display:flex;gap:8px;flex-wrap:wrap">
-    <input name="name" placeholder="Name" required maxlength="80" /><input name="host" placeholder="site.example.com" required maxlength="253" /><input name="tenant_id" placeholder="Tenant id (optional)" maxlength="64" />
+    ${platformPicker(platform, "", "Not hosted by Lummet (type name and address)")}<input name="name" placeholder="Name (filled from the Lummet site)" maxlength="80" /><input name="host" placeholder="site.example.com (filled from the Lummet site)" maxlength="253" />
     <button class="btn" type="submit">Add</button></form>` : "";
   return shell(env, admin, "ads-sites", "Sites · Partner Ads", `<h1>Sites</h1>${flashBox(flash)}
     <p style="color:var(--text-dim);max-width:720px">Sites partners can promote. A site must have its owner's consent recorded before it can be approved. Partners only see approved sites.</p>
     ${table(["Site", "Status", "Consent", "Active keys"], sites.map((s) => [`<a href="/platform/ads/sites/${h(s.id)}"><strong>${h(s.name)}</strong></a><div>${dim(s.host)}</div>`, badge(s.status), s.owner_consent_at ? h(s.owner_consent_at) : "not recorded", String(s.active_keys)]), "No sites yet.")}${form}`);
 }
 
-export function renderSite(env, admin, { site, integrations, pages, creatives, canEdit, baseUrl, flash }) {
+export function renderSite(env, admin, { site, integrations, pages, creatives, canEdit, baseUrl, flash, platform = [] }) {
   const sid = site.id;
   const statusActions = canEdit ? [site.status !== "approved" ? post(`/platform/ads/sites/${sid}/status`, hid("to", "approved"), "Approve") : "", site.status !== "disabled" ? post(`/platform/ads/sites/${sid}/status`, hid("to", "disabled"), "Disable") : ""].join(" ") : "";
   const consent = canEdit ? post(`/platform/ads/sites/${sid}/consent`, `<input name="note" placeholder="Who agreed, and how (at least 5 characters)" size="40" required minlength="5" maxlength="300" />`, "Record owner consent") : "";
@@ -33,6 +35,7 @@ export function renderSite(env, admin, { site, integrations, pages, creatives, c
     <p>${h(site.host)}${site.tenant_id ? ` ${dim(`tenant ${site.tenant_id}`)}` : ""}</p>
     <p>Owner consent: ${site.owner_consent_at ? `${h(site.owner_consent_at)} ${dim(site.owner_consent_note || "")}` : "<strong>not recorded</strong>"}</p>
     <p style="display:flex;gap:8px;flex-wrap:wrap">${consent} ${statusActions}</p>
+    ${canEdit ? `<h2>Lummet site</h2><p>${dim("Linked sites receive their ads key automatically on their next deployment.")}</p>${post(`/platform/ads/sites/${sid}/link`, platformPicker(platform, site.tenant_id, "Not linked"), "Save link")}` : ""}
     <h2>Integration keys</h2><p style="color:var(--text-dim);max-width:720px">Each key is shown once, when it is made. Make a new key before revoking the old one so the site keeps working while you update it.</p>${keys}
     ${canEdit ? post(`/platform/ads/sites/${sid}/integrations`, "", "Make a new key") : ""}${baseUrl ? "" : `<p>${dim("Set ads_base_url on the Overview page so the setup commands show the lummet-ads address.")}</p>`}
     <h2>Pages partners can promote</h2>${table(["Path", "Title", "Type", "Status", ""], pageRows, "None yet. Partners can only pick pages listed here.")}
@@ -46,7 +49,7 @@ export function renderNewKey(env, admin, { site, integrationId, secret, baseUrl 
   return shell(env, admin, "ads-sites", "New key · Partner Ads", `<h1>New key for ${h(site.name)}</h1>
     <div class="flash flash-error">Copy the secret now. It is not stored in a readable form and cannot be shown again.</div>
     <table><tbody><tr><th>Integration ID</th><td><code>${h(integrationId)}</code></td></tr><tr><th>Secret</th><td><code>${h(secret)}</code></td></tr></tbody></table>
-    <h2>Set it on the site</h2><pre style="white-space:pre-wrap;overflow-x:auto">${h(cmd)}</pre>
+    <p>${site.tenant_id ? "<strong>This is a linked Lummet site:</strong> redeploy it and the key is applied automatically. Nothing to copy." : "Sites hosted elsewhere set it by hand:"}</p><h2>Set it on the site by hand</h2><pre style="white-space:pre-wrap;overflow-x:auto">${h(cmd)}</pre>
     <p><a href="/platform/ads/sites/${h(site.id)}">Back to the site</a></p>`);
 }
 

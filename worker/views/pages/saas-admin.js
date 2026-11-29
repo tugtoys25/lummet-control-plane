@@ -661,8 +661,13 @@ export async function renderCpBackupsPage(env, admin) {
 
 export async function renderKeyRotationPage(env, admin) {
   let st;
-  try { st = await keyRotationModule.rotationStatus(env); } catch (_) {
-    return shell(env, admin, "Key rotation", "saas-keyrotation", `<div class="card"><p>CREDENTIAL_KEK is not configured or is not a valid key, so nothing can be encrypted or read.</p></div>`);
+  try { st = await keyRotationModule.rotationStatus(env); } catch (e) {
+    const message = String(e?.message || e);
+    // A database problem is not a key problem: say which one it is, so nobody replaces a working key.
+    const text = /D1_|SQLITE|no such (table|column)/i.test(message)
+      ? `The key status could not be read because of a database error. Do not change the key. Error: ${h(message.slice(0, 200))}`
+      : "CREDENTIAL_KEK is not configured or is not a valid key, so nothing can be encrypted or read.";
+    return shell(env, admin, "Key rotation", "saas-keyrotation", `<div class="card"><p>${text}</p></div>`);
   }
   const verdict = !st.previousKeyId
     ? (st.rowsUnderOtherKeys === 0 ? "No rotation in progress. Everything is under the current key." : "CREDENTIAL_KEK_PREVIOUS is not set, but some values were written with a different key and cannot be read. See docs/KEY_ROTATION.md.")

@@ -6,6 +6,7 @@
 //   GET  /partner-ads/campaigns/:id                   detail: results, links, banners
 //   POST /partner-ads/campaigns/:id/links             make a link { kind, domain_id }
 //   POST /partner-ads/campaigns/:id/status            { to: paused | active } (resume only a pause the partner made)
+import { hasChromeMarkers, CHROME_HEADER } from "../site-chrome.js";
 import * as repo from "../repositories/adnet-ads.js";
 import * as moneyRepo from "../repositories/adnet-money.js";
 import { ratePreviewList } from "./rates.js";
@@ -13,7 +14,7 @@ import { newLinkCode } from "./protocol.js";
 import { renderCampaignList, renderNewCampaign, renderCampaignDetail, renderPartnerReports, partnerReason, CAMPAIGN_ERRORS } from "../views/pages/adnet-partner-campaigns.js";
 
 const NO_STORE = { "cache-control": "no-store" };
-const page = (html, status = 200) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...NO_STORE } });
+const page = (html, status = 200) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...(hasChromeMarkers(html) ? { [CHROME_HEADER]: "1" } : {}), ...NO_STORE } });
 const go = (to, message, type = "success") => new Response(null, { status: 302, headers: { Location: message ? `${to}?flash=${encodeURIComponent(message)}&flash_type=${type}` : to, ...NO_STORE } });
 const ID = /^[A-Za-z0-9-]{8,64}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;

@@ -1,4 +1,5 @@
 // Partner Ads phase 3: staff pages for the review queue, verification rules (with geography and blocked networks) and traffic reports.
+import { pickers } from "./adnet-pickers.js";
 import { renderShell, escapeHtml as h } from "../layout.js";
 import { settingsPanel } from "./adnet-settings-panel.js";
 
@@ -26,7 +27,8 @@ export function renderReview(env, admin, { rows, total, page, pageSize, canEdit,
     <p>${total} waiting · page ${page} of ${pages} ${page > 1 ? `<a href="?page=${page - 1}">Previous</a>` : ""} ${page < pages ? `<a href="?page=${page + 1}">Next</a>` : ""}</p>`);
 }
 
-export function renderRules(env, admin, { settings, geo, networks, canEdit, flash }) {
+export function renderRules(env, admin, { settings, geo, networks, canEdit, flash, pick }) {
+  const P = pickers(pick);
   const geoRows = geo.map((g) => [h(g.scope + (g.scope_id ? ` ${g.scope_id}` : "")), badge(g.mode), h(g.kind), `<code>${h(g.value)}</code>`, canEdit ? post(`/platform/ads/rules/geo/${h(g.id)}/delete`, "", "Remove") : ""]);
   const netRows = networks.map((n) => [`AS${h(n.asn)}`, h(n.label), canEdit ? post(`/platform/ads/rules/networks/${h(n.asn)}/delete`, "", "Remove") : ""]);
   return shell(env, admin, "ads-rules", "Rules · Partner Ads", `<h1>Verification rules</h1>${flashBox(flash)}
@@ -34,7 +36,7 @@ export function renderRules(env, admin, { settings, geo, networks, canEdit, flas
     ${settingsPanel("verification", settings, canEdit)}
     <h2>Geography</h2><p style="color:var(--text-dim);max-width:760px">A visit must pass the global, the site and the campaign filter. In one scope, any <em>allow</em> rule means only those places; a matching <em>block</em> rule rejects. Visits from an unknown country pass only a scope that has no allow rule.</p>
     ${table(["Scope", "Mode", "Kind", "Value", ""], geoRows, "No geography rules: every country passes.")}
-    ${canEdit ? `<form method="post" action="/platform/ads/rules/geo" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><select name="scope"><option value="global">global</option><option value="site">site</option><option value="campaign">campaign</option></select><input name="scope_id" placeholder="Site or campaign id (not for global)" size="30" /><select name="mode"><option value="allow">allow</option><option value="block">block</option></select><select name="kind"><option value="country">country</option><option value="continent">continent</option></select><input name="value" placeholder="US, or EU / NA / AS / AF / OC / SA / AN" required maxlength="2" size="8" /><button class="btn" type="submit">Add</button></form>` : ""}
+    ${canEdit ? `<form method="post" action="/platform/ads/rules/geo" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${P.geoScope()}<select name="mode"><option value="allow">allow</option><option value="block">block</option></select>${P.place()}<button class="btn" type="submit">Add</button></form>` : ""}
     <h2>Blocked networks</h2><p style="color:var(--text-dim);max-width:760px">Visits from these network numbers (ASNs) are rejected: datacenters and proxy or VPN providers. Dependable VPN detection needs an outside data list; maintain this list by hand or from one.</p>
     ${table(["Network", "Label", ""], netRows, "None blocked.")}
     ${canEdit ? `<form method="post" action="/platform/ads/rules/networks" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><input name="asn" placeholder="ASN, for example 16509" required inputmode="numeric" size="14" /><input name="label" placeholder="Label" required maxlength="80" /><button class="btn" type="submit">Block</button></form>` : ""}`);
@@ -44,12 +46,13 @@ const num = (n) => String(n);
 function reportTable(title, rows, keyLabel, link) {
   return `<h2>${h(title)}</h2>${table([keyLabel, "Clicks", "Reached page", "Qualified", "In review", "Rejected", "Never arrived"], rows.map((r) => [link ? link(r.k) : h(r.k), num(r.clicks), num(r.landed), num(r.qualified), num(r.in_review), num(r.rejected), num(r.abandoned)]), "No visits in this period.")}`;
 }
-export function renderReports(env, admin, { days, filters, reports, flash }) {
+export function renderReports(env, admin, { days, filters, reports, flash, pick }) {
+  const P = pickers(pick);
   const f = (k) => h(filters[k] || "");
   return shell(env, admin, "ads-reports", "Reports · Partner Ads", `<h1>Traffic reports</h1>${flashBox(flash)}
     <form method="get" action="/platform/ads/reports" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
       <select name="days" aria-label="Period">${[1, 7, 30, 90].map((d) => `<option value="${d}"${d === days ? " selected" : ""}>Last ${d} day${d === 1 ? "" : "s"}</option>`).join("")}</select>
-      <input name="site" placeholder="Site id" value="${f("site")}" size="16" /><input name="partner" placeholder="Partner id" value="${f("partner")}" size="16" /><input name="campaign" placeholder="Campaign id" value="${f("campaign")}" size="16" /><button class="btn" type="submit">Show</button></form>
+      ${P.site("site", { empty: "All sites", selected: filters.site })}${P.partner("partner", { empty: "All partners", selected: filters.partner })}${P.campaign("campaign", { empty: "All campaigns", selected: filters.campaign })}<button class="btn" type="submit">Show</button></form>
     <p style="color:var(--text-dim)">Counts only; no money is calculated yet. "Qualified" visits passed every rule. Days are UTC.</p>
     ${reportTable("By day", reports.day, "Day")}${reportTable("By country", reports.country, "Country")}${reportTable("By continent", reports.continent, "Continent")}${reportTable("Why visits were rejected or never counted", reports.reason, "Reason")}${reportTable("By device", reports.device, "Device")}${reportTable("By referring site", reports.referrer, "From")}`);
 }

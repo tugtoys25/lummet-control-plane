@@ -242,6 +242,41 @@ const NAV = [
     ]
   },
   {
+    // Partner Ads (ADS_DB): its own permissions (area platform; adnet_*), so partner managers can be given these groups without the rest of
+    // Platform. Three groups so none is a wall of links. Items show for anyone with read on the resource; super admins see all.
+    id: "partner-ads",
+    section: "Partner Ads",
+    icon: "platform",
+    items: [
+      { label: "Overview", href: "/platform/ads", key: "ads-overview", area: "platform", resource: "adnet_partners" },
+      { label: "Partners", href: "/platform/ads/partners", key: "ads-partners", area: "platform", resource: "adnet_partners" },
+      { label: "Sites", href: "/platform/ads/sites", key: "ads-sites", area: "platform", resource: "adnet_sites" },
+      { label: "Campaigns", href: "/platform/ads/campaigns", key: "ads-campaigns", area: "platform", resource: "adnet_campaigns" },
+      { label: "Domains", href: "/platform/ads/domains", key: "ads-domains", area: "platform", resource: "adnet_domains" },
+      { label: "History", href: "/platform/ads/audit", key: "ads-audit", area: "platform", resource: "adnet_audit" }
+    ]
+  },
+  {
+    id: "partner-ads-traffic",
+    section: "Ad traffic quality",
+    icon: "platform",
+    items: [
+      { label: "Review", href: "/platform/ads/review", key: "ads-review", area: "platform", resource: "adnet_review" },
+      { label: "Rules", href: "/platform/ads/rules", key: "ads-rules", area: "platform", resource: "adnet_rules" },
+      { label: "Reports", href: "/platform/ads/reports", key: "ads-reports", area: "platform", resource: "adnet_reports" }
+    ]
+  },
+  {
+    id: "partner-ads-money",
+    section: "Ad money",
+    icon: "platform",
+    items: [
+      { label: "Rates", href: "/platform/ads/rates", key: "ads-rates", area: "platform", resource: "adnet_rates" },
+      { label: "Agreements", href: "/platform/ads/agreements", key: "ads-agreements", area: "platform", resource: "adnet_agreements" },
+      { label: "Finance", href: "/platform/ads/finance", key: "ads-finance", area: "platform", resource: "adnet_finance" }
+    ]
+  },
+  {
     // Platform domains has its own permission (area platform, resource platform_domains): support roles can be given read-only
     // access without the rest of the Platform section, so it is a group of its own (super admins pass the permission check).
     id: "platform-domains",

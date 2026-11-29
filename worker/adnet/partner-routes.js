@@ -1,0 +1,81 @@
+// Partner-facing routes for Partner Ads. Returns a Response, or null when the path is not ours or the module is off (so the
+// request falls through to the normal 404). Pages live under /partner-ads because /partners is already the public site's
+// partner-logos page. Form posts only; the control plane's same-origin (CSRF) guard runs before this.
+//
+//   GET  /partner-ads                 dashboard (signed in) or redirect to sign-in
+//   GET/POST /partner-ads/register    application form (needs registration_open = on)
+//   GET/POST /partner-ads/login       sign-in
+//   POST /partner-ads/logout
+//   /partner-ads/campaigns...      campaigns, links, banners (partner-campaign-routes.js)
+//   POST /partner-ads/notifications/read
+import { adsDb, SETTING_DEFAULTS } from "./config.js";
+import * as repo from "../repositories/adnet.js";
+import * as svc from "./partner-service.js";
+import { handlePartnerCampaignRoute } from "./partner-campaign-routes.js";
+import { handlePartnerMoneyRoute } from "./partner-money-routes.js";
+import { renderRegister, renderRegistered, renderLogin, renderDashboard } from "../views/pages/adnet-partner.js";
+
+const NO_STORE = { "cache-control": "no-store" };
+const page = (html, status = 200, extra = {}) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...NO_STORE, ...extra } });
+const redirect = (to, extra = {}) => new Response(null, { status: 302, headers: { Location: to, ...NO_STORE, ...extra } });
+
+function applicationFromForm(form) {
+  const channels = [0, 1, 2].map((i) => ({ kind: form.get(`channel_kind_${i}`) || "", url: form.get(`channel_url_${i}`) || "", audience_size: form.get(`channel_size_${i}`) || "" }));
+  const f = (k) => String(form.get(k) ?? "");
+  return { email: f("email"), password: f("password"), display_name: f("display_name"), business_name: f("business_name"), country: f("country"), strategy: f("strategy"), traffic_sources: f("traffic_sources"), accurate: form.get("accurate") ? "on" : "", channels };
+}
+
+export async function handlePartnerRoute({ env, request, url, method, path, ipHash, requestId }) {
+  if (path !== "/partner-ads" && !path.startsWith("/partner-ads/")) return null;
+  const db = adsDb(env);
+  if (!db) return null;
+  const settings = await repo.getSettings(db, SETTING_DEFAULTS);
+  if (settings.module_enabled !== "on") return null;
+  const registrationOpen = settings.registration_open === "on";
+  const days = Number(settings.session_days) || 14;
+  const readForm = async () => { try { return await request.formData(); } catch (_) { return null; } };
+
+  if (path === "/partner-ads/register") {
+    if (method === "GET") return page(renderRegister({ open: registrationOpen }));
+    if (method !== "POST") return null;
+    if (!registrationOpen) return page(renderRegister({ open: false }), 403);
+    const form = await readForm();
+    if (!form) return page(renderRegister({ flashMessage: "Could not read the form." }), 400);
+    const input = applicationFromForm(form);
+    const res = await svc.register(env, db, input, { ipHash, requestId });
+    if (res.ok) return page(renderRegistered());
+    const values = { ...input, password: "" };
+    return page(renderRegister({ values, errors: res.errors || { form: res.error }, flashMessage: res.error ? "Too many attempts. Try again later." : null }), res.status || 400);
+  }
+
+  if (path === "/partner-ads/login") {
+    if (method === "GET") return (await svc.currentPartner(request, db)) ? redirect("/partner-ads") : page(renderLogin({ registrationOpen }));
+    if (method !== "POST") return null;
+    const form = await readForm();
+    const email = String(form?.get("email") ?? "");
+    const res = await svc.login(env, db, { email, password: form?.get("password") }, { ipHash, sessionDays: days });
+    if (!res.ok) return page(renderLogin({ error: res.error, email, registrationOpen }), res.status || 400);
+    await repo.pruneExpired(db, Math.floor(Date.now() / 1000)).catch(() => {});
+    return redirect("/partner-ads", { "Set-Cookie": svc.sessionCookie(res.token, days) });
+  }
+
+  if (path === "/partner-ads/logout" && method === "POST") {
+    await svc.logout(request, db);
+    return redirect("/partner-ads/login", { "Set-Cookie": svc.clearCookie() });
+  }
+
+  const partner = await svc.currentPartner(request, db);
+  if (!partner) return redirect("/partner-ads/login");
+
+  if (path === "/partner-ads" && method === "GET") {
+    const [channels, notifications] = await Promise.all([repo.listChannels(db, partner.id), repo.listNotifications(db, partner.id)]);
+    return page(renderDashboard({ partner, channels, notifications }));
+  }
+  if (path.startsWith("/partner-ads/campaigns") || path === "/partner-ads/reports") return handlePartnerCampaignRoute({ db, request, url: url || new URL(request.url), method, path, partner, requestId });
+  if (path === "/partner-ads/earnings" || path.startsWith("/partner-ads/terms")) return handlePartnerMoneyRoute({ db, request, url: url || new URL(request.url), method, path, partner, ipHash, requestId });
+  if (path === "/partner-ads/notifications/read" && method === "POST") {
+    await repo.markNotificationsRead(db, partner.id);
+    return redirect("/partner-ads");
+  }
+  return null;
+}

@@ -1,0 +1,78 @@
+// Partner Ads (Phase 1). Settings live in ADS_DB (adnet_settings), not in Worker variables, so staff change them without a deploy.
+// The module ships OFF: nothing is reachable by partners until staff switch module_enabled on.
+const flag = (def, help, group = "verification") => ({ type: "flag", default: def, help, group });
+const int = (min, max, def, help, group = "verification") => ({ type: "int", min, max, default: String(def), help, group });
+export const ADNET_SETTINGS = {
+  module_enabled: { type: "flag", default: "off", group: "module", help: "Partner portal and partner sign-in answer only while this is on." },
+  registration_open: { type: "flag", default: "off", group: "module", help: "New partners can apply. Existing partners can still sign in when this is off." },
+  session_days: { type: "int", min: 1, max: 90, default: "14", group: "module", help: "How long a partner stays signed in." },
+  ads_base_url: { type: "url", default: "", group: "module", help: "Public https address of the lummet-ads Worker, shown to staff when they set up a site integration (no trailing slash). Empty = not set." },
+  // ---- Phase 3: verification rules (step 3 hard rejects, step 4 engagement, step 5 risk). All editable on Partner Ads > Rules.
+  verify_reject_replay: flag("on", "Reject a visit whose token reported a page load more than once."),
+  verify_reject_tor: flag("on", "Reject visits from Tor exit nodes (Cloudflare country code T1)."),
+  verify_reject_prefetch: flag("on", "Reject visits the browser only prefetched."),
+  verify_reject_automation: flag("on", "Reject visits whose browser identifies as automation (headless browsers, scripts, crawlers)."),
+  verify_bot_score_min: int(0, 99, 0, "Reject visits with a Cloudflare bot score below this number. 0 = off. Needs Cloudflare Bot Management; without a score the rule does nothing."),
+  verify_reject_unknown_country: flag("on", "Reject visits whose country could not be determined."),
+  verify_allowed_devices: { type: "list", allowed: ["desktop", "mobile", "tablet"], default: "desktop,mobile,tablet", group: "verification", help: "Device classes that may qualify (comma-separated: desktop, mobile, tablet)." },
+  verify_blocked_referrers: { type: "list", default: "", group: "verification", help: "Referring hostnames whose visits are rejected (comma-separated, for example traffic exchanges)." },
+  verify_repeat_window_hours: int(0, 720, 24, "A second visit from the same network to the same campaign within this many hours is rejected. 0 = off. The network hash changes at midnight UTC, so repeats are caught within one UTC day."),
+  verify_min_seconds: int(0, 600, 10, "Seconds the page must be visible. 0 = off."),
+  verify_min_scroll_pct: int(0, 100, 0, "Percent of the page the visitor must scroll. 0 = off."),
+  verify_min_pages: int(1, 20, 1, "Pages the visitor must view in the same tab (the landing page counts as one)."),
+  verify_require_interaction: flag("off", "The visitor must click, tap or press a key at least once."),
+  verify_finalize_minutes: int(5, 1440, 30, "Minutes after the page loaded before a visit that has not met the engagement rules is rejected."),
+  risk_spike_per_hour: int(0, 100000, 200, "Send visits to review when one partner gets more than this many clicks in an hour. 0 = off."),
+  risk_network_visits: int(0, 10000, 20, "Send visits to review when at least this many of a partner's visits in 24 hours come from one network. 0 = off."),
+  risk_network_share_pct: int(1, 100, 60, "...and that network is at least this percent of the partner's visits in 24 hours."),
+  risk_identical_visits: int(0, 10000, 10, "Send visits to review when at least this many of a partner's visits in 24 hours behaved identically (same time, scroll, clicks, pages). 0 = off."),
+  // ---- Phase 4: money
+  hold_hours: int(0, 720, 72, "Hours a qualified visit's earning is held as pending before it becomes available. 0 = available at once. Open decision 2: proposed default.", "money"),
+  attribution_model: { type: "choice", allowed: ["first", "last"], default: "first", group: "money", help: "When one network clicks links of two partners on the same site inside the window: first = the first partner is paid, last = the latest one is (the earlier one is reversed while still pending)." },
+  attribution_window_hours: int(0, 720, 24, "The window for the rule above. 0 = off (every qualified visit can earn). The network hash changes at midnight UTC, so it works within one UTC day.", "money"),
+  require_agreement: flag("off", "Partners must have accepted the current standard agreement before their clicks count. Turn on only after a standard agreement is published (open decision 5).", "money"),
+  require_campaign_budget: flag("on", "A campaign cannot be approved or resumed without an active budget.", "money"),
+  risk_poor_history_pct: int(0, 100, 80, "Send visits to review when at least this percent of a partner's last 100 decided visits were rejected (with at least 20 decided). 0 = off.")
+};
+
+export const PARTNER_STATUSES = ["pending", "approved", "rejected", "suspended", "disabled"];
+// from -> allowed decisions. "disabled" is permanent: no way out.
+export const DECISIONS = {
+  approve: { from: ["pending"], to: "approved" },
+  reject: { from: ["pending"], to: "rejected", reasonRequired: true },
+  suspend: { from: ["approved"], to: "suspended", reasonRequired: true },
+  reactivate: { from: ["suspended"], to: "approved" },
+  disable: { from: ["pending", "approved", "suspended", "rejected"], to: "disabled", reasonRequired: true }
+};
+export const REASON_MAX = 500;
+
+export const adsDb = (env) => (env && env.ADS_DB && typeof env.ADS_DB.prepare === "function" ? env.ADS_DB : null);
+
+export function normalizeSettingValue(key, raw0) {
+  const raw = raw0;
+  const def = ADNET_SETTINGS[key];
+  if (!def) return { ok: false, error: "unknown_setting" };
+  const v = String(raw ?? "").trim().toLowerCase();
+  if (def.type === "url") {
+    const raw = String(raw0 ?? "").trim();
+    if (raw === "") return { ok: true, value: "" };
+    try { const u = new URL(raw); return u.protocol === "https:" && !u.username && !u.password && !u.search && !u.hash && (u.pathname === "/" || u.pathname === "") ? { ok: true, value: u.origin } : { ok: false, error: "must_be_an_https_address_without_a_path" }; } catch (_) { return { ok: false, error: "must_be_an_https_address_without_a_path" }; }
+  }
+  if (def.type === "list") {
+    const items = String(raw ?? "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean);
+    if (items.length > 50) return { ok: false, error: "at_most_50_items" };
+    const ok = def.allowed ? items.every((x) => def.allowed.includes(x)) : items.every((x) => /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/.test(x));
+    if (!ok) return { ok: false, error: def.allowed ? `choose_from_${def.allowed.join("_")}` : "hostnames_only" };
+    if (def.allowed && items.length === 0) return { ok: false, error: "choose_at_least_one" };
+    return { ok: true, value: [...new Set(items)].join(",") };
+  }
+  if (def.type === "choice") { const v2 = String(raw ?? "").trim().toLowerCase(); return def.allowed.includes(v2) ? { ok: true, value: v2 } : { ok: false, error: `choose_${def.allowed.join("_or_")}` }; }
+  if (def.type === "flag") return v === "on" || v === "off" ? { ok: true, value: v } : { ok: false, error: "must_be_on_or_off" };
+  if (!/^\d{1,6}$/.test(v)) return { ok: false, error: "must_be_a_whole_number" };
+  const n = Number(v);
+  return n >= def.min && n <= def.max ? { ok: true, value: String(n) } : { ok: false, error: `must_be_${def.min}_to_${def.max}` };
+}
+
+export const SETTING_DEFAULTS = Object.fromEntries(Object.entries(ADNET_SETTINGS).map(([k, d]) => [k, d.default]));
+
+export const settingsInGroup = (group) => Object.entries(ADNET_SETTINGS).filter(([, d]) => (d.group || "module") === group).map(([k]) => k);

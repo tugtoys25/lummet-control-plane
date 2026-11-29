@@ -107,6 +107,11 @@ import { handlePublicBrandingRoute } from "./portal-branding.js";
 import { handlePortalBrandingRoute } from "./portal-branding-routes.js";
 import { handlePlatformDomainsRoute } from "./platform-domains-routes.js";
 import { handleCustomHostingRoute } from "./custom-hosting-routes.js";
+import { handlePartnerRoute } from "./adnet/partner-routes.js";
+import { handleAdnetStaffRoute } from "./adnet/staff-routes.js";
+import { handleAdnetSitesRoute } from "./adnet/staff-ads-routes.js";
+import { handleAdnetVerifyRoute } from "./adnet/staff-verify-routes.js";
+import { handleAdnetMoneyRoute } from "./adnet/staff-money-routes.js";
 import * as platformDomainsModule from "./platform-domains.js";
 import { createSiteDomainMoveService, redirectResponseFor } from "./site-domain-moves.js";
 import * as cloudflareInfra from "./infra-cloudflare.js";
@@ -900,6 +905,13 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
       {
         const brandingResponse = await handlePublicBrandingRoute(request, env, url);
         if (brandingResponse) return brandingResponse;
+      }
+
+      // Partner Ads (partner side): /partner-ads/*. Own cookie and own database (ADS_DB); returns null (so the normal 404 follows)
+      // unless ADS_DB is bound and staff switched the module on. Runs before the staff session is read, like the public site.
+      if (path === "/partner-ads" || path.startsWith("/partner-ads/")) {
+        const partnerResponse = await handlePartnerRoute({ env, request, url, method, path, ipHash: await hashIP(request).catch(() => null), requestId });
+        if (partnerResponse) return partnerResponse;
       }
 
       // ---------------------------------------------
@@ -4922,6 +4934,18 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
           if (customHostingResponse) return customHostingResponse;
         }
 
+        {
+          // Partner Ads (ADS_DB): own permissions (platform / adnet_partners, adnet_settings, adnet_audit).
+          const adnetResponse = await handleAdnetStaffRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit });
+          if (adnetResponse) return adnetResponse;
+          const adnetSitesResponse = await handleAdnetSitesRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit });
+          if (adnetSitesResponse) return adnetSitesResponse;
+          const adnetVerifyResponse = await handleAdnetVerifyRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit });
+          if (adnetVerifyResponse) return adnetVerifyResponse;
+          const adnetMoneyResponse = await handleAdnetMoneyRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit });
+          if (adnetMoneyResponse) return adnetMoneyResponse;
+        }
+
         // Phase 9: the preset new sites start from, per plan or per product (no entry = "full"). Super admin only, validated, audited.
         if (path === "/api/platform/site-presets/defaults" && (method === "GET" || method === "PUT")) {
           const guard = requireSuperAdmin();
@@ -6020,6 +6044,18 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
         // Custom Cloudflare hosting (custom-hosting-routes.js): own permission (platform / custom_hosting).
         const customHostingResponse = await handleCustomHostingRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit, dispatchJob: (jobId) => jobRunner.dispatchJob(env, ctx, jobId) });
         if (customHostingResponse) return customHostingResponse;
+      }
+
+      {
+        // Partner Ads pages and forms (ADS_DB).
+        const adnetPageResponse = await handleAdnetStaffRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit });
+        if (adnetPageResponse) return adnetPageResponse;
+        const adnetSitesPage = await handleAdnetSitesRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit });
+        if (adnetSitesPage) return adnetSitesPage;
+        const adnetVerifyPage = await handleAdnetVerifyRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit });
+        if (adnetVerifyPage) return adnetVerifyPage;
+        const adnetMoneyPage = await handleAdnetMoneyRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit });
+        if (adnetMoneyPage) return adnetMoneyPage;
       }
 
       if (method === "GET" && path.startsWith("/platform/saas")) {

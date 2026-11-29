@@ -41,6 +41,15 @@
     }
   ],
 
+  // Partner Ads (optional, ships off). To turn it on, add this second entry to d1_databases above, after `wrangler d1 create lummet-ads-db`:
+  //   {
+  //     "binding": "ADS_DB",
+  //     "database_name": "lummet-ads-db",
+  //     "database_id": "<your ads D1 database id>",
+  //     "migrations_dir": "migrations-ads"
+  //   }
+  // then `wrangler d1 migrations apply ADS_DB --remote`. Without the binding the partner portal does not exist and staff pages say so.
+
   // Workers AI binding for the AI management chat (worker/ai/intent.js).
   // Same binding name/pattern the tenant repo already uses
   // (en/worker/ai/*.js -> env.AI.run(...)) -- reused here rather than

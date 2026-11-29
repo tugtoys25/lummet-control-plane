@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.12.0 - Partner Ads, phase 4 (money)
+
+Needs `migrations-ads/0004_*.sql` (alters `adnet_visits`; back up first), a redeploy of the control plane and `lummet-ads`. Off by default. **No payments yet.**
+
+- Rates (campaign, agreement, country, tier; never edited, locked at click time), agreements (versioned, frozen once published, accepted per partner), earnings with holds, an add-only ledger, budgets and limits reserved atomically with each earning, first- or last-click attribution, reversals.
+- Staff Rates, Agreements and Finance pages; partner Earnings and Terms pages. New permissions in area `platform`: `adnet_rates`, `adnet_agreements`, `adnet_finance`. Partner Ads navigation is now three groups.
+- Tests: `test/adnet-money.test.js` (28, including simultaneous-request tests). See `docs/ADNET_PHASE4.md`. `docs/PLACEHOLDERS.md` now lists Partner Ads decisions 1 to 6 as `[OPEN]`.
+
+## 2.11.0 - Partner Ads, phase 3 (verification)
+
+Needs `migrations-ads/0003_*.sql` (alters `adnet_visits`; back up first), a redeploy of the control plane, `lummet-ads` (add its cron trigger) and the casino-line template. Off by default. No money.
+
+- Verification engine: arrival, hard rejects (replay, Tor, prefetch, automation, verified bot, bot score, blocked network, unknown country, device, blocked source, repeat), engagement rules, risk flags and a staff review queue. Visits end as qualified, in review, rejected or abandoned.
+- Geography filters (global, site, campaign), blocked networks, traffic reports for staff and partners.
+- New permissions in area `platform`: `adnet_review`, `adnet_rules`, `adnet_reports`. Tests: `test/adnet-verification.test.js` (25). See `docs/ADNET_PHASE3.md`.
+
+## 2.10.0 - Partner Ads, phase 2 (links and one site)
+
+Needs `migrations-ads/0002_*.sql` on `ADS_DB` and, to track clicks, the new `lummet-ads` Worker. Off by default.
+
+- Sites (owner consent, approval, pages, banners, keys), reserved redirect domains and campaigns, for staff; campaigns, links and banner embed code for partners.
+- `lummet-ads` Worker: signed site protocol (clicks, page loads, heartbeat) and reserved-domain redirects. Forged, tampered, stale, replayed and cross-site calls are refused.
+- New permissions in area `platform`: `adnet_sites`, `adnet_domains`, `adnet_campaigns`. Tests: `test/adnet-links.test.js`, `test/adnet-interop.test.js`. See `docs/ADNET_PHASE2.md`.
+
+## 2.9.0 - Partner Ads, phase 1 (foundation)
+
+Off by default; needs the new `ADS_DB` database (migrations in `migrations-ads/`, not `migrations/`). `LUMMET_DB` is unchanged.
+
+- Partner sign-up, sign-in and status page at `/partner-ads` (not `/partners`, which is the public partner-logos page). Staff **Partner Ads** group: overview and settings, partner list and detail, approve / reject / suspend / reactivate / disable, permanent history. JSON API under `/api/platform/ads/`.
+- New permissions in area `platform`: `adnet_partners`, `adnet_settings`, `adnet_audit`.
+- Tests: `test/adnet-foundation.test.js` (27). See `docs/ADNET_PHASE1.md`.
+
 ## 2.8.4 - Turnstile on custom forms
 
 No migration; no new setting.

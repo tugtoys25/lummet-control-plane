@@ -1,0 +1,136 @@
+// Staff routes for Partner Ads phase 3: review queue, verification rules (geography, blocked networks), traffic reports.
+// Pages and forms under /platform/ads/..., the same actions as JSON under /api/platform/ads/... (settings are edited through
+// POST /platform/ads/settings, permission adnet_rules for verification settings).
+//
+//   GET  review | POST review/:id/decision {decision: approve|reject, reason} | POST review/sweep   (adnet_review read / update)
+//   GET  rules | POST rules/geo | POST rules/geo/:id/delete | POST rules/networks | POST rules/networks/:asn/delete   (adnet_rules read / update)
+//   GET  reports ?days=&site=&partner=&campaign=&by=                                                (adnet_reports read)
+import { hasPermission } from "../rbac.js";
+import { adsDb, SETTING_DEFAULTS, REASON_MAX, settingsInGroup } from "./config.js";
+import { sweepVerification } from "./verification.js";
+import { sweepMoney, earnVisit } from "./earnings.js";
+import * as base from "../repositories/adnet.js";
+import * as repo from "../repositories/adnet-ads.js";
+import { renderReview, renderRules, renderReports } from "../views/pages/adnet-staff-verify.js";
+
+const PAGE = 25;
+const ID = /^[A-Za-z0-9-]{8,64}$/;
+const CONTINENTS = ["AF", "AN", "AS", "EU", "NA", "OC", "SA"];
+const SAFE = /[^a-z_ ]/g;
+const clean = (v, max) => String(v ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim().slice(0, max);
+
+export async function handleAdnetVerifyRoute(ctx) {
+  const { env, request, url, method, path, admin, requestId, logAudit, json, html } = ctx;
+  const m = /^\/(api\/)?platform\/ads\/(review|rules|reports)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(path);
+  if (!m) return null;
+  const isApi = !!m[1];
+  const [, , area, a, b, c] = m;
+  const resource = { review: "adnet_review", rules: "adnet_rules", reports: "adnet_reports" }[area];
+  const can = (action) => hasPermission(env, admin, "platform", resource, action);
+  const deny = () => (isApi ? json({ success: false, error: "forbidden" }, 403) : html(`<!DOCTYPE html><html><body style="font-family:sans-serif;padding:40px"><h1>403 — Forbidden</h1><p>You don't have access to this. Ask a super admin to grant it.</p><a href="/dashboard">Back to dashboard</a></body></html>`, 403));
+  const db = adsDb(env);
+  if (!db) return isApi ? json({ success: false, error: "ads_db_not_configured" }, 409) : html(`<!DOCTYPE html><html><body style="font-family:sans-serif;padding:40px"><p>The ADS_DB database is not bound to this Worker. See docs/ADNET_PHASE1.md.</p><a href="/platform/ads">Partner Ads</a></body></html>`);
+  const flash = (() => { const f = url.searchParams.get("flash"); return f ? { message: f.slice(0, 300), type: url.searchParams.get("flash_type") === "error" ? "error" : "success" } : null; })();
+  const back = (to, message, type = "success") => new Response(null, { status: 302, headers: { Location: `${to}${to.includes("?") ? "&" : "?"}flash=${encodeURIComponent(message)}&flash_type=${type}` } });
+  const readBody = async () => {
+    const ct = request.headers.get("content-type") || "";
+    try {
+      if (ct.includes("application/json")) { const t = await request.text(); return t.length <= 20000 ? JSON.parse(t) : {}; }
+      return Object.fromEntries([...(await request.formData()).entries()].map(([k, v]) => [k, typeof v === "string" ? v : ""]));
+    } catch (_) { return {}; }
+  };
+  const home = `/platform/ads/${area}`;
+  const done = (ok, message, extra = {}) => (isApi ? json(ok ? { success: true, ...extra } : { success: false, error: message }, ok ? 200 : extra.status || 422) : back(home, ok ? message : `Could not save: ${String(message).replace(SAFE, "")}`, ok ? "success" : "error"));
+  const a0 = { actorId: admin.id, requestId };
+  const audit = (res, id, action, ok, status) => logAudit(env, { adminId: admin.id, endpoint: path, method, resource: res, resourceId: id, action, success: ok, statusCode: status, requestId, ipHash: ctx.ipHash });
+  const pageNo = Math.min(10000, Math.max(1, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1));
+
+  // ---------------- review queue
+  if (area === "review") {
+    if (!a && method === "GET") {
+      if (!(await can("read"))) return deny();
+      const list = await repo.listReview(db, { limit: PAGE, offset: (pageNo - 1) * PAGE });
+      return isApi ? json({ success: true, data: list.rows, total: list.total, page: pageNo, pageSize: PAGE }) : html(await renderReview(env, admin, { ...list, page: pageNo, pageSize: PAGE, canEdit: await can("update"), flash }));
+    }
+    if (method !== "POST") return null;
+    if (a === "sweep" && !b) {
+      if (!(await can("update"))) return deny();
+      const r = { ...(await sweepVerification(db)), ...(await sweepMoney(db)) };
+      await audit("adnet_review", "sweep", "sweep", true, 200);
+      return done(true, `Checked ${r.checked}: ${r.qualified} qualified, ${r.in_review} to review, ${r.rejected} rejected, ${r.abandoned} never arrived; ${r.decided} earnings decided, ${r.released} released`, { result: r });
+    }
+    if (ID.test(a || "") && b === "decision" && !c) {
+      if (!(await can("update"))) return deny();
+      const body = await readBody(); const reason = clean(body.reason, REASON_MAX + 1);
+      if (!["approve", "reject"].includes(body.decision)) return done(false, "unknown_decision");
+      if (reason.length > REASON_MAX) return done(false, "reason_too_long");
+      if (body.decision === "reject" && reason.length < 5) return done(false, "reason_required");
+      const ok = await repo.decideReview(db, { id: a, to: body.decision === "approve" ? "qualified" : "rejected", reason, actorId: admin.id, requestId });
+      await audit("adnet_visit", a, body.decision, ok, ok ? 200 : 409);
+      if (ok && body.decision === "approve") await earnVisit(db, a).catch(() => {});
+      return ok ? done(true, body.decision === "approve" ? "Visit qualified" : "Visit rejected") : done(false, "no_longer_in_review", { status: 409 });
+    }
+    return null;
+  }
+
+  // ---------------- rules
+  if (area === "rules") {
+    if (!a && method === "GET") {
+      if (!(await can("read"))) return deny();
+      const [settings, geo, networks] = await Promise.all([base.getSettings(db, SETTING_DEFAULTS), repo.listGeoRules(db), repo.listNetworks(db)]);
+      const verification = Object.fromEntries(settingsInGroup("verification").map((k) => [k, settings[k]]));
+      return isApi ? json({ success: true, data: { settings: verification, geo, networks } }) : html(await renderRules(env, admin, { settings: verification, geo, networks, canEdit: await can("update"), flash }));
+    }
+    if (method !== "POST") return null;
+    if (!(await can("update"))) return deny();
+    if (a === "geo" && !b) {
+      const body = await readBody();
+      const scope = ["global", "site", "campaign"].includes(body.scope) ? body.scope : null, mode = ["allow", "block"].includes(body.mode) ? body.mode : null, kind = ["country", "continent"].includes(body.kind) ? body.kind : null;
+      // value is not cut to 2 characters: a three-letter code must be refused, not quietly shortened
+      const value = clean(body.value, 8).toUpperCase(); const scopeId = scope === "global" ? "" : clean(body.scope_id, 64);
+      if (!scope || !mode || !kind) return done(false, "scope_mode_and_kind_required");
+      if (kind === "country" ? !/^[A-Z]{2}$/.test(value) || ["XX", "T1"].includes(value) : !CONTINENTS.includes(value)) return done(false, kind === "country" ? "two_letter_country_code_required" : "continent_code_required");
+      if (scope !== "global" && !(ID.test(scopeId) && (scope === "site" ? await repo.getSite(db, scopeId) : await repo.getCampaign(db, scopeId)))) return done(false, "unknown_site_or_campaign");
+      const id = await repo.addGeoRule(db, { scope, scopeId, mode, kind, value }, a0);
+      await audit("adnet_geo_rule", id || "dup", "add", !!id, id ? 200 : 409);
+      return id ? done(true, "Rule added", { id }) : done(false, "rule_already_exists", { status: 409 });
+    }
+    if (a === "geo" && ID.test(b || "") && c === "delete") {
+      const ok = await repo.deleteGeoRule(db, b, a0);
+      await audit("adnet_geo_rule", b, "remove", ok, ok ? 200 : 404);
+      return ok ? done(true, "Rule removed") : done(false, "not_found", { status: 404 });
+    }
+    if (a === "networks" && !b) {
+      const body = await readBody(); const asn = /^\d{1,10}$/.test(String(body.asn ?? "").trim()) ? Number(String(body.asn).trim()) : 0; const label = clean(body.label, 80);
+      if (!(asn >= 1 && asn <= 4294967295) || label.length < 2) return done(false, "asn_and_label_required");
+      const ok = await repo.addNetwork(db, { asn, label }, a0);
+      await audit("adnet_network", String(asn), "block", ok, ok ? 200 : 409);
+      return ok ? done(true, `AS${asn} blocked`) : done(false, "already_blocked", { status: 409 });
+    }
+    if (a === "networks" && /^\d{1,10}$/.test(b || "") && c === "delete") {
+      const ok = await repo.deleteNetwork(db, Number(b), a0);
+      await audit("adnet_network", b, "unblock", ok, ok ? 200 : 404);
+      return ok ? done(true, `AS${b} unblocked`) : done(false, "not_found", { status: 404 });
+    }
+    return null;
+  }
+
+  // ---------------- reports
+  if (!a && method === "GET") {
+    if (!(await can("read"))) return deny();
+    const days = [1, 7, 30, 90].includes(Number(url.searchParams.get("days"))) ? Number(url.searchParams.get("days")) : 30;
+    const q = (k) => { const v = url.searchParams.get(k); return v && ID.test(v) ? v : null; };
+    const filters = { site: q("site"), partner: q("partner"), campaign: q("campaign") };
+    const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace("T", " ");
+    const common = { since, siteId: filters.site, partnerId: filters.partner, campaignId: filters.campaign };
+    if (isApi) {
+      const by = url.searchParams.get("by") || "day";
+      if (!repo.REPORT_GROUPS.includes(by)) return json({ success: false, error: "bad_group" }, 422);
+      return json({ success: true, data: await repo.report(db, { ...common, by }), days });
+    }
+    const keys = ["day", "country", "continent", "reason", "device", "referrer"];
+    const reports = Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await repo.report(db, { ...common, by: k })])));
+    return html(await renderReports(env, admin, { days, filters, reports, flash }));
+  }
+  return null;
+}

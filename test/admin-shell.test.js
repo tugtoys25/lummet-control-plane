@@ -110,7 +110,19 @@ const PREVIOUS_HREFS = [
   "/platform/api",
   "/platform/credentials",
   "/platform/audit-logs",
-  "/platform/capabilities"
+  "/platform/capabilities",
+  "/platform/ads",
+  "/platform/ads/partners",
+  "/platform/ads/sites",
+  "/platform/ads/campaigns",
+  "/platform/ads/domains",
+  "/platform/ads/review",
+  "/platform/ads/rules",
+  "/platform/ads/reports",
+  "/platform/ads/rates",
+  "/platform/ads/agreements",
+  "/platform/ads/finance",
+  "/platform/ads/audit"
 ];
 
 let env;

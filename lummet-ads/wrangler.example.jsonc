@@ -1,0 +1,17 @@
+{
+  // lummet-ads: the public Partner Ads Worker (click redirects and the signed site protocol). Deploy from this folder:
+  //   cd lummet-ads && wrangler deploy
+  "name": "lummet-ads",
+  "main": "worker.js",
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // The SAME database the control plane binds as ADS_DB.
+  // Finishes visits whose time is up (never arrived, or did not engage enough). Every 10 minutes.
+  "triggers": { "crons": ["*/10 * * * *"] },
+  "d1_databases": [
+    { "binding": "ADS_DB", "database_name": "lummet-ads-db", "database_id": "<your ads D1 database id>" }
+  ]
+  // Secret (wrangler secret put CREDENTIAL_KEK): the SAME value the control plane uses. Site keys are stored encrypted with it.
+  // Optional: CREDENTIAL_ENCRYPTION_FORMAT must match the control plane's value (v1 or v2).
+  // Routes: add each reserved redirect domain (for example go.example.net/*) as a route of this Worker. Never point one at the control plane.
+}

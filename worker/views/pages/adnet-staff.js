@@ -1,6 +1,7 @@
 // Partner Ads: staff console pages. Server-rendered, plain forms, no scripts. Everything from data goes through h().
 import { renderShell, escapeHtml as h } from "../layout.js";
-import { ADNET_SETTINGS, DECISIONS, PARTNER_STATUSES, settingsInGroup } from "../../adnet/config.js";
+import { DECISIONS, PARTNER_STATUSES } from "../../adnet/config.js";
+import { settingsPanel } from "./adnet-settings-panel.js";
 
 const dim = (t) => `<span style="color:var(--text-dim);font-size:12px">${h(t)}</span>`;
 const flashBox = (f) => (f ? `<div class="flash ${f.type === "error" ? "flash-error" : "flash-success"}">${h(f.message)}</div>` : "");
@@ -16,15 +17,12 @@ export function renderNotBound(env, admin) {
 
 export function renderOverview(env, admin, { counts, settings, canEditSettings, flash }) {
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
-  const settingRows = settingsInGroup("module").map((k) => [k, ADNET_SETTINGS[k]]).map(([k, d]) => [`<code>${h(k)}</code>`, canEditSettings
-    ? `<form method="post" action="/platform/ads/settings" style="display:flex;gap:6px"><input type="hidden" name="key" value="${h(k)}" /><input name="value" value="${h(settings[k])}" size="6" aria-label="${h(k)}" /><button class="btn" type="submit">Save</button></form>`
-    : h(settings[k]), dim(d.help)]);
   return shell(env, admin, "ads-overview", "Partner Ads", `<h1>Partner Ads</h1>${flashBox(flash)}
     <p style="color:var(--text-dim);max-width:720px">Partner sign-up and approval. Campaigns, tracking links, payments and payouts arrive in later releases. The module ships off: partners reach nothing until <code>module_enabled</code> is on.</p>
     <h2>Partners (${total})</h2>
     ${table(["Status", "Count"], PARTNER_STATUSES.map((s) => [`<a href="/platform/ads/partners?status=${s}">${h(s)}</a>`, String(counts[s] || 0)]), "")}
-    <h2>Settings</h2>${table(["Setting", "Value", "What it does"], settingRows, "")}
-    <p>Flags take <code>on</code> or <code>off</code>. Every change is written to the permanent history.</p>`);
+    <h2>Settings</h2>${settingsPanel("module", settings, canEditSettings)}
+    <p style="color:var(--text-dim)">Every change is written to the permanent history.</p>`);
 }
 
 export function renderPartners(env, admin, { rows, total, status, q, page, pageSize, flash }) {

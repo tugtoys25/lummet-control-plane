@@ -1,6 +1,6 @@
 // Partner Ads phase 3: staff pages for the review queue, verification rules (with geography and blocked networks) and traffic reports.
 import { renderShell, escapeHtml as h } from "../layout.js";
-import { ADNET_SETTINGS, settingsInGroup } from "../../adnet/config.js";
+import { settingsPanel } from "./adnet-settings-panel.js";
 
 const dim = (t) => `<span style="color:var(--text-dim);font-size:12px">${h(t)}</span>`;
 const flashBox = (f) => (f ? `<div class="flash ${f.type === "error" ? "flash-error" : "flash-success"}">${h(f.message)}</div>` : "");
@@ -27,13 +27,11 @@ export function renderReview(env, admin, { rows, total, page, pageSize, canEdit,
 }
 
 export function renderRules(env, admin, { settings, geo, networks, canEdit, flash }) {
-  const rows = settingsInGroup("verification").map((k) => { const d = ADNET_SETTINGS[k]; return [`<code>${h(k)}</code>`, canEdit
-    ? `<form method="post" action="/platform/ads/settings" style="display:flex;gap:6px"><input type="hidden" name="key" value="${h(k)}" /><input name="value" value="${h(settings[k])}" size="${d.type === "list" ? 28 : 7}" aria-label="${h(k)}" /><button class="btn" type="submit">Save</button></form>` : h(settings[k]), dim(d.help)]; });
   const geoRows = geo.map((g) => [h(g.scope + (g.scope_id ? ` ${g.scope_id}` : "")), badge(g.mode), h(g.kind), `<code>${h(g.value)}</code>`, canEdit ? post(`/platform/ads/rules/geo/${h(g.id)}/delete`, "", "Remove") : ""]);
   const netRows = networks.map((n) => [`AS${h(n.asn)}`, h(n.label), canEdit ? post(`/platform/ads/rules/networks/${h(n.asn)}/delete`, "", "Remove") : ""]);
   return shell(env, admin, "ads-rules", "Rules · Partner Ads", `<h1>Verification rules</h1>${flashBox(flash)}
     <p style="color:var(--text-dim);max-width:760px">A click counts only if the visit passes, in order: it arrived (the page loaded), no hard-reject rule matched, it engaged enough, and no risk flag sent it to review. Every change is written to the permanent history. Detection has limits: browser signals can be faked, and country comes from Cloudflare.</p>
-    ${table(["Rule", "Value", "What it does"], rows, "")}
+    ${settingsPanel("verification", settings, canEdit)}
     <h2>Geography</h2><p style="color:var(--text-dim);max-width:760px">A visit must pass the global, the site and the campaign filter. In one scope, any <em>allow</em> rule means only those places; a matching <em>block</em> rule rejects. Visits from an unknown country pass only a scope that has no allow rule.</p>
     ${table(["Scope", "Mode", "Kind", "Value", ""], geoRows, "No geography rules: every country passes.")}
     ${canEdit ? `<form method="post" action="/platform/ads/rules/geo" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><select name="scope"><option value="global">global</option><option value="site">site</option><option value="campaign">campaign</option></select><input name="scope_id" placeholder="Site or campaign id (not for global)" size="30" /><select name="mode"><option value="allow">allow</option><option value="block">block</option></select><select name="kind"><option value="country">country</option><option value="continent">continent</option></select><input name="value" placeholder="US, or EU / NA / AS / AF / OC / SA / AN" required maxlength="2" size="8" /><button class="btn" type="submit">Add</button></form>` : ""}

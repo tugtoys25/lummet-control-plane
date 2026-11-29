@@ -3,3 +3,6 @@
 !.dev.vars.example
 node_modules
 .env*
+wrangler.ads.generated.jsonc
+lummet-ads/wrangler.generated.jsonc
+ads-d1-bookmark-*.json

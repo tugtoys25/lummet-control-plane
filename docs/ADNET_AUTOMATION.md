@@ -1,0 +1,40 @@
+# Partner Ads: automated database and Worker deployment
+
+Replaces the manual "Turn it on" steps of ADNET_PHASE1 to 4 (database, binding, migrations, `lummet-ads` deploy, its secret and cron).
+
+## Switch it on (per GitHub environment: `staging`, `production`)
+| Kind | Name | Needed |
+|---|---|---|
+| variable | `PARTNER_ADS` = `on` | yes. Anything else: the deploy behaves as before |
+| secret | `STAGING_CREDENTIAL_KEK` (staging) / `CREDENTIAL_KEK` (production) | unless the lummet-ads Worker already has it. Must equal the control plane's value |
+| secret | `..._PREVIOUS` | only during a key rotation |
+| variable | `ADS_ROUTES` | only for reserved redirect domains: `go.example.net/*` (route) or `go.example.net` (custom domain), comma separated |
+| variable | `ADS_BASE_URL` | optional; default is the workers.dev address |
+
+`CLOUDFLARE_API_TOKEN` needs D1 Edit and Workers Scripts Edit (plus Workers Routes Edit for `ADS_ROUTES`).
+
+Databases: `lummet-ads-db` and `lummet-ads-db-staging`; Workers: `lummet-ads` and `lummet-ads-staging`. Found by name, created if missing.
+An `ADS_DB` entry already committed in wrangler.jsonc is used as it is.
+
+## First run after manual setup
+1. `gh workflow run partner-ads-db.yml -f environment=staging -f action=status`
+2. `pending` or `applied`: nothing to do. `needs-baseline` (applied with `d1 execute`, no history): run `action=baseline`.
+3. `partial` or `drift`: stop; the pipeline changes nothing until a person fixes it.
+4. Push to main (or run the deploy workflow).
+
+## Order in the deploy workflow
+prepare, migrate (restore point first), deploy lummet-ads, set secrets, deploy control plane with ADS_DB bound, smoke check.
+
+## Restore
+`wrangler d1 time-travel restore <database> --bookmark=<value from the ads-d1-bookmark artifact>`
+
+## Notes
+- Once on, deploy through the workflow. A plain local `wrangler deploy` uses wrangler.jsonc, which has no ADS_DB, and unbinds it.
+- To turn off, use `module_enabled` in Partner Ads > Overview. Removing `PARTNER_ADS` unbinds ADS_DB but leaves lummet-ads running.
+- Staging ignores routes in lummet-ads/wrangler.jsonc; set `ADS_ROUTES` in the staging environment.
+- New migration: add `migrations-ads/000N_*.sql` (additive only) and its SHA-256 to docs/ads-migrations-baseline.json.
+
+## Still manual
+- Staff settings: `ads_base_url`, `module_enabled`, countries to tiers, rates, budgets, agreements.
+- Site keys (`ADS_BASE_URL`, `ADS_INTEGRATION_ID`, `ADS_SECRET`) on tenant sites. The control plane does not send them when it deploys a
+  managed site, and its upload replaces the Worker's bindings, so hand-set values are expected to be lost on the next redeploy.

@@ -31,11 +31,16 @@ jobs:
           name: control-plane-per-file-test-timings-node-${{ matrix.node-version }}
           path: test-timings.md
       - run: node scripts/migrate.mjs --db lummet-control-plane-db --dry-run
+      - name: Partner Ads migration check (offline)
+        run: node scripts/ads-pipeline.mjs check
       - run: node scripts/package-phase.mjs --phase 3 --version "$(node -p "require('./package.json').version")" --skip-tests --development-check
   deploy_staging:
     needs: test
     runs-on: ubuntu-24.04
     environment: staging
+    concurrency:
+      group: lummet-deploy-staging
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -115,11 +120,51 @@ jobs:
           else
             echo "TENANT_SECRET_ROOT not set; brokerage sites cannot be deployed until it is"
           fi
+      - name: Partner Ads - prepare ADS_DB and configs (staging)
+        if: vars.PARTNER_ADS == 'on'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ADS_ROUTES: ${{ vars.ADS_ROUTES }}
+        run: node scripts/ads-pipeline.mjs prepare --env staging
+      - name: Partner Ads - migrate ADS_DB (staging)
+        if: vars.PARTNER_ADS == 'on'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/ads-pipeline.mjs migrate --env staging
+      - uses: actions/upload-artifact@v4
+        if: always() && vars.PARTNER_ADS == 'on'
+        with:
+          name: ads-d1-bookmark-staging
+          path: ads-d1-bookmark-staging.json
+          if-no-files-found: ignore
+      - name: Partner Ads - deploy lummet-ads (staging)
+        if: vars.PARTNER_ADS == 'on'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy --config lummet-ads/wrangler.generated.jsonc
+      - name: Partner Ads - set lummet-ads secrets (staging)
+        if: vars.PARTNER_ADS == 'on'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CREDENTIAL_KEK: ${{ secrets.STAGING_CREDENTIAL_KEK }}
+          CREDENTIAL_KEK_PREVIOUS: ${{ secrets.STAGING_CREDENTIAL_KEK_PREVIOUS }}
+        run: node scripts/ads-pipeline.mjs secrets --env staging
       - name: Deploy staging Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler deploy --env staging
+        run: npx wrangler deploy --env staging ${{ vars.PARTNER_ADS == 'on' && '--config wrangler.ads.generated.jsonc' || '' }}
+      - name: Partner Ads - smoke check (staging)
+        if: vars.PARTNER_ADS == 'on'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ADS_BASE_URL: ${{ vars.ADS_BASE_URL }}
+        run: node scripts/ads-pipeline.mjs smoke --env staging
       - name: Seed staging access states
         env:
           ENVIRONMENT: staging
@@ -144,6 +189,9 @@ jobs:
     needs: deploy_staging
     runs-on: ubuntu-24.04
     environment: production
+    concurrency:
+      group: lummet-deploy-production
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -218,8 +266,48 @@ jobs:
           else
             echo "TENANT_SECRET_ROOT not set; brokerage sites cannot be deployed until it is"
           fi
+      - name: Partner Ads - prepare ADS_DB and configs (production)
+        if: vars.PARTNER_ADS == 'on'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ADS_ROUTES: ${{ vars.ADS_ROUTES }}
+        run: node scripts/ads-pipeline.mjs prepare --env production
+      - name: Partner Ads - migrate ADS_DB (production)
+        if: vars.PARTNER_ADS == 'on'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/ads-pipeline.mjs migrate --env production
+      - uses: actions/upload-artifact@v4
+        if: always() && vars.PARTNER_ADS == 'on'
+        with:
+          name: ads-d1-bookmark-production
+          path: ads-d1-bookmark-production.json
+          if-no-files-found: ignore
+      - name: Partner Ads - deploy lummet-ads (production)
+        if: vars.PARTNER_ADS == 'on'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy --config lummet-ads/wrangler.generated.jsonc
+      - name: Partner Ads - set lummet-ads secrets (production)
+        if: vars.PARTNER_ADS == 'on'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CREDENTIAL_KEK: ${{ secrets.CREDENTIAL_KEK }}
+          CREDENTIAL_KEK_PREVIOUS: ${{ secrets.CREDENTIAL_KEK_PREVIOUS }}
+        run: node scripts/ads-pipeline.mjs secrets --env production
       - name: Deploy production Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler deploy
+        run: npx wrangler deploy ${{ vars.PARTNER_ADS == 'on' && '--config wrangler.ads.generated.jsonc' || '' }}
+      - name: Partner Ads - smoke check (production)
+        if: vars.PARTNER_ADS == 'on'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ADS_BASE_URL: ${{ vars.ADS_BASE_URL }}
+        run: node scripts/ads-pipeline.mjs smoke --env production

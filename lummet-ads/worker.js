@@ -1,5 +1,5 @@
 // lummet-ads: the public Worker for Partner Ads. Separate from the control plane so click spikes and unknown domains never touch
-// billing, the customer portal or the staff console. It shares ADS_DB and CREDENTIAL_KEK with the control plane and nothing else.
+// billing, the customer portal or the staff console. It shares ADS_DB and the ads key (ADS_CREDENTIAL_KEK, else CREDENTIAL_KEK) with the control plane.
 //   POST /v1/clicks | /v1/events | /v1/heartbeat   signed by a site integration (see worker/adnet/protocol.js)
 //   GET  /{code}                                   reserved redirect domains only
 import { adsDb } from "../worker/adnet/config.js";

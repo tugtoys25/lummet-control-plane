@@ -150,6 +150,8 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ADS_CREDENTIAL_KEK: ${{ secrets.STAGING_ADS_CREDENTIAL_KEK }}
+          ADS_CREDENTIAL_KEK_PREVIOUS: ${{ secrets.STAGING_ADS_CREDENTIAL_KEK_PREVIOUS }}
           CREDENTIAL_KEK: ${{ secrets.STAGING_CREDENTIAL_KEK }}
           CREDENTIAL_KEK_PREVIOUS: ${{ secrets.STAGING_CREDENTIAL_KEK_PREVIOUS }}
         run: node scripts/ads-pipeline.mjs secrets --env staging
@@ -296,8 +298,8 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CREDENTIAL_KEK: ${{ secrets.CREDENTIAL_KEK }}
-          CREDENTIAL_KEK_PREVIOUS: ${{ secrets.CREDENTIAL_KEK_PREVIOUS }}
+          ADS_CREDENTIAL_KEK: ${{ secrets.ADS_CREDENTIAL_KEK }}
+          ADS_CREDENTIAL_KEK_PREVIOUS: ${{ secrets.ADS_CREDENTIAL_KEK_PREVIOUS }}
         run: node scripts/ads-pipeline.mjs secrets --env production
       - name: Deploy production Worker
         env:

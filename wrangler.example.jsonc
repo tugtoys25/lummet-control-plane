@@ -81,6 +81,7 @@
 
   // Secrets (set via `wrangler secret put`, never here):
   //
+  //   ADS_CREDENTIAL_KEK      — optional; Partner Ads own key (same on lummet-ads). See docs/ADNET_AUTOMATION.md.
   //   CREDENTIAL_KEK          — base64-encoded 32-byte AES-GCM key.
   //                             Encrypts at rest: tenant Super API
   //                             HMAC secrets, webhook signing secrets,

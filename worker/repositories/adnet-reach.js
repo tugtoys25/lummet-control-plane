@@ -2,11 +2,12 @@
 const all = async (db, sql, ...a) => (await db.prepare(sql).bind(...a).all()).results || [];
 const run = (db, sql, ...a) => db.prepare(sql).bind(...a).run();
 
+// Plain ? placeholders on purpose (no ?1/?2): numbering differs between SQLite builds, so `day` is bound once per use.
 /** One "earnings update" notice per partner per finished UTC day. The fixed id makes repeats harmless. */
 export const createEarningDigests = (db, day, nextDay) => run(db, `INSERT OR IGNORE INTO adnet_notifications (id, partner_id, kind, title, body)
-  SELECT 'digest:' || partner_id || ':' || ?1, partner_id, 'earnings.digest', 'Earnings update',
-    printf('%d qualified visit(s) earned $%.4f on %s.', COUNT(*), SUM(amount_micro) / 1000000.0, ?1)
-  FROM adnet_earnings WHERE state IN ('pending', 'approved') AND amount_micro > 0 AND created_at >= ?1 AND created_at < ?2 GROUP BY partner_id`, day, nextDay);
+  SELECT 'digest:' || partner_id || ':' || ?, partner_id, 'earnings.digest', 'Earnings update',
+    printf('%d qualified visit(s) earned $%.4f on %s.', COUNT(*), SUM(amount_micro) / 1000000.0, ?)
+  FROM adnet_earnings WHERE state IN ('pending', 'approved') AND amount_micro > 0 AND created_at >= ? AND created_at < ? GROUP BY partner_id`, day, day, day, nextDay);
 
 /** "You can request a payout": once per payout cycle (the id carries how many payouts have been paid). */
 export const createThresholdNotices = (db, minMicro) => run(db, `INSERT OR IGNORE INTO adnet_notifications (id, partner_id, kind, title, body)

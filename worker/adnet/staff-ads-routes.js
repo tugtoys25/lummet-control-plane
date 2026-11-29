@@ -7,6 +7,7 @@
 //   campaigns    GET campaigns | GET campaigns/:id | POST campaigns/:id/decision                            (adnet_campaigns read / update)
 import { hasPermission } from "../rbac.js";
 import { encryptSecret, aadFor, generateSecret } from "../crypto.js";
+import { adsKeyEnv } from "./key.js";
 import { adsDb, SETTING_DEFAULTS, REASON_MAX } from "./config.js";
 import { validDestinationPath } from "./protocol.js";
 import { normalizeChannelUrl } from "./validate.js";
@@ -101,7 +102,7 @@ export async function handleAdnetSitesRoute(ctx) {
     }
     if (b === "integrations" && !c) {
       const secret = generateSecret(); const id = crypto.randomUUID(); const keyVersion = await repo.nextKeyVersion(db, a);
-      let enc; try { enc = await encryptSecret(env, secret, aadFor("adnet_site_integrations", id, "secret_enc")); } catch (_) { return done(home, false, "encryption_key_not_configured", { status: 500 }); }
+      let enc; try { enc = await encryptSecret(adsKeyEnv(env), secret, aadFor("adnet_site_integrations", id, "secret_enc")); } catch (_) { return done(home, false, "encryption_key_not_configured", { status: 500 }); }
       await repo.createIntegration(db, { id, siteId: a, keyVersion, secretEnc: enc.encryptedSecret, secretIv: enc.secretIv }, a0);
       await audit("adnet_site", a, "integration_create", true, 200);
       return isApi ? json({ success: true, integration_id: id, secret, key_version: keyVersion }) : html(await renderNewKey(env, admin, { site, integrationId: id, secret, baseUrl: settings.ads_base_url }));

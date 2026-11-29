@@ -3,6 +3,7 @@
 //   `${METHOD}\n${PATH}\n${TIMESTAMP_MS}\n${NONCE}\n${SHA256_HEX(BODY)}`  signed with HMAC-SHA256 over the integration's secret.
 // Headers: X-Ads-Integration, X-Ads-Timestamp, X-Ads-Nonce, X-Ads-Signature. Window: 5 minutes. Each nonce is accepted once.
 import { decryptSecret, aadFor } from "../crypto.js";
+import { adsKeyEnv } from "./key.js";
 import { constantTimeEqual } from "../auth.js";
 import * as repo from "../repositories/adnet-ads.js";
 
@@ -24,7 +25,7 @@ export async function signRequest({ integrationId, secret, method = "POST", path
   return { "X-Ads-Integration": integrationId, "X-Ads-Timestamp": String(now), "X-Ads-Nonce": nonce, "X-Ads-Signature": sig };
 }
 
-export const integrationSecret = (env, row) => decryptSecret(env, row.secret_enc, row.secret_iv, aadFor("adnet_site_integrations", row.id, "secret_enc"));
+export const integrationSecret = (env, row) => decryptSecret(adsKeyEnv(env), row.secret_enc, row.secret_iv, aadFor("adnet_site_integrations", row.id, "secret_enc"));
 
 /**
  * Checks one signed request. Order matters: cheap shape checks, then the key, then the signature, and only a request with a valid

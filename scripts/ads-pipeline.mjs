@@ -6,7 +6,7 @@
 //   node scripts/ads-pipeline.mjs status   --env <e>             read only: what is applied, pending or inconsistent
 //   node scripts/ads-pipeline.mjs migrate  --env <e>             preflight, Time Travel bookmark, apply, verify
 //   node scripts/ads-pipeline.mjs baseline --env <e>             record hand-applied migrations (only after checking their objects exist)
-//   node scripts/ads-pipeline.mjs secrets  --env <e>             put CREDENTIAL_KEK on the lummet-ads Worker (deploy it first)
+//   node scripts/ads-pipeline.mjs secrets  --env <e>             put the Partner Ads key on both Workers (deploy lummet-ads first)
 //   node scripts/ads-pipeline.mjs smoke    --env <e>             the deployed lummet-ads Worker answers and has its database
 // <e> is staging or production. History is wrangler's own d1_migrations table, so earlier manual `migrations apply` runs count.
 import { readFileSync, writeFileSync, readdirSync, existsSync } from "node:fs";
@@ -14,6 +14,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { validateKekMaterial, activeKeyId } from "../worker/crypto.js";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const CP_OUT = "wrangler.ads.generated.jsonc";
@@ -203,6 +204,48 @@ export function checkOffline(root, { DatabaseSync }) {
   return files.length;
 }
 
+// ---------- secrets
+/**
+ * ADS_CREDENTIAL_KEK (its own key) goes to BOTH Workers from one value, so they cannot differ. It never touches
+ * CREDENTIAL_KEK on the control plane. Production requires it. Staging may still share CREDENTIAL_KEK, as before.
+ */
+async function setSecrets(env) {
+  const ads = ["--config", ADS_OUT], control = scope(env);
+  const names = (target) => JSON.parse(wrangler(["secret", "list", ...target])).map((s) => s.name);
+  const put = (key, target, worker) => { wrangler(["secret", "put", key, ...target], { input: process.env[key].trim() }); console.log(`Set ${key} on ${worker}`); };
+  const githubName = env === "staging" ? "STAGING_ADS_CREDENTIAL_KEK" : "ADS_CREDENTIAL_KEK";
+  const controlName = env === "staging" ? "lummet-control-plane-staging" : "lummet-control-plane";
+
+  if (process.env.ADS_CREDENTIAL_KEK) {
+    // Check every value before writing anything. The reason is shown, never the value.
+    for (const key of ["ADS_CREDENTIAL_KEK", "ADS_CREDENTIAL_KEK_PREVIOUS"]) {
+      if (!process.env[key]) continue;
+      const check = validateKekMaterial(process.env[key]);
+      if (!check.ok) throw new Error(`${key} is not a usable key (${check.reason}). Make one with: openssl rand -base64 32`);
+    }
+    console.log(`Partner Ads key id: ${await activeKeyId({ CREDENTIAL_KEK: process.env.ADS_CREDENTIAL_KEK.trim() })} (a fingerprint, not the key)`);
+    for (const key of ["ADS_CREDENTIAL_KEK", "ADS_CREDENTIAL_KEK_PREVIOUS"]) {
+      if (!process.env[key]) continue;
+      put(key, ads, NAMES[env].worker);
+      put(key, control, controlName);
+    }
+    return;
+  }
+
+  const onAds = names(ads), onControl = names(control);
+  if (onAds.includes("ADS_CREDENTIAL_KEK") && onControl.includes("ADS_CREDENTIAL_KEK")) return console.log("ADS_CREDENTIAL_KEK already set on both Workers; left unchanged.");
+  if (env === "production" || onAds.includes("ADS_CREDENTIAL_KEK") || onControl.includes("ADS_CREDENTIAL_KEK")) throw new Error(`The Partner Ads key is not set on both Workers. Add the ${githubName} GitHub secret (openssl rand -base64 32).`);
+
+  // Staging without its own ads key: lummet-ads shares the control plane's CREDENTIAL_KEK.
+  if (process.env.CREDENTIAL_KEK) {
+    put("CREDENTIAL_KEK", ads, NAMES[env].worker);
+    if (process.env.CREDENTIAL_KEK_PREVIOUS) put("CREDENTIAL_KEK_PREVIOUS", ads, NAMES[env].worker);
+    return;
+  }
+  if (!onAds.includes("CREDENTIAL_KEK")) throw new Error(`${NAMES[env].worker} has no key. Add the ${githubName} GitHub secret (openssl rand -base64 32).`);
+  console.log("CREDENTIAL_KEK already set on the Worker; left unchanged.");
+}
+
 // ---------- commands
 async function main() {
   const [command] = process.argv.slice(2);
@@ -247,21 +290,7 @@ async function main() {
     }
     return;
   }
-  if (command === "secrets") {
-    const put = (key) => {
-      const value = process.env[key];
-      if (value) { wrangler(["secret", "put", key, "--config", ADS_OUT], { input: value }); console.log(`Set ${key} on ${NAMES[env].worker}`); return true; }
-      return false;
-    };
-    const have = put("CREDENTIAL_KEK");
-    put("CREDENTIAL_KEK_PREVIOUS");
-    if (!have) {
-      const listed = JSON.parse(wrangler(["secret", "list", "--config", ADS_OUT]));
-      if (!listed.some((s) => s.name === "CREDENTIAL_KEK")) throw new Error(`${NAMES[env].worker} has no CREDENTIAL_KEK. Add the ${env === "staging" ? "STAGING_CREDENTIAL_KEK" : "CREDENTIAL_KEK"} GitHub secret with the control plane's exact value.`);
-      console.log("CREDENTIAL_KEK already set on the Worker; left unchanged.");
-    }
-    return;
-  }
+  if (command === "secrets") return setSecrets(env);
   if (command === "smoke") {
     let base = String(process.env.ADS_BASE_URL || "").replace(/\/+$/, "");
     if (!base) base = `https://${NAMES[env].worker}.${(await cfApi("/workers/subdomain")).subdomain}.workers.dev`;

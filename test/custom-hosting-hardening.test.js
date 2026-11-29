@@ -119,6 +119,9 @@ async function rolloutFleet(t, failure) {
     return s.siteId;
   };
   const b = await mk('B custom', true); const a = await mk('A platform', false); const c = await mk('C platform', false);
+  // A rollout goes in creation order (sites.created_at, then id). created_at has one-second resolution, so sites made in the same
+  // second would be ordered by their random ids. Set the times so the failing site (b) is always first, as these tests expect.
+  for (const [i, id] of [b, a, c].entries()) await env.LUMMET_DB.prepare('UPDATE sites SET created_at = ? WHERE id = ?').bind(`2026-01-01 00:00:0${i}`, id).run();
   assert.ok((await template.publishRelease(env, { version: '2.0.0', scriptContent: 'export default {/*2.0.0*/}', migrations: [] })).ok);
   state.customFail = failure;
   const ver = async (id) => (await sites.getSite(env, id)).app_version;
@@ -137,9 +140,8 @@ test('1: a release failure on a custom-hosted site STOPS the rollout, exactly li
   const r = await drive(f.env, f.dispatch);
   assert.equal(r.status, 'failed', JSON.stringify(r));
   assert.equal(await f.ver(f.b), '1.0.0');
-  const updated = [await f.ver(f.a), await f.ver(f.c)].filter((v) => v === '2.0.0').length;
-  assert.ok(updated < 2, 'the sites after the failing one were not touched');
-  assert.equal(r.counts.pending + r.counts.failed + r.counts.succeeded, 3);
+  assert.deepEqual([await f.ver(f.a), await f.ver(f.c)], ['1.0.0', '1.0.0'], 'the sites after the failing one were not touched');
+  assert.deepEqual([r.counts.pending, r.counts.failed, r.counts.succeeded], [2, 1, 0]);
 });
 
 test('1: a clearly account-level failure (revoked token) is recorded, the customer is told, and the rollout carries on', async (t) => {

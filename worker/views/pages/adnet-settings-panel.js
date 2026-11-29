@@ -28,7 +28,7 @@ export function kindHint(def) {
     case "int": return `A whole number from ${def.min} to ${def.max}. Default: ${def.default}.`;
     case "money": return `An amount in dollars, for example 5 or 7.25. Default: ${formatMoney(Number(def.default))}.`;
     case "url": return "The public https address, with no trailing slash and no path. Leave empty for not set.";
-    case "list": return def.allowed ? `Comma-separated, from: ${def.allowed.join(", ")}. Default: ${def.default}.` : "Comma-separated hostnames. Empty means none.";
+    case "list": return def.allowed ? `Comma-separated, from: ${def.allowed.join(", ")}. Default: ${def.default}.` : def.items === "email" ? "Comma-separated email addresses. Empty means nobody." : "Comma-separated hostnames. Empty means none.";
     default: return "";
   }
 }

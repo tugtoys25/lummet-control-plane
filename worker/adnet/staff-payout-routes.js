@@ -1,3 +1,4 @@
+import { spreadsheet } from "./xlsx.js";
 // Staff routes for Partner Ads phase 5: payout queue, payout detail and actions, payment methods, adjustments, reconciliation, exports.
 // Pages and forms under /platform/ads/payouts, the same actions as JSON under /api/platform/ads/payouts.
 //   GET payouts[?status=&q=&from=&to=&page=]                 queue, report, reconciliation, settings     (adnet_payouts read)
@@ -69,13 +70,13 @@ export async function handleAdnetPayoutRoute(ctx) {
       const pid = ID.test(q("partner")) ? q("partner") : null;
       const rows = await repo.listLedgerRange(db, { partnerId: pid, from: dayOrNull(q("from")) || null, to: dayOrNull(q("to")) || null, limit: EXPORT_MAX });
       await audit("adnet_export", "ledger", "export", true, 200);
-      return new Response(svc.ledgerCsv(rows), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="ledger-${today()}.csv"`, "cache-control": "no-store", "x-export-truncated": rows.length >= EXPORT_MAX ? "yes" : "no" } });
+      return spreadsheet(url, new Response(svc.ledgerCsv(rows), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="ledger-${today()}.csv"`, "cache-control": "no-store", "x-export-truncated": rows.length >= EXPORT_MAX ? "yes" : "no" } }));
     }
     if (kind === "payouts") {
       if (!(await can("adnet_payouts", "read"))) return deny();
       const list = await repo.listPayouts(db, { status: q("status"), q: q("q"), from: dayOrNull(q("from")), to: dayOrNull(q("to")) }, { limit: EXPORT_MAX, offset: 0 });
       await audit("adnet_export", "payouts", "export", true, 200);
-      return new Response(svc.payoutsCsv(list.rows), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="payouts-${today()}.csv"`, "cache-control": "no-store", "x-export-truncated": list.rows.length >= EXPORT_MAX ? "yes" : "no" } });
+      return spreadsheet(url, new Response(svc.payoutsCsv(list.rows), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="payouts-${today()}.csv"`, "cache-control": "no-store", "x-export-truncated": list.rows.length >= EXPORT_MAX ? "yes" : "no" } }));
     }
     return done(false, "kind_must_be_payouts_or_ledger");
   }

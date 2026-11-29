@@ -67,6 +67,7 @@ export function renderDashboard({ partner, channels, notifications }) {
   <h2>Notifications${unread ? ` (${unread} new)` : ""}</h2>
   ${notifications.length ? `<table><tbody>${notifications.map((n) => `<tr><td>${n.read_at ? "" : "<strong>New</strong> "}${h(n.title)}${n.body ? `<div style="color:var(--text-dim)">${h(n.body)}</div>` : ""}</td><td>${h(n.created_at)}</td></tr>`).join("")}</tbody></table>
   ${unread ? `<form method="post" action="/partner-ads/notifications/read"><button class="btn" type="submit">Mark all as read</button></form>` : ""}` : `<p class="muted">Nothing yet.</p>`}
+  <form method="post" action="/partner-ads/preferences"><label for="email_notices">Email me these notices</label><select id="email_notices" name="email_notices"><option value="on">Yes</option><option value="off"${partner.email_notices === "off" ? " selected" : ""}>No</option></select> <button class="btn" type="submit">Save</button></form>
   <h2>Your application</h2>
   <table><tbody><tr><th>Email</th><td>${h(partner.email)}</td></tr><tr><th>Country</th><td>${h(partner.country)}</td></tr>${partner.business_name ? `<tr><th>Business</th><td>${h(partner.business_name)}</td></tr>` : ""}<tr><th>Submitted</th><td>${h(partner.created_at)}</td></tr></tbody></table>
   <h2>Channels</h2><table><tbody>${channels.map((c) => `<tr><td>${h(c.kind)}</td><td>${h(c.url)}</td><td>${c.audience_size == null ? "" : h(c.audience_size)}</td></tr>`).join("")}</tbody></table>

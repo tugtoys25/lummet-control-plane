@@ -213,6 +213,7 @@ import * as alerts from "./alerts.js";
 import { runSyntheticMonitors } from "./synthetic-monitors.js";
 import * as cpBackup from "./cp-backup.js";
 import * as keyRotation from "./key-rotation.js";
+import { runAdsNotifications } from "./adnet/notify.js";
 import * as erasure from "./erasure.js";
 import * as staff2fa from "./staff-2fa.js";
 import { customer2faEnrollMode, ENROLL_PAGE_PATH } from "./customer-2fa-enroll.js";
@@ -3119,6 +3120,7 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
         if (!(await alerts.tokenMatches(provided, env.ALERT_CHECK_TOKEN))) return json({ success: false, error: "not_found" }, 404);
         // The same tick also makes sure a daily control-plane backup exists (no-op unless one is due).
         ctx.waitUntil(cpBackup.runControlPlaneBackupIfDue(env).catch(() => {}));
+        ctx.waitUntil(runAdsNotifications(env).catch(() => {}));
         ctx.waitUntil(erasure.purgeDueOrganizations(env).catch(() => {}));
         // The same tick drives the durable-job safety net and webhook retries (docs/DURABLE_JOBS.md).
         const jobSweep = await jobRunner.sweepJobs(env, { launch: (p) => ctx.waitUntil(p.catch(() => {})), wait: false }).catch(() => ({ results: [] }));
@@ -6302,6 +6304,7 @@ async function runScheduled(event, env, ctx) {
   // Round 6.5A: synthetic monitors probe first, then the alert check reads what they recorded (SYNTHETIC_MONITORS=off is inert).
   ctx.waitUntil(runMonitorsThenAlertCheck(env));
   ctx.waitUntil(cpBackup.runControlPlaneBackupIfDue(env).catch(() => {}));
+  ctx.waitUntil(runAdsNotifications(env).catch(() => {}));
   ctx.waitUntil(erasure.purgeDueOrganizations(env).catch(() => {}));
   ctx.waitUntil(erasure.sweepExpiredFinancialRecords(env).catch(() => {}));
   ctx.waitUntil(jobRunner.sweepJobs(env, { launch: (p) => ctx.waitUntil(p.catch(() => {})), wait: false }).catch(() => {}));

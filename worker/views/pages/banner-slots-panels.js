@@ -27,18 +27,18 @@ export async function adSlotsPanel(env, ad) {
 </section>`;
 }
 
-export async function sectionBannersPanel(env, section) {
+export async function sectionBannersPanel(env, section, { postBase = "/cms/homepage_sections", noun = "section" } = {}) {
   const key = String(section.section_key || "");
-  if (!section.id || !key) return `<section class="card adx"><h2>Banners around this section</h2><p class="hint">Save the section first (it needs a section key), then come back to place banners above, below or behind it.</p></section>`;
+  if (!section.id || !key) return `<section class="card adx"><h2>Banners around this ${noun}</h2><p class="hint">Save the ${noun} first (it needs a key), then come back to place banners above, below or behind it.</p></section>`;
   let picks, banners;
-  try { [picks, banners] = await Promise.all([repo.slotsOfSection(env, key), repo.bannerChoices(env)]); } catch (_) { return MISSING("Banners around this section"); }
-  const data = { sectionId: section.id, sectionKey: key, picks, banners };
+  try { [picks, banners] = await Promise.all([repo.slotsOfSection(env, key), repo.bannerChoices(env)]); } catch (_) { return MISSING(`Banners around this ${noun}`); }
+  const data = { sectionId: section.id, sectionKey: key, picks, banners, postBase };
   return `<section class="card adx" aria-labelledby="sbTitle">
-  <h2 id="sbTitle">Banners around this section</h2>
-  <p class="hint">Pick a banner you already made, or create a new one, to show above, below or behind this section. The same banner can be used on many sections and pages. Banners are managed under Content &rarr; Advertisements; only active banners are shown. Changing the section key above unlinks these banners, so save the key first.</p>
+  <h2 id="sbTitle">Banners around this ${noun}</h2>
+  <p class="hint">Pick a banner you already made, or create a new one, to show above, below or behind this ${noun}. The same banner can be used on many sections and pages. Banners are managed under Content &rarr; Advertisements; only active banners are shown. The banners follow the ${noun} if you rename its key.</p>
   <div id="sectionBannersStatus" role="status" hidden></div>
   <div id="sectionBannersGrid" class="adx-grid"></div>
-  <div class="adx-actions"><button type="button" class="btn btn-primary" id="sectionBannersSave">Save banners for this section</button></div>
+  <div class="adx-actions"><button type="button" class="btn btn-primary" id="sectionBannersSave">Save banners for this ${noun}</button></div>
   <script type="application/json" id="sectionBannersData">${json(data)}</script>
   <style>${PANEL_STYLE}</style>
   <script nonce="${nonceToken()}">${SECTION_BANNERS_CLIENT}</script>

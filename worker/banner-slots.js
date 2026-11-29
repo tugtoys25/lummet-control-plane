@@ -111,10 +111,12 @@ export async function loadPageBanners(env, { template, path, now = new Date() })
   return out;
 }
 
-/** Put a section's banners onto the section objects the homepage template loops over. */
+/** Put each section's banners onto the objects the homepage template loops over (also the sections inside a horizontal rail). */
 export function decorateSections(sections, banners) {
-  return (sections || []).map((s) => {
+  const one = (s) => {
     const b = banners.sections[s.key];
-    return b ? { ...s, banner_before: b.before, banner_after: b.after, banner_bg: b.background } : s;
-  });
+    const out = b ? { ...s, banner_before: b.before, banner_after: b.after, banner_bg: b.background } : s;
+    return s.panels ? { ...out, panels: s.panels.map(one) } : out;
+  };
+  return (sections || []).map(one);
 }

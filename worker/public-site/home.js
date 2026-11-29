@@ -6,7 +6,8 @@
 // (no placeholder copy, no invented numbers).
 // =====================================================
 
-import { loadHomePrimary, loadHomeSecondary, loadAdSlider } from "./data.js";
+import { loadHomePrimary, loadHomeSecondary, loadAdSlider, loadPublishedRails } from "./data.js";
+import { applyRails } from "../home-rails.js";
 import { renderAdSlider } from "../ad-slider.js";
 import { brandModel, updateModel, publicationModel, partnerModel, featureModel, faqModel } from "./models.js";
 import { sanitizeHtml } from "./sanitize.js";
@@ -64,6 +65,10 @@ const soft = (label, promise, fallback, ms = 4000) => {
 export async function buildHome(ctx) {
   const { env, siteCtx } = ctx;
   const { site, settings, counts, ui } = siteCtx;
+
+  // Horizontal rails staff published start here, in parallel with the reads below (so they add no waiting). Fail-soft: if the rails
+  // cannot be read the sections simply stay in the vertical list.
+  const railsRead = soft("rails", loadPublishedRails(env), [], 1500);
 
   // Two D1 round trips in parallel (was nine separate reads). The primary rows are strict; the optional ones (latest updates,
   // insights, partners, banner) and the plans block are fail-soft: if they cannot be read the section is left out.
@@ -160,6 +165,9 @@ export async function buildHome(ctx) {
     if (block.title) sections.splice(at, 0, block);
   }
   const liveKeys = new Set(sections.map((s) => s.key));
+  // Horizontal rails (opt-in: with none, `blocks` is `sections` untouched).
+  const rails = await railsRead;
+  const blocks = applyRails(sections, rails, new Map(rows.map((r) => [r.section_key || `section-${r.id}`, Number(r.sort_order)])));
 
   const heroTitle = (settings.hero_title || "").trim();
   const hero = heroTitle
@@ -194,5 +202,5 @@ export async function buildHome(ctx) {
   const bannerAd = bannerHtml ? { html: bannerHtml } : null;
 
   const faqSection = sections.find((s) => s.is_faq);
-  return { hero, sections, banner: bannerAd, faqItems: faqSection ? faqSection.items : [] };
+  return { hero, sections: blocks, banner: bannerAd, faqItems: faqSection ? faqSection.items : [] };
 }

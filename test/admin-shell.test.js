@@ -98,6 +98,7 @@ const PREVIOUS_HREFS = [
   "/cms/listing_categories",
   "/cms/listing_images",
   "/cms/homepage_sections",
+  "/cms/homepage_rails",
   "/cms/features",
   "/cms/faqs",
   "/cms/nav_links",

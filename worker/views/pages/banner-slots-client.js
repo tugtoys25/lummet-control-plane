@@ -4,7 +4,7 @@
 // Same rules as ad-slider-client.js: addEventListener only, textContent only (nothing from the server is parsed as HTML),
 // no template literals and no dollar-brace sequences.
 
-const COMMON = String.raw`
+export const COMMON_CLIENT = String.raw`
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
     Object.keys(attrs || {}).forEach(function (k) {
@@ -31,7 +31,7 @@ export const AD_SLOTS_CLIENT = String.raw`
   var state = data.slots;
   var status = document.getElementById('adSlotsStatus');
   var list = document.getElementById('adSlotsList');
-` + COMMON + String.raw`
+` + COMMON_CLIENT + String.raw`
   var HOME_ONLY = ['hero_background', 'section_before', 'section_after', 'section_background'];
   function select(obj, key, map, onchange) {
     var s = el('select', {});
@@ -89,7 +89,7 @@ export const SECTION_BANNERS_CLIENT = String.raw`
   'use strict';
   var data = JSON.parse(document.getElementById('sectionBannersData').textContent);
   var status = document.getElementById('sectionBannersStatus');
-` + COMMON + String.raw`
+` + COMMON_CLIENT + String.raw`
   var PLACES = [['section_before', 'Above this section'], ['section_after', 'Below this section'], ['section_background', 'Behind this section (background)']];
   var picks = {}; var selects = {};
   function label(b) { return b.name + (b.status === 'active' ? '' : ' — ' + b.status + ', not shown until active'); }
@@ -122,7 +122,7 @@ export const SECTION_BANNERS_CLIENT = String.raw`
   });
   document.getElementById('sectionBannersSave').addEventListener('click', function () {
     var body = {}; PLACES.forEach(function (p) { body[p[0]] = picks[p[0]] ? Number(picks[p[0]]) : null; });
-    post('/cms/homepage_sections/' + data.sectionId + '/banners', body).then(function (r) {
+    post((data.postBase || '/cms/homepage_sections') + '/' + data.sectionId + '/banners', body).then(function (r) {
       if (r.body && r.body.success) say(status, 'Saved. The homepage shows the change within a minute.', false);
       else say(status, 'Not saved.', true, (r.body && r.body.errors) || [(r.body && r.body.error) || 'Unknown error']);
     }).catch(function () { say(status, 'Network error. Nothing was saved.', true); });

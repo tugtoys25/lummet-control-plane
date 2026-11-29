@@ -12,6 +12,7 @@
 import { hasChromeMarkers, CHROME_HEADER } from "../site-chrome.js";
 import { adsDb, SETTING_DEFAULTS } from "./config.js";
 import * as repo from "../repositories/adnet.js";
+import { setEmailNotices } from "../repositories/adnet-reach.js";
 import * as svc from "./partner-service.js";
 import { handlePartnerCampaignRoute } from "./partner-campaign-routes.js";
 import { handlePartnerMoneyRoute } from "./partner-money-routes.js";
@@ -77,6 +78,12 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
   if (path.startsWith("/partner-ads/campaigns") || path === "/partner-ads/reports") return handlePartnerCampaignRoute({ db, request, url: url || new URL(request.url), method, path, partner, requestId });
   if (path === "/partner-ads/earnings" || path.startsWith("/partner-ads/terms")) return handlePartnerMoneyRoute({ db, request, url: url || new URL(request.url), method, path, partner, ipHash, requestId });
   if (path === "/partner-ads/payments" || path.startsWith("/partner-ads/payments/") || path === "/partner-ads/security" || path.startsWith("/partner-ads/security/") || path.startsWith("/partner-ads/statements")) return handlePartnerPayoutRoute({ env, db, request, url: url || new URL(request.url), method, path, partner, requestId });
+  if (path === "/partner-ads/preferences" && method === "POST") {
+    const body = new URLSearchParams(await request.text());
+    await setEmailNotices(db, partner.id, body.get("email_notices") === "on" ? "on" : "off");
+    return redirect("/partner-ads");
+  }
+
   if (path === "/partner-ads/notifications/read" && method === "POST") {
     await repo.markNotificationsRead(db, partner.id);
     return redirect("/partner-ads");

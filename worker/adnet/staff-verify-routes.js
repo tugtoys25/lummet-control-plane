@@ -5,6 +5,9 @@
 //   GET  review | POST review/:id/decision {decision: approve|reject, reason} | POST review/sweep   (adnet_review read / update)
 //   GET  rules | POST rules/geo | POST rules/geo/:id/delete | POST rules/networks | POST rules/networks/:asn/delete   (adnet_rules read / update)
 //   GET  reports ?days=&site=&partner=&campaign=&by=                                                (adnet_reports read)
+import { periodReport, PERIODS, DIMENSIONS } from "../repositories/adnet-reach.js";
+import { csvRow, csvMoney } from "./payouts.js";
+import { spreadsheet } from "./xlsx.js";
 import { expandTargets } from "./targets.js";
 import { adsOptions } from "../repositories/adnet-pickers.js";
 import { hasPermission } from "../rbac.js";
@@ -16,6 +19,7 @@ import * as repo from "../repositories/adnet-ads.js";
 import { renderReview, renderRules, renderReports } from "../views/pages/adnet-staff-verify.js";
 
 const PAGE = 25;
+const REPORT_MAX = 20000;
 const ID = /^[A-Za-z0-9-]{8,64}$/;
 const CONTINENTS = ["AF", "AN", "AS", "EU", "NA", "OC", "SA"];
 const SAFE = /[^a-z_ ]/g;
@@ -115,6 +119,21 @@ export async function handleAdnetVerifyRoute(ctx) {
       return ok ? done(true, `AS${b} unblocked`) : done(false, "not_found", { status: 404 });
     }
     return null;
+  }
+
+  // ---------------- period report download (CSV, or Excel with format=xlsx)
+  if (area === "reports" && a === "export" && method === "GET") {
+    if (!(await can("read"))) return deny();
+    const q = (k) => { const v = url.searchParams.get(k); return v && ID.test(v) ? v : null; };
+    const day = (k, fallback) => (/^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get(k) || "") ? url.searchParams.get(k) : fallback);
+    const period = url.searchParams.get("period") || "day", by = url.searchParams.get("by") || "none";
+    if (!PERIODS[period] || !DIMENSIONS[by]) return json({ success: false, error: "bad_report_shape" }, 422);
+    const to = day("to", new Date().toISOString().slice(0, 10)), from = day("from", new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10));
+    const rows = await periodReport(db, { period, by, from, to, siteId: q("site"), partnerId: q("partner"), campaignId: q("campaign"), limit: REPORT_MAX + 1 });
+    const head = ["period", by === "none" ? "group" : by, "clicks", "landed", "qualified", "in_review", "rejected", "abandoned", "earned_usd"];
+    const csv = csvRow(head) + rows.slice(0, REPORT_MAX).map((r) => csvRow([r.period, r.name, r.clicks, r.landed, r.qualified, r.in_review, r.rejected, r.abandoned, csvMoney(r.earned_micro)])).join("");
+    await audit("adnet_export", "report", "export", true, 200);
+    return spreadsheet(url, new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="traffic-${period}-${from}-${to}.csv"`, "cache-control": "no-store", ...(rows.length > REPORT_MAX ? { "x-export-truncated": "true" } : {}) } }));
   }
 
   // ---------------- reports

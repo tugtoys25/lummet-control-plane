@@ -7,6 +7,9 @@ export const ADNET_SETTINGS = {
   registration_open: { type: "flag", default: "off", group: "module", help: "New partners can apply. Existing partners can still sign in when this is off." },
   session_days: { type: "int", min: 1, max: 90, default: "14", group: "module", help: "How long a partner stays signed in." },
   ads_base_url: { type: "url", default: "", group: "module", help: "Public https address of the lummet-ads Worker, shown to staff when they set up a site integration (no trailing slash). Empty = not set." },
+  // ---- Phase 6: notices by email
+  notify_email_enabled: { type: "flag", default: "off", group: "module", help: "Email partners their notices (they can opt out). Off: notices stay in the portal only." },
+  notify_staff_emails: { type: "list", items: "email", default: "", group: "module", help: "Staff addresses told once a day when visits are waiting for review (comma-separated)." },
   // ---- Phase 3: verification rules (step 3 hard rejects, step 4 engagement, step 5 risk). All editable on Partner Ads > Rules.
   verify_reject_replay: flag("on", "Reject a visit whose token reported a page load more than once."),
   verify_reject_tor: flag("on", "Reject visits from Tor exit nodes (Cloudflare country code T1)."),
@@ -69,8 +72,8 @@ export function normalizeSettingValue(key, raw0) {
   if (def.type === "list") {
     const items = String(raw ?? "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean);
     if (items.length > 50) return { ok: false, error: "at_most_50_items" };
-    const ok = def.allowed ? items.every((x) => def.allowed.includes(x)) : items.every((x) => /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/.test(x));
-    if (!ok) return { ok: false, error: def.allowed ? `choose_from_${def.allowed.join("_")}` : "hostnames_only" };
+    const ok = def.items === "email" ? items.every((x) => /^[^\s@,]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(x)) : def.allowed ? items.every((x) => def.allowed.includes(x)) : items.every((x) => /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/.test(x));
+    if (!ok) return { ok: false, error: def.allowed ? `choose_from_${def.allowed.join("_")}` : def.items === "email" ? "email_addresses_only" : "hostnames_only" };
     if (def.allowed && items.length === 0) return { ok: false, error: "choose_at_least_one" };
     return { ok: true, value: [...new Set(items)].join(",") };
   }

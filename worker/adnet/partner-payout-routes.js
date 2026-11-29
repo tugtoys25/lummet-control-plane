@@ -1,3 +1,4 @@
+import { spreadsheet } from "./xlsx.js";
 // Partner-facing payout routes (called by partner-routes.js once a partner is signed in). A partner sees only their own money.
 //   GET  /partner-ads/payments[?method=]              balances, eligibility, payment details, payouts
 //   POST /partner-ads/payments/profiles               add payment details (two-factor code or password)
@@ -59,7 +60,7 @@ export async function handlePartnerPayoutRoute({ env, db, request, url, method, 
     const month = url.searchParams.get("month") || currentMonth();
     const st = await svc.partnerStatement(db, partner.id, month);
     if (!st) return go("/partner-ads/statements", "Choose a month like 2026-11.", "error");
-    if (path.endsWith(".csv")) return new Response(svc.statementCsv(partner, st), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="statement-${month}.csv"`, ...NO_STORE } });
+    if (path.endsWith(".csv")) return spreadsheet(url, new Response(svc.statementCsv(partner, st), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="statement-${month}.csv"`, ...NO_STORE } }));
     return page(renderStatement(st, { month, prev: shiftMonth(month, -1), next: shiftMonth(month, 1), flashMessage }));
   }
   return null;

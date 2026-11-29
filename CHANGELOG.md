@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.14.0 — Partner Ads phase 6
+- Email notices (off by default), earnings and payout-threshold notices, Excel downloads, period reports, load test, restore drill. Migration `migrations-ads/0006`.
+
 ## 2.13.0 - Partner Ads, phase 5 (payouts)
 
 Needs `migrations-ads/0005_adnet_payouts.sql` (alters `adnet_earnings`; back up first) applied **before** the redeploy. Off by default. **Nothing sends money**: staff record payments made elsewhere.

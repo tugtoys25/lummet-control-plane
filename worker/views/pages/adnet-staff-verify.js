@@ -53,6 +53,14 @@ export function renderReports(env, admin, { days, filters, reports, flash, pick 
     <form method="get" action="/platform/ads/reports" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
       <select name="days" aria-label="Period">${[1, 7, 30, 90].map((d) => `<option value="${d}"${d === days ? " selected" : ""}>Last ${d} day${d === 1 ? "" : "s"}</option>`).join("")}</select>
       ${P.site("site", { empty: "All sites", selected: filters.site })}${P.partner("partner", { empty: "All partners", selected: filters.partner })}${P.campaign("campaign", { empty: "All campaigns", selected: filters.campaign })}<button class="btn" type="submit">Show</button></form>
+    <h2>Download</h2>
+    <form method="get" action="/platform/ads/reports/export" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end">
+      <label>Period <select name="period"><option value="day">Daily</option><option value="week">Weekly</option><option value="month">Monthly</option><option value="year">Yearly</option></select></label>
+      <label>Split by <select name="by"><option value="none">Totals only</option><option value="partner">Partner</option><option value="campaign">Campaign</option><option value="site">Website</option><option value="page">Destination page</option><option value="country">Country</option></select></label>
+      <label>From <input type="date" name="from" /></label> <label>To <input type="date" name="to" /></label>
+      ${P.site("site", { empty: "All sites" })} ${P.partner("partner", { empty: "All partners" })} ${P.campaign("campaign", { empty: "All campaigns" })}
+      <button class="btn" type="submit" name="format" value="csv">CSV</button> <button class="btn" type="submit" name="format" value="xlsx">Excel</button>
+    </form>
     <p style="color:var(--text-dim)">Counts only; no money is calculated yet. "Qualified" visits passed every rule. Days are UTC.</p>
     ${reportTable("By day", reports.day, "Day")}${reportTable("By country", reports.country, "Country")}${reportTable("By continent", reports.continent, "Continent")}${reportTable("Why visits were rejected or never counted", reports.reason, "Reason")}${reportTable("By device", reports.device, "Device")}${reportTable("By referring site", reports.referrer, "From")}`);
 }

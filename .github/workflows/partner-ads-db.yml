@@ -1,0 +1,55 @@
+name: Partner Ads database
+# Run by hand:  gh workflow run partner-ads-db.yml -f environment=staging -f action=status
+# status   = read only
+# baseline = record migrations that were applied by hand (checks their tables/columns exist first; runs no migration)
+# migrate  = create ADS_DB if missing, record a restore point, apply pending migrations, verify
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [staging, production]
+        default: staging
+      action:
+        type: choice
+        options: [status, baseline, migrate]
+        default: status
+permissions:
+  contents: read
+jobs:
+  ads_db:
+    if: inputs.environment == 'staging' || inputs.action == 'status' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: lummet-deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TARGET: ${{ inputs.environment }}
+      ACTION: ${{ inputs.action }}
+    steps:
+      - name: Production changes need ALLOW_PRODUCTION_DEPLOY
+        if: inputs.environment == 'production' && inputs.action != 'status' && vars.ALLOW_PRODUCTION_DEPLOY != 'true'
+        run: |
+          echo "Set the ALLOW_PRODUCTION_DEPLOY variable to true first."; exit 1
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: node scripts/lockfile-check.mjs
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/ads-pipeline.mjs check
+      - name: Prepare configuration (only migrate may create the database)
+        run: node scripts/ads-pipeline.mjs prepare --env "$TARGET" $([ "$ACTION" = migrate ] || echo --no-create)
+      - name: Run action
+        run: node scripts/ads-pipeline.mjs "$ACTION" --env "$TARGET"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ads-d1-bookmark-${{ inputs.environment }}
+          path: ads-d1-bookmark-*.json
+          if-no-files-found: ignore

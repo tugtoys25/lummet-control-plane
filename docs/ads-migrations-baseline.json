@@ -1,0 +1,9 @@
+{
+ "note": "Shipped ADS_DB migrations. Add a line when a new one ships; never change an existing one.",
+ "migrations": {
+  "0001_adnet_foundation.sql": "40f36d0f3ee98b4d85a8b36b32898bd19c8ca0928419ebbd5d5fb9b42d5cf5e7",
+  "0002_adnet_sites_campaigns_links.sql": "06e632ab157b071fc2fa030ca6b48826d2ec529b1070a6430ed20564d8a01e7c",
+  "0003_adnet_verification.sql": "d749fb7ff290be0ecd3bdbb83b6375884c10b9bfcc9cdfd25005bcd279da7252",
+  "0004_adnet_money.sql": "599c4c64b81f51df2305e962c562ee485c054af7a52126891f16bfa445e0c616"
+ }
+}

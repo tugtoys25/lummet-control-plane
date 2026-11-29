@@ -76,6 +76,7 @@ export async function earnVisit(db, visitId, { now = new Date() } = {}) {
 export async function reverseVisitEarning(db, visitId, { reason, actor, requestId }) {
   const e = await money.getEarning(db, visitId);
   if (!e || !["pending", "approved"].includes(e.state) || Number(e.amount_micro) <= 0) return { ok: false, error: "nothing_to_reverse" };
+  if (e.payout_id) return { ok: false, error: "in_a_payout_reject_the_payout_or_use_an_adjustment" };
   const ok = await money.reverseEarning(db, { ...e, from: e.state }, { reason, actor, requestId });
   return ok ? { ok: true, from: e.state } : { ok: false, error: "state_changed_meanwhile" };
 }

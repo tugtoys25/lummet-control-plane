@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.13.0 - Partner Ads, phase 5 (payouts)
+
+Needs `migrations-ads/0005_adnet_payouts.sql` (alters `adnet_earnings`; back up first) applied **before** the redeploy. Off by default. **Nothing sends money**: staff record payments made elsewhere.
+
+- Payment methods, encrypted payment profiles (waiting period), partner two-factor, payout requests tied to exact earnings, approve / processing / paid / reject / fail, dual control for large payouts, adjustments, reconciliation, statements, report, CSV exports. Details: `docs/ADNET_PHASE5.md`.
+- An earning inside a payout can no longer be reversed.
+
 ## 2.12.0 - Partner Ads, phase 4 (money)
 
 Needs `migrations-ads/0004_*.sql` (alters `adnet_visits`; back up first), a redeploy of the control plane and `lummet-ads`. Off by default. **No payments yet.**

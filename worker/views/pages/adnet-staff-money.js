@@ -53,7 +53,7 @@ export function renderFinance(env, admin, { balances, total, page, pageSize, bud
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const sum = (k) => balances.reduce((a, r) => a + Number(r[k]), 0);
   return shell(env, admin, "ads-finance", "Finance · Partner Ads", `<h1>Finance</h1>${flashBox(flash)}
-    <p style="color:var(--text-dim);max-width:780px">Balances are sums of the add-only ledger. Pending is held; Available has been released after the hold. Nothing is paid out yet: payouts arrive in a later release.</p>
+    <p style="color:var(--text-dim);max-width:780px">Balances are sums of the add-only ledger. Pending is held; Available has been released after the hold. Payout requests, payment methods and reconciliation are on <a href="/platform/ads/payouts">Payouts</a>.</p>
     <p>This page: pending <strong>${h(formatMoney(sum("pending")))}</strong> · available <strong>${h(formatMoney(sum("available")))}</strong> · paid <strong>${h(formatMoney(sum("paid")))}</strong></p>
     ${table(["Partner", "Pending", "Available", "In payout", "Paid", ""], balances.map((r) => [`<a href="/platform/ads/partners/${h(r.partner_id)}">${h(r.display_name || r.partner_id)}</a>`, h(formatMoney(r.pending)), h(formatMoney(r.available)), h(formatMoney(r.in_payout)), h(formatMoney(r.paid)), `<a href="/platform/ads/finance/ledger?partner=${h(r.partner_id)}">Ledger</a>`]), "No earnings yet.")}
     <p>${total} partners · page ${page} of ${pages} ${page > 1 ? `<a href="?page=${page - 1}">Previous</a>` : ""} ${page < pages ? `<a href="?page=${page + 1}">Next</a>` : ""} · <a href="/platform/ads/finance/ledger">Whole ledger</a></p>

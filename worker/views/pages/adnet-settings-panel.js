@@ -5,6 +5,7 @@
 // Server-rendered, no scripts. The server still validates every value (adnet/config.js normalizeSettingValue).
 import { escapeHtml as h } from "../layout.js";
 import { ADNET_SETTINGS, settingsInGroup } from "../../adnet/config.js";
+import { formatMoney } from "../../adnet/money.js";
 
 const FIELD = "flex:1 1 200px;min-width:0;min-height:44px;padding:8px 10px;font-size:16px;border-radius:8px;box-sizing:border-box";
 const dimText = (t) => `<span style="color:var(--text-dim);font-size:13px">${h(t)}</span>`;
@@ -14,6 +15,7 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 export function currentLabel(def, value) {
   const v = String(value ?? "");
   if (def.type === "flag") return v === "on" ? "ON" : "OFF";
+  if (def.type === "money") return formatMoney(Number(v) || 0);
   if (v === "") return def.type === "url" ? "not set" : "empty";
   return v;
 }
@@ -24,6 +26,7 @@ export function kindHint(def) {
     case "flag": return `Choose On or Off. Default: ${def.default}.`;
     case "choice": return `Choose one: ${def.allowed.join(" or ")}. Default: ${def.default}.`;
     case "int": return `A whole number from ${def.min} to ${def.max}. Default: ${def.default}.`;
+    case "money": return `An amount in dollars, for example 5 or 7.25. Default: ${formatMoney(Number(def.default))}.`;
     case "url": return "The public https address, with no trailing slash and no path. Leave empty for not set.";
     case "list": return def.allowed ? `Comma-separated, from: ${def.allowed.join(", ")}. Default: ${def.default}.` : "Comma-separated hostnames. Empty means none.";
     default: return "";
@@ -39,6 +42,7 @@ export function controlHtml(key, def, value, id) {
     return `<select ${common}>${options.map((o) => `<option value="${h(o)}"${o === v ? " selected" : ""}>${h(cap(o))}</option>`).join("")}</select>`;
   }
   if (def.type === "int") return `<input ${common} type="number" inputmode="numeric" min="${def.min}" max="${def.max}" step="1" required value="${h(v)}" />`;
+  if (def.type === "money") return `<input ${common} type="text" inputmode="decimal" autocomplete="off" required value="${h(formatMoney(Number(v) || 0).replace(/[$,]/g, ""))}" />`;
   if (def.type === "url") return `<input ${common} type="url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://ads.example.com" value="${h(v)}" />`;
   return `<input ${common} type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="${h(def.allowed ? def.allowed.join(",") : "example.com,other.net")}" value="${h(v)}" />`;
 }

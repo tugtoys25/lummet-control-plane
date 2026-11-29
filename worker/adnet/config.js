@@ -32,7 +32,15 @@ export const ADNET_SETTINGS = {
   attribution_window_hours: int(0, 720, 24, "The window for the rule above. 0 = off (every qualified visit can earn). The network hash changes at midnight UTC, so it works within one UTC day.", "money"),
   require_agreement: flag("off", "Partners must have accepted the current standard agreement before their clicks count. Turn on only after a standard agreement is published (open decision 5).", "money"),
   require_campaign_budget: flag("on", "A campaign cannot be approved or resumed without an active budget.", "money"),
-  risk_poor_history_pct: int(0, 100, 80, "Send visits to review when at least this percent of a partner's last 100 decided visits were rejected (with at least 20 decided). 0 = off.")
+  risk_poor_history_pct: int(0, 100, 80, "Send visits to review when at least this percent of a partner's last 100 decided visits were rejected (with at least 20 decided). 0 = off."),
+  // ---- Phase 5: payouts (Partner Ads > Payouts). Ships OFF. Dollars are typed; the stored value is whole micro-dollars.
+  payouts_go_live_ack: { type: "flag", default: "off", group: "payouts", help: "I confirm open decisions 1 to 5 in docs/PLACEHOLDERS.md are answered (who funds visits, thresholds, payout providers, countries and legal review, terms and privacy). Payouts cannot be switched on without this." },
+  payouts_enabled: { type: "flag", default: "off", group: "payouts", help: "Partners can add payment details and request payouts. Needs the confirmation above." },
+  payout_min_micro: { type: "money", min: 0, default: "5000000", group: "payouts", help: "Smallest payout a partner can request, in dollars (a payout method can set its own higher minimum). Open decision 3: proposed $5." },
+  payout_dual_control_micro: { type: "money", min: 0, default: "100000000", group: "payouts", help: "A payout of at least this many dollars must be marked paid by a different staff member than the one who approved it. 0 = every payout. Proposed $100; set your own amount." },
+  payout_details_delay_hours: int(0, 720, 72, "After a partner adds payment details they cannot be used for a payout for this many hours (protects against a hijacked account redirecting money). 0 = no wait.", "payouts"),
+  payout_require_mfa: flag("on", "Partners need two-factor sign-in (an authenticator app) to add or remove payment details and to request a payout. When off, they confirm with their password instead.", "payouts"),
+  payout_max_items: int(100, 20000, 5000, "Most earnings one payout covers (oldest first). A partner with more simply requests again after the first is paid.", "payouts")
 };
 
 export const PARTNER_STATUSES = ["pending", "approved", "rejected", "suspended", "disabled"];
@@ -67,6 +75,12 @@ export function normalizeSettingValue(key, raw0) {
     return { ok: true, value: [...new Set(items)].join(",") };
   }
   if (def.type === "choice") { const v2 = String(raw ?? "").trim().toLowerCase(); return def.allowed.includes(v2) ? { ok: true, value: v2 } : { ok: false, error: `choose_${def.allowed.join("_or_")}` }; }
+  if (def.type === "money") {
+    const t = String(raw ?? "").trim().replace(/^\$/, "");
+    const m = /^(\d{1,10})(?:\.(\d{1,6}))?$/.exec(t);
+    const micro = m ? Number(m[1]) * 1000000 + Number((m[2] || "").padEnd(6, "0")) : null;
+    return micro !== null && Number.isSafeInteger(micro) && micro >= (def.min || 0) && micro <= 1e9 * 1000000 ? { ok: true, value: String(micro) } : { ok: false, error: "must_be_dollars_with_up_to_6_decimals" };
+  }
   if (def.type === "flag") return v === "on" || v === "off" ? { ok: true, value: v } : { ok: false, error: "must_be_on_or_off" };
   if (!/^\d{1,6}$/.test(v)) return { ok: false, error: "must_be_a_whole_number" };
   const n = Number(v);

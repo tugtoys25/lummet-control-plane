@@ -114,6 +114,7 @@ import { handleAdnetStaffRoute } from "./adnet/staff-routes.js";
 import { handleAdnetSitesRoute } from "./adnet/staff-ads-routes.js";
 import { handleAdnetVerifyRoute } from "./adnet/staff-verify-routes.js";
 import { handleAdnetMoneyRoute } from "./adnet/staff-money-routes.js";
+import { handleAdnetPayoutRoute } from "./adnet/staff-payout-routes.js";
 import * as platformDomainsModule from "./platform-domains.js";
 import { createSiteDomainMoveService, redirectResponseFor } from "./site-domain-moves.js";
 import * as cloudflareInfra from "./infra-cloudflare.js";
@@ -4946,6 +4947,8 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
           if (adnetVerifyResponse) return adnetVerifyResponse;
           const adnetMoneyResponse = await handleAdnetMoneyRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit });
           if (adnetMoneyResponse) return adnetMoneyResponse;
+          const adnetPayoutResponse = await handleAdnetPayoutRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit });
+          if (adnetPayoutResponse) return adnetPayoutResponse;
         }
 
         // Phase 9: the preset new sites start from, per plan or per product (no entry = "full"). Super admin only, validated, audited.
@@ -6088,6 +6091,8 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
         if (adnetVerifyPage) return adnetVerifyPage;
         const adnetMoneyPage = await handleAdnetMoneyRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit });
         if (adnetMoneyPage) return adnetMoneyPage;
+        const adnetPayoutPage = await handleAdnetPayoutRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit });
+        if (adnetPayoutPage) return adnetPayoutPage;
       }
 
       if (method === "GET" && path.startsWith("/platform/saas")) {

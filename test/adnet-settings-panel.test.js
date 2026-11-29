@@ -31,7 +31,7 @@ test('a choice is a drop-down of its allowed values', () => {
 });
 
 test('every group renders every setting: a badge with the current value, a label, a hint and a 44px control', () => {
-  for (const group of ['module', 'verification', 'money']) {
+  for (const group of ['module', 'verification', 'money', 'payouts']) {
     const html = settingsPanel(group, defaults, true);
     for (const k of settingsInGroup(group)) {
       assert.ok(html.includes(`<code>${k}</code>`), `${group}: ${k} card`);

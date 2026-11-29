@@ -1,6 +1,6 @@
 // Partner Ads phase 4: staff pages for rates, agreements and finance. Plain forms. Data goes through h().
 import { renderShell, escapeHtml as h } from "../layout.js";
-import { ADNET_SETTINGS, settingsInGroup } from "../../adnet/config.js";
+import { settingsPanel } from "./adnet-settings-panel.js";
 import { formatMoney } from "../../adnet/money.js";
 
 const dim = (t) => `<span style="color:var(--text-dim);font-size:12px">${h(t)}</span>`;
@@ -48,7 +48,6 @@ export function renderAgreement(env, admin, { agreement, versions, tiers, accept
 export function renderFinance(env, admin, { balances, total, page, pageSize, budgets, settings, canEdit, canSettings, flash }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const sum = (k) => balances.reduce((a, r) => a + Number(r[k]), 0);
-  const set = settingsInGroup("money").map((k) => { const d = ADNET_SETTINGS[k]; return [`<code>${h(k)}</code>`, canSettings ? `<form method="post" action="/platform/ads/settings" style="display:flex;gap:6px"><input type="hidden" name="key" value="${h(k)}" /><input name="value" value="${h(settings[k])}" size="8" aria-label="${h(k)}" /><button class="btn" type="submit">Save</button></form>` : h(settings[k]), dim(d.help)]; });
   return shell(env, admin, "ads-finance", "Finance · Partner Ads", `<h1>Finance</h1>${flashBox(flash)}
     <p style="color:var(--text-dim);max-width:780px">Balances are sums of the add-only ledger. Pending is held; Available has been released after the hold. Nothing is paid out yet: payouts arrive in a later release.</p>
     <p>This page: pending <strong>${h(formatMoney(sum("pending")))}</strong> · available <strong>${h(formatMoney(sum("available")))}</strong> · paid <strong>${h(formatMoney(sum("paid")))}</strong></p>
@@ -59,7 +58,7 @@ export function renderFinance(env, admin, { balances, total, page, pageSize, bud
     ${table(["Scope", "Period", "Money cap", "Visit cap", ""], budgets.map((b) => [`${h(b.scope)} ${b.scope_id === "*" ? "*" : h(b.scope_id.slice(0, 12))}`, h(b.period), b.cap_micro == null ? "—" : h(formatMoney(b.cap_micro)), b.cap_visits == null ? "—" : String(b.cap_visits), canEdit ? post(`/platform/ads/finance/budgets/${h(b.id)}/retire`, "", "Retire") : ""]), "No budgets. With require_campaign_budget on, campaigns cannot be approved without one.")}
     ${canEdit ? `<form method="post" action="/platform/ads/finance/budgets" style="${row}"><select name="scope"><option value="campaign">campaign</option><option value="partner">partner</option><option value="site">site</option><option value="global">global</option></select><input name="scope_id" placeholder="Id, or * for each (not for campaign); global ignores it" size="34" /><select name="period"><option value="total">total</option><option value="day">day</option><option value="week">week</option><option value="month">month</option></select><input name="cap" placeholder="Money cap, dollars" size="14" /><input name="cap_visits" placeholder="Visit cap" size="10" /><button class="btn" type="submit">Add</button></form>` : ""}
     ${canEdit ? `<h2>Reverse a visit's earning</h2><form method="post" action="/platform/ads/finance/reverse" style="${row}"><input name="visit_id" placeholder="Visit id" required size="34" /><input name="reason" placeholder="Reason (at least 5 characters)" required size="34" maxlength="500" /><button class="btn" type="submit">Reverse</button></form>` : ""}
-    <h2>Settings</h2>${table(["Setting", "Value", "What it does"], set, "")}`);
+    <h2>Settings</h2>${settingsPanel("money", settings, canSettings)}`);
 }
 
 export function renderLedger(env, admin, { rows, page, hasMore, partnerId }) {

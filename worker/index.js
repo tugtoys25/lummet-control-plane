@@ -60,6 +60,8 @@ import * as adSlider from "./ad-slider.js";
 import * as adSliderRepo from "./repositories/ad-slider.js";
 import * as slotsRepo from "./repositories/banner-slots.js";
 import * as bannerSlots from "./banner-slots.js";
+import * as railsRepo from "./repositories/home-rails.js";
+import { validateRailItems } from "./home-rails.js";
 import * as requestErrorsRepo from "./repositories/request-errors.js";
 import * as organizationsRepo from "./repositories/organizations.js";
 import * as tenantLinks from "./tenant-links.js";
@@ -5914,9 +5916,38 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
       {
         const slotsSave = method === "POST" ? matchPath("/cms/advertisements/:id/slots", path) : null;
         const sectionSave = method === "POST" ? matchPath("/cms/homepage_sections/:id/banners", path) : null;
+        const railBanners = method === "POST" ? matchPath("/cms/homepage_rails/:id/banners", path) : null;
+        const railItems = method === "POST" ? matchPath("/cms/homepage_rails/:id/items", path) : null;
+        const sectionRail = method === "POST" ? matchPath("/cms/homepage_sections/:id/rail", path) : null;
         const quick = method === "POST" && path === "/cms/advertisements/quick";
-        if (slotsSave || sectionSave || quick) {
-          const guard = quick ? await requirePermission("cms", "advertisements", "create") : slotsSave ? await requirePermission("cms", "advertisements", "update") : await requirePermission("cms", "homepage_sections", "update");
+        if (railItems || sectionRail) {
+          const guard = railItems ? await requirePermission("cms", "homepage_rails", "update") : await requirePermission("cms", "homepage_sections", "update");
+          if (guard) return guard;
+          let body = null;
+          try { const text = await request.text(); body = text.length <= 20000 ? JSON.parse(text) : null; } catch (_) { body = null; }
+          const audit = (resource, resourceId, ok, status) => logAudit(env, { adminId: admin.id, tenantId: null, endpoint: path, method, resource, resourceId, action: "update", success: ok, statusCode: status, requestId, ipHash });
+          if (railItems) {
+            const railId = /^\d+$/.test(railItems.id) ? Number(railItems.id) : 0;
+            if (!railId || !(await railsRepo.railExists(env, railId))) return json({ success: false, error: "not_found" }, 404);
+            const checked = validateRailItems(body?.items);
+            if (!checked.ok) return json({ success: false, errors: checked.errors }, 422);
+            const known = await railsRepo.sectionKeysThatExist(env, checked.keys);
+            if (checked.keys.some((k) => !known.has(k))) return json({ success: false, errors: ["One of the sections no longer exists. Reload the page."] }, 422);
+            await railsRepo.replaceItems(env, railId, checked.keys);
+            await audit("lummet_homepage_rail_items", String(railId), true, 200);
+            return json({ success: true, sections: checked.keys.length });
+          }
+          const sectionId = /^\d+$/.test(sectionRail.id) ? Number(sectionRail.id) : 0;
+          const key = sectionId ? await railsRepo.sectionKeyById(env, sectionId) : null;
+          if (!key) return json({ success: false, error: "not_found" }, 404);
+          const want = body?.rail_id;
+          if (want !== null && !(Number.isInteger(want) && want > 0 && await railsRepo.railExists(env, want))) return json({ success: false, errors: ["Choose a rail from the list."] }, 422);
+          await railsRepo.setSectionRail(env, key, want);
+          await audit("lummet_homepage_rail_items", key, true, 200);
+          return json({ success: true });
+        }
+        if (slotsSave || sectionSave || railBanners || quick) {
+          const guard = quick ? await requirePermission("cms", "advertisements", "create") : slotsSave ? await requirePermission("cms", "advertisements", "update") : railBanners ? await requirePermission("cms", "homepage_rails", "update") : await requirePermission("cms", "homepage_sections", "update");
           if (guard) return guard;
           let body = null;
           try { const text = await request.text(); body = text.length <= 50000 ? JSON.parse(text) : null; } catch (_) { body = null; }
@@ -5937,8 +5968,9 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
             await audit("lummet_banner_slots", String(adId), "update", true, 200);
             return json({ success: true, places: checked.slots.length });
           }
-          const sectionId = /^\d+$/.test(sectionSave.id) ? Number(sectionSave.id) : 0;
-          const sectionKey = sectionId ? await slotsRepo.sectionExists(env, sectionId) : null;
+          const holder = sectionSave || railBanners;
+          const sectionId = /^\d+$/.test(holder.id) ? Number(holder.id) : 0;
+          const sectionKey = sectionId ? (railBanners ? await railsRepo.railKeyOf(env, sectionId) : await slotsRepo.sectionExists(env, sectionId)) : null;
           if (!sectionKey) return json({ success: false, error: "not_found" }, 404);
           const picks = {}; const wanted = [];
           for (const loc of bannerSlots.SECTION_LOCATIONS) {

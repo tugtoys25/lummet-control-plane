@@ -24,6 +24,7 @@ import * as publicSiteRepo from "../../repositories/public-site.js";
 import * as marketImages from "../../aftermarket-images.js";
 import { adSliderPanel } from "./ad-slider-panel.js";
 import { adSlotsPanel, sectionBannersPanel } from "./banner-slots-panels.js";
+import { railItemsPanel, sectionRailPanel } from "./rail-panels.js";
 
 // The two lists whose items can carry images (uploaded here by staff, or by the seller in the portal).
 const IMAGE_KINDS = { listings: "listing", aftermarket_domains: "domain" };
@@ -227,7 +228,10 @@ export async function renderCmsForm(env, admin, resourceKey, id, formError, flas
     ${id && resourceKey === "advertisements" ? await adSliderPanel(env, record) : ""}
     ${id && resourceKey === "advertisements" ? await adSlotsPanel(env, record) : ""}
     ${id && resourceKey === "homepage_sections" ? await sectionBannersPanel(env, record) : ""}
-    ${id ? await imagesPanel(env, resourceKey, id) : `${IMAGE_KINDS[resourceKey] ? `<p class="muted">Save first, then open the item to add images.</p>` : resourceKey === "advertisements" ? `<p class="muted">Save first, then open the advertisement to build its slider.</p>` : resourceKey === "homepage_sections" ? `<p class="muted">Save first, then open the section to place banners above, below or behind it.</p>` : ""}`}`;
+    ${id && resourceKey === "homepage_sections" ? await sectionRailPanel(env, record) : ""}
+    ${id && resourceKey === "homepage_rails" ? await railItemsPanel(env, record) : ""}
+    ${id && resourceKey === "homepage_rails" ? await sectionBannersPanel(env, { id: record.id, section_key: record.rail_key }, { postBase: "/cms/homepage_rails", noun: "rail" }) : ""}
+    ${id ? await imagesPanel(env, resourceKey, id) : `${IMAGE_KINDS[resourceKey] ? `<p class="muted">Save first, then open the item to add images.</p>` : resourceKey === "advertisements" ? `<p class="muted">Save first, then open the advertisement to build its slider.</p>` : resourceKey === "homepage_sections" ? `<p class="muted">Save first, then open the section to place banners above, below or behind it, or to put it in a horizontal rail.</p>` : resourceKey === "homepage_rails" ? `<p class="muted">Save first, then open the rail to choose its sections and place banners around it.</p>` : ""}`}`;
 
   return renderShell({ title: `${id ? "Edit" : "New"} ${config.label}`, activeKey, admin, bodyHtml: body, env });
 }

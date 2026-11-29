@@ -12,6 +12,8 @@
 import { getCmsResourceConfig } from "./cms-resources.js";
 import * as adSliderRepo from "./repositories/ad-slider.js";
 import * as slotsRepo from "./repositories/banner-slots.js";
+import * as railsRepo from "./repositories/home-rails.js";
+import { checkRailForm } from "./home-rails.js";
 
 function isUniqueConstraintError(err) {
   return /UNIQUE constraint failed/i.test(String(err?.message || err));
@@ -76,6 +78,12 @@ function writableFields(config) {
   return config.fields.filter((f) => !f.readOnly);
 }
 
+/** Resource-specific checks that need the database (a config opts in with `beforeSave`). Normalises `values` in place. */
+async function beforeSave(env, config, values) {
+  if (config.beforeSave === "rail") return checkRailForm(values, { sectionKeyExists: (k) => railsRepo.sectionKeyExists(env, k) });
+  return { ok: true };
+}
+
 function validateAndCoerce(config, form) {
   const values = {};
   for (const field of writableFields(config)) {
@@ -95,6 +103,8 @@ export async function createCmsRecord(env, resourceKey, form) {
 
   const validated = validateAndCoerce(config, form);
   if (!validated.ok) return validated;
+  const checked = await beforeSave(env, config, validated.values);
+  if (!checked.ok) return checked;
 
   const columns = writableFields(config).map((f) => f.name);
   const placeholders = columns.map(() => "?").join(", ");
@@ -119,6 +129,10 @@ export async function updateCmsRecord(env, resourceKey, id, form) {
 
   const validated = validateAndCoerce(config, form);
   if (!validated.ok) return validated;
+  const checked = await beforeSave(env, config, validated.values);
+  if (!checked.ok) return checked;
+  // A section whose key is renamed keeps its place in a rail and its banners.
+  const oldKey = resourceKey === "homepage_sections" ? await railsRepo.sectionKeyById(env, id).catch(() => null) : null;
 
   const columns = writableFields(config).map((f) => f.name);
   const setClause = columns.map((c) => `${c} = ?`).join(", ");
@@ -129,6 +143,8 @@ export async function updateCmsRecord(env, resourceKey, id, form) {
     await env.LUMMET_DB.prepare(
       `UPDATE ${config.table} SET ${setClause}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
     ).bind(...binds).run();
+    const newKey = validated.values.section_key;
+    if (oldKey && newKey && oldKey !== newKey) await railsRepo.renameSectionKey(env, oldKey, newKey).catch(() => {});
     return { ok: true };
   } catch (err) {
     if (isUniqueConstraintError(err)) {
@@ -143,9 +159,11 @@ export async function deleteCmsRecord(env, resourceKey, id) {
   if (!config) return { ok: false, status: 404, error: "unknown_resource" };
 
   const sectionKey = resourceKey === "homepage_sections" ? await slotsRepo.sectionExists(env, id).catch(() => null) : null;
+  const railKey = resourceKey === "homepage_rails" ? await railsRepo.railKeyOf(env, id).catch(() => null) : null;
   await env.LUMMET_DB.prepare(`DELETE FROM ${config.table} WHERE id = ?`).bind(id).run();
   if (resourceKey === "advertisements") { await adSliderRepo.purge(env, id).catch(() => {}); await slotsRepo.purgeSlotsOfAd(env, id).catch(() => {}); } // slides, settings, numbers and places go with the advertisement
-  if (sectionKey) await slotsRepo.purgeSlotsOfSection(env, sectionKey).catch(() => {}); // a deleted section no longer has banners around it
+  if (sectionKey) { await slotsRepo.purgeSlotsOfSection(env, sectionKey).catch(() => {}); await railsRepo.purgeSectionFromRails(env, sectionKey).catch(() => {}); } // a deleted section leaves its rail and loses its banners
+  if (railKey) await railsRepo.purgeRail(env, id, railKey).catch(() => {}); // a deleted rail frees its sections (they return to the vertical list) and its banners
   return { ok: true };
 }
 

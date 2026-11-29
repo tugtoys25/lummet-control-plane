@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="/static/css/components.css">
   <link rel="stylesheet" href="/static/css/pages.css">
   {{#if has_banners}}<link rel="stylesheet" href="/static/css/ad-slider.css">{{/if}}
+  {{#if has_rails}}<link rel="stylesheet" href="/static/css/rail.css">{{/if}}
   {{#if site.accent_css}}<style>{{{site.accent_css}}}</style>{{/if}}
 </head>
 <body id="top" class="{{body_class}}">
@@ -38,6 +39,7 @@
   {{#if cookie_banner_html}}{{{cookie_banner_html}}}
   <script src="/static/js/cookie-consent.js" defer></script>{{/if}}
   {{#if has_banners}}<script src="/static/js/ad-slider.js" defer></script>{{/if}}
+  {{#if has_rails}}<script src="/static/js/rail.js" defer></script>{{/if}}
   <script src="/static/js/nav.js" defer></script>
   <script src="/static/js/session.js" defer></script>
   <script src="/static/js/reveal.js" defer></script>

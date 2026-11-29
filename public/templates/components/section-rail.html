@@ -1,0 +1,34 @@
+<section class="rail {{panel_class}}" id="{{key}}" aria-labelledby="{{key}}-rail-title" data-rail>
+  <div class="container rail-head">
+    <div class="rail-head__text">
+      {{#if eyebrow}}<p class="eyebrow">{{eyebrow}}</p>{{/if}}
+      <h2 id="{{key}}-rail-title">{{title}}</h2>
+    </div>
+    {{#if show_arrows}}<div class="rail-ctrl" role="group" aria-label="{{ui.rail_scroll}} {{title}}"><button type="button" class="rail-btn" data-rail-prev aria-controls="{{key}}-track" aria-label="{{ui.rail_previous}}">&lsaquo;</button><button type="button" class="rail-btn" data-rail-next aria-controls="{{key}}-track" aria-label="{{ui.rail_next}}">&rsaquo;</button></div>{{/if}}
+  </div>
+  {{#if show_chips}}<div class="container"><div class="rail-chips" role="group" aria-label="{{ui.rail_jump}} {{title}}">{{#each chips}}<button type="button" class="rail-chip" data-rail-go="{{index}}">{{label}}</button>{{/each}}</div></div>{{/if}}
+  <div class="rail-track" id="{{key}}-track" data-rail-track tabindex="0" role="region" aria-label="{{title}}">
+    {{#each panels}}
+    <div class="rail-panel" data-rail-panel>
+      {{{banner_before}}}
+      {{#if banner_bg}}<div class="banner-bg-wrap">{{{banner_bg}}}{{/if}}
+      {{#if is_stats}}{{> components/section-stats}}{{/if}}
+      {{#if is_text}}{{> components/section-text}}{{/if}}
+      {{#if is_features}}{{> components/section-features}}{{/if}}
+      {{#if is_steps}}{{> components/section-steps}}{{/if}}
+      {{#if is_checklist}}{{> components/section-checklist}}{{/if}}
+      {{#if is_panel}}{{> components/section-panel}}{{/if}}
+      {{#if is_brands}}{{> components/section-brands}}{{/if}}
+      {{#if is_updates}}{{> components/section-updates}}{{/if}}
+      {{#if is_insights}}{{> components/section-insights}}{{/if}}
+      {{#if is_partners}}{{> components/section-partners}}{{/if}}
+      {{#if is_plans}}{{> components/section-plans}}{{/if}}
+      {{#if is_faq}}{{> components/section-faq}}{{/if}}
+      {{#if is_cta}}{{> components/section-cta}}{{/if}}
+      {{#if is_contact}}{{> components/section-contact}}{{/if}}
+      {{#if banner_bg}}</div>{{/if}}
+      {{{banner_after}}}
+    </div>
+    {{/each}}
+  </div>
+</section>

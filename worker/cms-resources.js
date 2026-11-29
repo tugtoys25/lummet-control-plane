@@ -215,6 +215,28 @@ export const CMS_RESOURCES = {
       { name: "sort_order", label: "Sort order", type: "number", hint: "lower shows first" }
     ]
   },
+  homepage_rails: {
+    label: "Homepage rails",
+    table: "lummet_homepage_rails",
+    listColumns: [
+      { key: "title", label: "Title" },
+      { key: "panel_width", label: "Panel width" },
+      { key: "status", label: "Status" }
+    ],
+    orderBy: "sort_order, title",
+    beforeSave: "rail",
+    fields: [
+      { name: "rail_key", label: "Rail key", type: "text", required: true, hint: "Anchor id, e.g. more-to-read -> /#more-to-read. Lowercase letters, numbers, dashes. Must not be a section key." },
+      { name: "title", label: "Title", type: "text", required: true, hint: "Shown above the strip" },
+      { name: "subtitle", label: "Subtitle / eyebrow", type: "text" },
+      { name: "status", label: "Status", type: "select", options: ["draft", "published"], optionLabels: { draft: "Draft (nothing changes on the homepage)", published: "Published (its sections move into the strip)" }, default: "draft" },
+      { name: "panel_width", label: "Panel width", type: "select", options: ["wide", "full", "half", "third"], optionLabels: { wide: "Wide (the next one peeks in)", full: "Full width (one section at a time)", half: "Half (two side by side on large screens)", third: "Third (three side by side on large screens)" }, default: "wide" },
+      { name: "show_arrows", label: "Arrow buttons", type: "select", options: ["yes", "no"], optionLabels: { yes: "Show", no: "Hide" }, default: "yes" },
+      { name: "show_chips", label: "Jump buttons (one per section)", type: "select", options: ["yes", "no"], optionLabels: { yes: "Show", no: "Hide" }, default: "yes" },
+      { name: "position", label: "Where the strip sits on the page", type: "select", options: ["first_member", "by_order"], optionLabels: { first_member: "Where its first section was", by_order: "By the sort order number below" }, default: "first_member" },
+      { name: "sort_order", label: "Sort order", type: "number", default: 0, hint: "Only used when the strip is placed by sort order. Sections use the same numbers: lower shows first." }
+    ]
+  },
   features: {
     label: "Features",
     table: "lummet_features",

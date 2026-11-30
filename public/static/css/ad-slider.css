@@ -74,12 +74,17 @@
 .banner-slot--full { margin-block: 0; }
 .banner-slot--full .ad-sl { border-radius: 0; }
 .banner-slot .ad-sl { margin: 0; }
-/* a banner behind a section or the hero: a quiet backdrop, never a link, with a scrim so the section's text stays readable */
+/* a banner behind a section or the hero: a backdrop (never a link) with a wash on top so the section's own content stays readable.
+   Light (default): the picture is faded and the section keeps its normal dark text. Dark: the picture is darkened and the headings
+   that sit directly on it turn white; cards, buttons and panels always keep their own colours. */
 .banner-bg-wrap, .hero.has-banner-bg { position: relative; isolation: isolate; overflow: hidden; }
-.banner-bg-wrap > :not(.ad-bg), .hero.has-banner-bg > :not(.ad-bg) { position: relative; z-index: 1; }
-.banner-bg-wrap > section, .hero.has-banner-bg { background: transparent; }
+.banner-bg-wrap > :not(.ad-bg), .hero.has-banner-bg > :not(.ad-bg) { position: relative; z-index: 3; }
+.banner-bg-wrap > section, .hero.has-banner-bg { background: transparent !important; }
 .ad-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
 .ad-bg .ad-sl { position: absolute; inset: 0; border-radius: 0; }
 .ad-bg .ad-sl__stage { position: absolute; inset: 0; aspect-ratio: auto; }
-.ad-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(15, 23, 42, .55), rgba(15, 23, 42, .72)); }
-.banner-bg-wrap > section, .banner-bg-wrap > section :is(h1, h2, h3, p, li, .eyebrow, .lede), .hero.has-banner-bg :is(h1, h2, h3, p, li, .eyebrow, .lede) { color: #fff; }
+.ad-bg::after { content: ""; position: absolute; inset: 0; z-index: 5; }
+.ad-bg--light::after { background: rgba(255, 255, 255, .8); }
+.ad-bg--dark::after { background: linear-gradient(to bottom, rgba(15, 23, 42, .6), rgba(15, 23, 42, .74)); }
+.bg-tone-dark :is(.section-head, .section-foot) :is(h1, h2, h3, p, li, a:not(.btn), .eyebrow, .lede, .prose, span),
+.bg-tone-dark .stat :is(dt, dd), .bg-tone-dark .hero-copy :is(h1, p, li, .eyebrow:not(.eyebrow-pill), .hero-accent) { color: #fff; }

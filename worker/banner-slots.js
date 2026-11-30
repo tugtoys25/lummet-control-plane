@@ -12,7 +12,7 @@
 // =====================================================
 
 import * as repo from "./repositories/banner-slots.js";
-import { renderAdSlider, slidesOf } from "./ad-slider.js";
+import { renderAdSlider, slidesOf, normalizeSettings } from "./ad-slider.js";
 
 export const LOCATIONS = {
   above_header: "Above the header (very top of the page)",
@@ -76,13 +76,13 @@ export function validateSlots(input) {
   return { ok: errors.length === 0, errors, slots: slots.filter(Boolean) };
 }
 
-export const NO_BANNERS = Object.freeze({ has: false, page: { above_header: "", below_header: "", above_footer: "" }, hero_background: "", sections: {} });
+export const NO_BANNERS = Object.freeze({ has: false, page: { above_header: "", below_header: "", above_footer: "" }, hero_background: "", hero_tone: "", sections: {} });
 
 const wrap = (html, slot) => (slot.width === "full" ? `<div class="banner-slot banner-slot--full">${html}</div>` : `<div class="container banner-slot">${html}</div>`);
 
 /** Everything the page's banners need, as ready HTML. Never throws: a page always renders, with or without banners. */
 export async function loadPageBanners(env, { template, path, now = new Date() }) {
-  const out = { has: false, page: { above_header: "", below_header: "", above_footer: "" }, hero_background: "", sections: {} };
+  const out = { has: false, page: { above_header: "", below_header: "", above_footer: "" }, hero_background: "", hero_tone: "", sections: {} };
   try {
     const scopeKey = scopeOf(template);
     const day = now.toISOString().slice(0, 10);
@@ -97,11 +97,13 @@ export async function loadPageBanners(env, { template, path, now = new Date() })
       const html = renderAdSlider({ ad, slides: stored, settings: r.settings, now: now.getTime(), label: r.name, mode: background ? "background" : "inline" });
       if (!html) continue;
       out.has = true;
-      if (r.location === "hero_background") out.hero_background += `<div class="ad-bg">${html}</div>`;
+      const tone = normalizeSettings(r.settings).bg_tone; // light: a faded picture behind the section's own (dark) text · dark: a darkened picture, section headings turn white
+      const backdrop = `<div class="ad-bg ad-bg--${tone}">${html}</div>`;
+      if (r.location === "hero_background") { out.hero_background += backdrop; out.hero_tone = `bg-tone-${tone}`; }
       else if (r.location in out.page) out.page[r.location] += wrap(html, r);
       else if (SECTION_LOCATIONS.includes(r.location)) {
-        const sec = (out.sections[r.target] ||= { before: "", after: "", background: "" });
-        if (r.location === "section_before") sec.before += wrap(html, r); else if (r.location === "section_after") sec.after += wrap(html, r); else sec.background += `<div class="ad-bg">${html}</div>`;
+        const sec = (out.sections[r.target] ||= { before: "", after: "", background: "", tone: "" });
+        if (r.location === "section_before") sec.before += wrap(html, r); else if (r.location === "section_after") sec.after += wrap(html, r); else { sec.background += backdrop; sec.tone = `bg-tone-${tone}`; }
       }
     }
   } catch (err) {
@@ -115,7 +117,7 @@ export async function loadPageBanners(env, { template, path, now = new Date() })
 export function decorateSections(sections, banners) {
   const one = (s) => {
     const b = banners.sections[s.key];
-    const out = b ? { ...s, banner_before: b.before, banner_after: b.after, banner_bg: b.background } : s;
+    const out = b ? { ...s, banner_before: b.before, banner_after: b.after, banner_bg: b.background, banner_bg_class: b.tone || "bg-tone-light" } : s;
     return s.panels ? { ...out, panels: s.panels.map(one) } : out;
   };
   return (sections || []).map(one);

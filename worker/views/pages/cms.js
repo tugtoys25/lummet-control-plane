@@ -210,6 +210,7 @@ export async function renderCmsForm(env, admin, resourceKey, id, formError, flas
   for (const f of optionFields) optionsByField[f.name] = await loadOptionsFor(env, f);
 
   const fieldsHtml = config.fields
+    .filter((f) => !f.hidden)
     .map((f) => `<div class="form-group">${renderField(f, record[f.name], optionsByField[f.name])}</div>`)
     .join("");
 

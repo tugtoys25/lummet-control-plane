@@ -29,15 +29,26 @@ export function validateRailItems(input) {
   return { ok: errors.length === 0, errors, keys };
 }
 
-/** Checked before a rail is saved from the generic form: normalised key, not clashing with a section or a reserved id. */
-export async function checkRailForm(values, { sectionKeyExists }) {
-  const key = normalizeRailKey(values.rail_key);
-  if (!key) return { ok: false, status: 422, error: "validation_error", message: "Rail key needs letters or numbers (it becomes the anchor, for example /#more-to-read)." };
-  if (RESERVED.has(key) || await sectionKeyExists(key)) return { ok: false, status: 422, error: "validation_error", message: `“${key}” is already used by a homepage section or the page itself. Choose another rail key.` };
-  values.rail_key = key;
+/**
+ * Run before a rail is saved from the generic form. Staff never type the rail key: it is made from the title when the rail is created
+ * (title "More to read" -> more-to-read; a number is added if that anchor is taken) and never changes afterwards, so links and the banners
+ * placed around the rail keep working when the title is edited. `existingKey` is the key of the rail being edited (none when creating);
+ * `taken(key)` says whether a key is already used by a homepage section, another rail, or the page itself.
+ */
+export async function prepareRailValues(values, { existingKey = "", taken }) {
+  values.title = String(values.title ?? "").trim();
+  if (!values.title) return { ok: false, status: 422, error: "validation_error", message: "Title is required." };
+  if (existingKey) values.rail_key = existingKey;
+  else {
+    const base = normalizeRailKey(values.title) || "rail";
+    let key = base;
+    for (let n = 2; RESERVED.has(key) || await taken(key); n++) { key = `${base.slice(0, 44)}-${n}`; if (n > 99) return { ok: false, status: 422, error: "validation_error", message: "Could not make a unique anchor from this title. Change the title slightly." }; }
+    values.rail_key = key;
+  }
   if (!Object.hasOwn(PANEL_WIDTHS, values.panel_width)) values.panel_width = "wide";
   if (!Object.hasOwn(POSITIONS, values.position)) values.position = "first_member";
   for (const f of ["show_arrows", "show_chips"]) if (values[f] !== "no") values[f] = "yes";
+  if (values.status !== "published") values.status = "draft";
   return { ok: true };
 }
 

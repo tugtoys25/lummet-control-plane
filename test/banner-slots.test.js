@@ -105,14 +105,14 @@ describe('public pages', () => {
     await slot(db, await banner(db, { name: 'Before' }), { location: 'section_before', target: 'features-x', scope: 'home' }); await slot(db, await banner(db, { name: 'After' }), { location: 'section_after', target: 'features-x', scope: 'home' });
     await slot(db, await banner(db, { name: 'Behind' }), { location: 'section_background', target: 'features-x', scope: 'home' });
     const html = await page(env, '/');
-    const before = at(html, 'Before headline'), wrap = at(html, 'class="banner-bg-wrap"'), bg = at(html, 'ad-sl--bg'), sec = at(html, 'id="features-x"'), after = at(html, 'After headline'), other = at(html, 'id="other-y"');
+    const before = at(html, 'Before headline'), wrap = at(html, 'class="banner-bg-wrap bg-tone-light"'), bg = at(html, 'ad-sl--bg'), sec = at(html, 'id="features-x"'), after = at(html, 'After headline'), other = at(html, 'id="other-y"');
     assert.ok(before < wrap && wrap < bg && bg < sec && sec < after && after < other, 'before < wrapper < backdrop < section < after < next section');
     assert.ok(!html.slice(bg, sec).includes('ad-sl__h'), 'the backdrop never prints its text');
     assert.ok(!(await page(env, '/insights')).includes('banner-bg-wrap'));
   });
   test('behind the hero', async () => {
     const { env, db } = await setup(); await slot(db, await banner(db, { name: 'HeroBg' }), { location: 'hero_background' });
-    const html = await page(env, '/'); assert.match(html, /<section class="hero[^"]*has-banner-bg">\s*<div class="ad-bg">/);
+    const html = await page(env, '/'); assert.match(html, /<section class="hero[^"]*has-banner-bg bg-tone-light">\s*<div class="ad-bg ad-bg--light">/);
   });
   test('the classic homepage_banner still shows once and loads the assets once; a banner on both is shown in both places', async () => {
     const { env, db } = await setup(); const id = (await db.prepare("INSERT INTO lummet_advertisements (name, placement, image_url, link_url, alt_text, status) VALUES ('Classic', 'homepage_banner', 'https://img.example.test/c.jpg', '/x', 'c', 'active') RETURNING id").first()).id;
@@ -177,6 +177,27 @@ describe('staff: section side', () => {
     const a = await banner(db, { name: 'Del' }); await slot(db, a, { location: 'section_after', target: 'gone-x', scope: 'home' }); await slot(db, a, { location: 'above_footer' });
     assert.equal((await call('POST', `/cms/homepage_sections/${sid}/delete`)).status, 200); assert.equal((await db.prepare("SELECT COUNT(*) n FROM lummet_banner_slots WHERE target = 'gone-x'").first()).n, 0);
     assert.equal((await call('POST', `/cms/advertisements/${a}/delete`)).status, 200); assert.equal((await db.prepare('SELECT COUNT(*) n FROM lummet_banner_slots').first()).n, 0);
+  });
+});
+
+describe('behind a section: readable by construction', () => {
+  test('tone is a banner setting: light by default, dark when chosen; it reaches the wrappers of sections and the hero', async () => {
+    const { env, db } = await setup(); await section(db, 'tone-x', 'Tone X', 1);
+    const mk = async (name, settings) => { const id = (await db.prepare("INSERT INTO lummet_advertisements (name, placement, status) VALUES (?, 'slots', 'active') RETURNING id").bind(name).first()).id; await repo.saveSlider(env, id, settings, [{ key: 's0', image: `/brand-media/ads/${name}.jpg` }]); return id; };
+    await slot(db, await mk('Dark', { bg_tone: 'dark' }), { location: 'section_background', target: 'tone-x', scope: 'home' }); await slot(db, await mk('Light', {}), { location: 'hero_background', scope: 'home' });
+    const html = await page(env, '/');
+    assert.match(html, /<div class="banner-bg-wrap bg-tone-dark">\s*<div class="ad-bg ad-bg--dark">/); assert.match(html, /<section class="hero[^"]*has-banner-bg bg-tone-light">\s*<div class="ad-bg ad-bg--light">/);
+  });
+  test('the setting is validated and offered in the editor', async () => {
+    const { normalizeSettings, validateSlider } = await import('../worker/ad-slider.js'); assert.equal(normalizeSettings({}).bg_tone, 'light'); assert.equal(normalizeSettings({ bg_tone: 'dark' }).bg_tone, 'dark'); assert.equal(normalizeSettings({ bg_tone: 'neon' }).bg_tone, 'light');
+    assert.ok(validateSlider({ settings: { bg_tone: 'dark' }, slides: [] }).ok);
+    const { AD_SLIDER_CLIENT } = await import('../worker/views/pages/ad-slider-client.js'); assert.match(AD_SLIDER_CLIENT, /When used behind a section or the hero/);
+  });
+  test('CSS: the wash sits above the slides, the section stays transparent, only headings on the backdrop turn white (never cards)', () => {
+    const css = readFileSync(new URL('../public/static/css/ad-slider.css', import.meta.url), 'utf8');
+    assert.match(css, /\.ad-bg::after \{[^}]*z-index: 5;/); assert.match(css, /\.banner-bg-wrap > section, \.hero\.has-banner-bg \{ background: transparent !important; \}/); assert.match(css, /\.ad-bg--light::after/); assert.match(css, /\.ad-bg--dark::after/);
+    const white = css.split('\n').filter((l) => /\.bg-tone-dark/.test(l) || /color: #fff/.test(l)).join(' '); assert.ok(!/\.card/.test(white), 'no rule paints card text white');
+    assert.ok(!/\.banner-bg-wrap[^{]*:is\(h1, h2, h3, p, li, \.eyebrow, \.lede\) \{ color: #fff/.test(css), 'the old blanket white-text rule is gone');
   });
 });
 

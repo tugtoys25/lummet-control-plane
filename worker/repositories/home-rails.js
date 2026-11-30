@@ -19,6 +19,10 @@ export async function loadPublishedRails(env) {
 export async function railKeyOf(env, id) {
   return (await db(env).prepare("SELECT rail_key FROM lummet_homepage_rails WHERE id = ?").bind(id).first())?.rail_key || null;
 }
+/** A key is taken when a homepage section or another rail already uses it (the anchor ids must stay unique). */
+export async function keyTaken(env, key) {
+  return Boolean(await db(env).prepare("SELECT 1 AS ok FROM lummet_homepage_sections WHERE section_key = ? UNION ALL SELECT 1 FROM lummet_homepage_rails WHERE rail_key = ? LIMIT 1").bind(key, key).first());
+}
 export async function railChoices(env) {
   const { results } = await db(env).prepare("SELECT id, title, status FROM lummet_homepage_rails ORDER BY sort_order, id").all();
   return results || [];

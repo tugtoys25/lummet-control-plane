@@ -19,10 +19,10 @@ export const CHOICES = {
   transition: ["fade", "slide", "zoom", "kenburns"],
   ratio: ["21:9", "3:1", "4:1", "2:1", "16:9", "3:2", "4:3", "1:1"],
   mobile_ratio: ["same", "16:9", "3:2", "4:3", "1:1", "3:4"],
-  overlay: ["soft", "strong", "none"], fit: ["contain", "cover"], nav: ["dots", "bars", "none"], text_pos: ["left", "center", "right"]
+  overlay: ["soft", "strong", "none"], bg_tone: ["light", "dark"], fit: ["contain", "cover"], nav: ["dots", "bars", "none"], text_pos: ["left", "center", "right"]
 };
 export const DEFAULTS = { autoplay: true, interval: 6, transition: "fade", speed: 600, pause_hover: true, loop: true, arrows: true, nav: "dots", progress: true, counter: false,
-  swipe: true, keyboard: true, ratio: "3:1", mobile_ratio: "16:9", fit: "contain", overlay: "soft", ad_label: true, ad_text: "Ad" };
+  swipe: true, keyboard: true, ratio: "3:1", mobile_ratio: "16:9", fit: "contain", overlay: "soft", ad_label: true, ad_text: "Ad", bg_tone: "light" };
 const SETTING_KEYS = Object.keys(DEFAULTS);
 export const SLIDE_FIELDS = ["key", "title", "subtitle", "badge", "image", "image_mobile", "alt", "url", "cta_label", "new_tab", "sponsored", "text_pos", "duration", "start_at", "end_at"];
 
@@ -59,7 +59,7 @@ export function normalizeSettings(raw) {
     speed: num(o.speed, LIMITS.speed, DEFAULTS.speed), pause_hover: flag(o.pause_hover, DEFAULTS.pause_hover), loop: flag(o.loop, DEFAULTS.loop), arrows: flag(o.arrows, DEFAULTS.arrows),
     nav: oneOf(o.nav, CHOICES.nav, DEFAULTS.nav), progress: flag(o.progress, DEFAULTS.progress), counter: flag(o.counter, DEFAULTS.counter), swipe: flag(o.swipe, DEFAULTS.swipe),
     keyboard: flag(o.keyboard, DEFAULTS.keyboard), ratio: oneOf(o.ratio, CHOICES.ratio, DEFAULTS.ratio), mobile_ratio: oneOf(o.mobile_ratio, CHOICES.mobile_ratio, DEFAULTS.mobile_ratio),
-    fit: oneOf(o.fit, CHOICES.fit, DEFAULTS.fit), overlay: oneOf(o.overlay, CHOICES.overlay, DEFAULTS.overlay), ad_label: flag(o.ad_label, DEFAULTS.ad_label), ad_text: txt(o.ad_text, 12) || DEFAULTS.ad_text
+    fit: oneOf(o.fit, CHOICES.fit, DEFAULTS.fit), overlay: oneOf(o.overlay, CHOICES.overlay, DEFAULTS.overlay), ad_label: flag(o.ad_label, DEFAULTS.ad_label), ad_text: txt(o.ad_text, 12) || DEFAULTS.ad_text, bg_tone: oneOf(o.bg_tone, CHOICES.bg_tone, DEFAULTS.bg_tone)
   };
 }
 

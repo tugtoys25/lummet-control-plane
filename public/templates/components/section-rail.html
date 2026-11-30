@@ -11,7 +11,7 @@
     {{#each panels}}
     <div class="rail-panel" data-rail-panel>
       {{{banner_before}}}
-      {{#if banner_bg}}<div class="banner-bg-wrap">{{{banner_bg}}}{{/if}}
+      {{#if banner_bg}}<div class="banner-bg-wrap {{banner_bg_class}}">{{{banner_bg}}}{{/if}}
       {{#if is_stats}}{{> components/section-stats}}{{/if}}
       {{#if is_text}}{{> components/section-text}}{{/if}}
       {{#if is_features}}{{> components/section-features}}{{/if}}

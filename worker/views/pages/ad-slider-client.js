@@ -88,7 +88,7 @@ export const AD_SLIDER_CLIENT = String.raw`
   function settingsForm() {
     var s = state.settings, c = data.choices, L = {
       transition: { fade: 'Fade', slide: 'Slide', zoom: 'Zoom and fade', kenburns: 'Fade with slow zoom (Ken Burns)' }, fit: { contain: 'Show the whole picture (nothing cropped, soft blurred fill)', cover: 'Fill the frame (crops the edges)' },
-      overlay: { soft: 'Soft', strong: 'Strong', none: 'None' }, nav: { dots: 'Dots', bars: 'Bars', none: 'Hidden' }, mobile_ratio: { same: 'Same as desktop' }
+      overlay: { soft: 'Soft', strong: 'Strong', none: 'None' }, nav: { dots: 'Dots', bars: 'Bars', none: 'Hidden' }, mobile_ratio: { same: 'Same as desktop' }, bg_tone: { light: 'Lighten the picture (the section keeps its dark text)', dark: 'Darken the picture (headings turn white)' }
     };
     return el('div', { class: 'adx-grid' }, [
       check(s, 'autoplay', 'Rotate automatically'), field('Seconds per slide (a slide can override this)', number(s, 'interval', 2, 30)),
@@ -98,7 +98,8 @@ export const AD_SLIDER_CLIENT = String.raw`
       check(s, 'arrows', 'Previous / next arrows'), field('Slide indicators', select(s, 'nav', c.nav, L.nav)),
       check(s, 'progress', 'Progress bar'), check(s, 'counter', 'Slide counter (1 / 5)'), check(s, 'pause_hover', 'Pause while the mouse is over it'), check(s, 'loop', 'Loop back to the first slide'),
       check(s, 'swipe', 'Swipe on touch screens'), check(s, 'keyboard', 'Arrow keys work when focused'),
-      check(s, 'ad_label', 'Show an advertising label on every slide'), field('Label text', text(s, 'ad_text', 12))
+      check(s, 'ad_label', 'Show an advertising label on every slide'), field('Label text', text(s, 'ad_text', 12)),
+      field('When used behind a section or the hero', select(s, 'bg_tone', c.bg_tone, L.bg_tone))
     ]);
   }
   var slidesBox = document.getElementById('adSliderSlides');

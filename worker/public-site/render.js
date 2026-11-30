@@ -59,7 +59,7 @@ export async function renderPage(ctx, { template, data = {}, head = "", status =
   const banners = status === 200
     ? await Promise.race([loadPageBanners(env, { template, path: url.pathname }), new Promise((resolve) => setTimeout(() => resolve(NO_BANNERS), 1500))])
     : NO_BANNERS;
-  const pageData = template === "home" && Array.isArray(data.sections) ? { ...data, sections: decorateSections(data.sections, banners), hero_bg: banners.hero_background } : data;
+  const pageData = template === "home" && Array.isArray(data.sections) ? { ...data, sections: decorateSections(data.sections, banners), hero_bg: banners.hero_background, hero_bg_class: banners.hero_tone } : data;
   const view = { ...pageData, site: siteCtx.site, icons: siteCtx.icons, ui: siteCtx.ui };
   const content = await renderTemplate(env, `pages/${template}`, view);
   const rendered = await renderTemplate(env, "layout/base", {

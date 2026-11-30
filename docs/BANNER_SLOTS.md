@@ -20,7 +20,7 @@ Each place can be limited to **one kind of page** (every page, homepage, content
 
 ## Behaviour and safety
 - One fail-soft read per page (1.5 s limit): if the tables are missing or the database is slow the page renders without banners. Pages without any slot load no banner CSS or script.
-- Backdrops are decorative: `aria-hidden`, no links, no controls; they still rotate (not for visitors who ask for reduced motion) and are counted.
+- Backdrops are decorative: `aria-hidden`, no links, no controls. Each banner has a setting **When used behind a section or the hero**: *Lighten* (default: the picture is faded and the section keeps its normal dark text) or *Darken* (the picture is darkened and headings that sit directly on it turn white; cards, buttons and panels keep their own colours).; they still rotate (not for visitors who ask for reduced motion) and are counted.
 - Routes (staff, audit-logged, same-origin): `POST /cms/advertisements/:id/slots`, `POST /cms/homepage_sections/:id/banners`, `POST /cms/advertisements/quick`. Permissions: advertisements update / create, homepage_sections update.
 - Deleting a banner deletes its places; deleting a section removes the banners around it. Changing a section's key unlinks its banners (the editor says so).
 - Migration `0114_banner_slots.sql` (additive, idempotent). It also moves the old placements homepage_hero / homepage_sidebar / homepage_footer to "slots": they were selectable but never drawn anywhere, so nothing changes on the site.

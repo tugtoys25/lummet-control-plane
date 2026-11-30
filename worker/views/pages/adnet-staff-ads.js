@@ -44,12 +44,13 @@ export function renderSite(env, admin, { site, integrations, pages, creatives, c
     ${canEdit ? `<form method="post" action="/platform/ads/sites/${sid}/creatives" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><input name="name" placeholder="Name" required maxlength="80" /><input name="width" placeholder="Width" size="5" required inputmode="numeric" /><input name="height" placeholder="Height" size="5" required inputmode="numeric" /><input name="image_url" placeholder="https://… image address" required maxlength="300" /><input name="alt" placeholder="Alt text" maxlength="120" /><button class="btn" type="submit">Add banner</button></form>` : ""}`);
 }
 
-export function renderNewKey(env, admin, { site, integrationId, secret, baseUrl }) {
+export function renderNewKey(env, admin, { site, integrationId, secret, baseUrl, push = "", applied = false }) {
   const cmd = `# in the site's Worker (the casino-line template):\nwrangler secret put ADS_SECRET        # paste the secret below\nwrangler deploy --var ADS_INTEGRATION_ID:${integrationId} --var ADS_BASE_URL:${baseUrl || "https://<your lummet-ads address>"}`;
   return shell(env, admin, "ads-sites", "New key · Partner Ads", `<h1>New key for ${h(site.name)}</h1>
     <div class="flash flash-error">Copy the secret now. It is not stored in a readable form and cannot be shown again.</div>
     <table><tbody><tr><th>Integration ID</th><td><code>${h(integrationId)}</code></td></tr><tr><th>Secret</th><td><code>${h(secret)}</code></td></tr></tbody></table>
-    <p>${site.tenant_id ? "<strong>This is a linked Lummet site:</strong> redeploy it and the key is applied automatically. Nothing to copy." : "Sites hosted elsewhere set it by hand:"}</p><h2>Set it on the site by hand</h2><pre style="white-space:pre-wrap;overflow-x:auto">${h(cmd)}</pre>
+    ${site.tenant_id ? `<div class="flash ${applied ? "flash-success" : "flash-error"}"><strong>${applied ? "Applied automatically." : "Not applied automatically."}</strong> ${h(push)}</div>` : "<p>This site is not linked to a Lummet site, so the key cannot be applied for you. Set it on the site by hand:</p>"}
+    ${applied ? "" : `<h2>Set it on the site by hand</h2><pre style="white-space:pre-wrap;overflow-x:auto">${h(cmd)}</pre>`}
     <p><a href="/platform/ads/sites/${h(site.id)}">Back to the site</a></p>`);
 }
 

@@ -45,9 +45,17 @@ prepare, migrate (restore point first), deploy lummet-ads, set the key on both W
 
 ## Still manual
 - Staff settings: `ads_base_url`, `module_enabled`, countries to tiers, rates, budgets, agreements.
-- Sites hosted outside Lummet: set `ADS_BASE_URL`, `ADS_INTEGRATION_ID`, `ADS_SECRET` by hand.
+- Sites hosted outside Lummet (not linked to a Lummet site): set `ADS_BASE_URL`, `ADS_INTEGRATION_ID`, `ADS_SECRET` by hand.
 
 ## Managed sites get their key automatically
 Partner Ads > Sites: pick the Lummet site when adding it (or **Save link** on an existing one), record consent, approve, set
-`ads_base_url`, **Make a new key**, then redeploy the site. Every later deployment includes the three settings. A revoked key or a
-disabled ads site is left out on the next deployment (a revoked key stops working at once anyway).
+`ads_base_url`, then **Make a new key**. The key is put on the site's running Worker at once (ADS_BASE_URL, ADS_INTEGRATION_ID and
+ADS_SECRET, through Cloudflare's secrets endpoint, in the account the site runs on, including a customer's own account). No redeploy.
+
+The same happens when a key is revoked (the next active key replaces it, otherwise the three secrets are removed), when the ads site is
+disabled or approved, and when the link to a Lummet site changes (the site that was linked loses the key). Every deployment still carries
+the same three settings, so the two paths agree.
+
+The page says what happened. If the push could not be made (Cloudflare error, site not deployed yet, no link), the key is still saved
+and the page shows the reason; **redeploy the site** to apply it, or for a site hosted outside Lummet set the three values by hand.
+Each outcome is in the audit log (`key_applied_to_site` / `key_not_applied_to_site`).

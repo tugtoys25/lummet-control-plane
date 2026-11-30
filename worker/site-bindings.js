@@ -95,7 +95,7 @@ export async function buildSiteBindings(env, { site, deploymentId, host, hasAsse
  * Partner Ads: an approved ads site linked to this tenant gets ADS_BASE_URL, ADS_INTEGRATION_ID and ADS_SECRET on every
  * deploy. A problem here never blocks the site's deployment; the site simply ships without ads, and it is logged.
  */
-async function partnerAdsBindings(env, site, host) {
+export async function partnerAdsBindings(env, site, host) {
   if (!env.ADS_DB) return [];
   try {
     const key = await siteIntegration(env.ADS_DB, site.tenant_id, host);

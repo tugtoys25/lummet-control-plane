@@ -8,6 +8,7 @@
 import { hasPermission } from "../rbac.js";
 import { encryptSecret, aadFor, generateSecret } from "../crypto.js";
 import { adsKeyEnv } from "./key.js";
+import { syncAdsKeyToTenant, describePush } from "./site-push.js";
 import { platformSites, platformSite, linkAdsSite } from "../repositories/adnet-pickers.js";
 import { adsDb, SETTING_DEFAULTS, REASON_MAX } from "./config.js";
 import { validDestinationPath } from "./protocol.js";
@@ -93,7 +94,11 @@ export async function handleAdnetSitesRoute(ctx) {
       if (tenantId && !(await platformSite(env, tenantId))) return done(home, false, "unknown_lummet_site");
       await linkAdsSite(db, a, tenantId);
       await audit("adnet_site", a, "link", true, 200);
-      return done(home, true, tenantId ? "Linked. Redeploy the site to apply its key." : "Link removed");
+      // The site that was linked before loses the key, the new one gets it (when it is approved and has an active key).
+      const pushed = [];
+      if (site.tenant_id && site.tenant_id !== tenantId) pushed.push(await syncAdsKeyToTenant(env, site.tenant_id));
+      if (tenantId) pushed.push(await syncAdsKeyToTenant(env, tenantId));
+      return done(home, true, tenantId ? `Linked. ${describePush(pushed[pushed.length - 1])}` : "Link removed", { applied: pushed.every((r) => r.applied) });
     }
     if (b === "consent" && !c) {
       const note = clean(body.note, 300);
@@ -108,19 +113,23 @@ export async function handleAdnetSitesRoute(ctx) {
       if (to === "approved" && !site.owner_consent_at) return done(home, false, "record_owner_consent_first", { status: 409 });
       const ok = await repo.changeSiteStatus(db, { id: a, from: site.status, to, reason: clean(body.reason, REASON_MAX), actorId: admin.id, requestId });
       await audit("adnet_site", a, to, ok, ok ? 200 : 409);
-      return ok ? done(home, true, `Site is now ${to}`) : done(home, false, "status_changed_meanwhile", { status: 409 });
+      const pushed = ok && site.tenant_id ? await syncAdsKeyToTenant(env, site.tenant_id) : null;
+      return ok ? done(home, true, `Site is now ${to}${pushed ? `. ${describePush(pushed)}` : ""}`, pushed ? { applied: pushed.applied } : {}) : done(home, false, "status_changed_meanwhile", { status: 409 });
     }
     if (b === "integrations" && !c) {
       const secret = generateSecret(); const id = crypto.randomUUID(); const keyVersion = await repo.nextKeyVersion(db, a);
       let enc; try { enc = await encryptSecret(adsKeyEnv(env), secret, aadFor("adnet_site_integrations", id, "secret_enc")); } catch (_) { return done(home, false, "encryption_key_not_configured", { status: 500 }); }
       await repo.createIntegration(db, { id, siteId: a, keyVersion, secretEnc: enc.encryptedSecret, secretIv: enc.secretIv }, a0);
       await audit("adnet_site", a, "integration_create", true, 200);
-      return isApi ? json({ success: true, integration_id: id, secret, key_version: keyVersion }) : html(await renderNewKey(env, admin, { site, integrationId: id, secret, baseUrl: settings.ads_base_url }));
+      const push = await syncAdsKeyToTenant(env, site.tenant_id);   // the new key is on the site's Worker before staff leave this page
+      await audit("adnet_site", a, push.applied ? "key_applied_to_site" : "key_not_applied_to_site", push.applied, push.applied ? 200 : 202);
+      return isApi ? json({ success: true, integration_id: id, secret, key_version: keyVersion, applied_to_site: push.applied, apply_note: describePush(push) }) : html(await renderNewKey(env, admin, { site, integrationId: id, secret, baseUrl: settings.ads_base_url, push: describePush(push), applied: push.applied }));
     }
     if (b === "integrations" && ID.test(c || "") && d === "revoke") {
       const ok = await repo.revokeIntegration(db, { id: c, siteId: a, actorId: admin.id, requestId });
       await audit("adnet_site", a, "integration_revoke", ok, ok ? 200 : 404);
-      return ok ? done(home, true, "Key revoked") : done(home, false, "not_found_or_already_revoked", { status: 404 });
+      const pushed = ok && site.tenant_id ? await syncAdsKeyToTenant(env, site.tenant_id) : null;   // another active key replaces it, otherwise the secrets are removed
+      return ok ? done(home, true, `Key revoked${pushed ? `. ${describePush(pushed)}` : ""}`, pushed ? { applied: pushed.applied } : {}) : done(home, false, "not_found_or_already_revoked", { status: 404 });
     }
     if (b === "pages" && !c) {
       const p = clean(body.path, 200); const title = clean(body.title, 120); const kind = body.kind === "post" ? "post" : "page";

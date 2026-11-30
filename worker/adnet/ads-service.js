@@ -7,7 +7,7 @@ import { resolveRate } from "./rates.js";
 import * as money from "../repositories/adnet-money.js";
 import { sweepMoney } from "./earnings.js";
 import { verifyVisit, sweepVerification, clickSignals, geoReason, ENGAGEMENT_WINDOW_MS } from "./verification.js";
-import { parseSql } from "./time.js";
+import { parseSql, sqlTime } from "./time.js";
 import { verifyRequest, readToken, makeToken, integrationSecret, hmacHex, sha256Hex, dayHashInput, prevDayHashInput, DEVICES, referrerHost, CODE_RE } from "./protocol.js";
 
 const CONTINENTS = new Set(["AF", "AN", "AS", "EU", "NA", "OC", "SA"]);
@@ -125,7 +125,14 @@ export async function handleSigned(env, db, request, path) {
   if (!ver.ok) return json({ success: false, error: ver.error }, ver.status);
   let body; try { body = text ? JSON.parse(text) : {}; } catch (_) { return json({ success: false, error: "bad_json" }, 400); }
   if (!body || typeof body !== "object" || Array.isArray(body)) return json({ success: false, error: "bad_json" }, 400);
-  return SIGNED[path](env, db, ver, body);
+  // A call that failed on OUR side must be retryable with the same signature: the nonce is handed back (a call that succeeded keeps it, so a
+  // repeat of that one is still refused as a replay, which is how a site learns its first attempt had in fact arrived).
+  const nonceKey = `${ver.integration.id}:${request.headers.get("X-Ads-Nonce")}`;
+  try {
+    const res = await SIGNED[path](env, db, ver, body);
+    if (res.status >= 500) await repo.releaseNonce(db, nonceKey).catch(() => {});
+    return res;
+  } catch (e) { await repo.releaseNonce(db, nonceKey).catch(() => {}); throw e; }
 }
 
 /** GET /{code} on a reserved redirect domain. Registers the click and sends the visitor to the stored page of the stored site. */
@@ -151,5 +158,12 @@ export async function handleReservedRedirect(env, db, request, host, code) {
 }
 
 /** Cron / staff button: finish visits whose time is up, then decide earnings and release holds that are due. */
-export async function sweepAll(db, opts = {}) { const verification = await sweepVerification(db, opts); const money_ = await sweepMoney(db, { now: opts.now ? new Date(opts.now) : new Date(), limit: opts.limit }); return { ...verification, ...money_ }; }
+export async function sweepAll(db, opts = {}) {
+  const verification = await sweepVerification(db, opts);
+  const money_ = await sweepMoney(db, { now: opts.now ? new Date(opts.now) : new Date(), limit: opts.limit });
+  // Retention runs in every sweep, a batch at a time, so a backlog clears over a few runs and never holds one run for long.
+  const days = Number((await base.getSettings(db, SETTING_DEFAULTS)).retention_days) || 180;
+  const anonymised = await repo.anonymiseOldVisits(db, sqlTime((opts.now ? new Date(opts.now).getTime() : Date.now()) - days * 86400000), 500).catch(() => 0);
+  return { ...verification, ...money_, anonymised };
+}
 export { sweepVerification, sweepMoney };

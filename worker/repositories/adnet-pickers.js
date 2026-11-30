@@ -19,6 +19,8 @@ const PLATFORM_SITE = `SELECT tenant_id, name, COALESCE(NULLIF(primary_domain, '
   FROM sites WHERE tenant_id IS NOT NULL AND deleted_at IS NULL`;
 export const platformSites = (env) => all(env.LUMMET_DB, `${PLATFORM_SITE} ORDER BY name COLLATE NOCASE LIMIT ${LIMIT}`);
 export const platformSite = (env, tenantId) => env.LUMMET_DB.prepare(`${PLATFORM_SITE} AND tenant_id = ?`).bind(tenantId).first();
+/** The Lummet site row behind a tenant id, whole: the key push needs its status, domain and hosting. */
+export const platformSiteByTenant = (env, tenantId) => env.LUMMET_DB.prepare(`SELECT * FROM sites WHERE tenant_id = ? AND deleted_at IS NULL LIMIT 1`).bind(tenantId).first();
 export const linkAdsSite = (db, id, tenantId) => db.prepare(`UPDATE adnet_sites SET tenant_id = ? WHERE id = ?`).bind(tenantId, id).run();
 
 /** The newest active key of an approved ads site linked to this tenant, plus the lummet-ads address. */

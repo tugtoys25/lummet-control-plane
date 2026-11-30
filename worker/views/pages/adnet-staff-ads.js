@@ -14,6 +14,12 @@ const shell = (env, admin, key, title, body) => renderShell({ title, activeKey: 
 const post = (action, inner, btn, extra = "") => `<form method="post" action="${h(action)}" style="display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center;${extra}">${inner}<button class="btn" type="submit">${h(btn)}</button></form>`;
 const platformPicker = (list, selected, empty) => select("tenant_id", (list || []).map((s) => ({ value: s.tenant_id, label: `${s.name} (${s.host || "no domain yet"})` })), { empty, selected, label: "Lummet site" });
 const hid = (n, v) => `<input type="hidden" name="${h(n)}" value="${h(v)}" />`;
+const card = (inner) => `<div class="card" style="padding:14px;display:grid;gap:10px;max-width:760px;margin:12px 0">${inner}</div>`;
+const MARK = { done: "✓", todo: "○", na: "–" };
+const stepList = (steps) => `<ul style="list-style:none;padding:0;margin:0;display:grid;gap:6px">${steps.map((x) => `<li style="display:flex;gap:10px;align-items:baseline"><span aria-hidden="true" style="font-weight:700;color:${x.state === "done" ? "var(--success, #15803d)" : "var(--text-dim)"}">${MARK[x.state]}</span><span><strong>${h(x.label)}</strong>${x.state === "todo" && x.hint ? `<br>${dim(x.hint)}` : ""}</span></li>`).join("")}</ul>`;
+/** A value that can be selected in one tap and wraps on a phone instead of running off the screen. */
+const copyBox = (v) => `<code style="display:block;padding:10px 12px;border:1px solid var(--border-strong, #cbd5e1);border-radius:8px;overflow-wrap:anywhere;word-break:break-all;user-select:all;-webkit-user-select:all">${h(v)}</code>`;
+export const KEY_EXPLAINER = "The key is this site's password to lummet-ads. Every click and page-load the site reports is signed with it, which is how fake traffic is kept out. Each site has its own key. The secret half is stored encrypted and shown once; if one leaks, revoke it and make another.";
 
 export function renderSites(env, admin, { sites, canEdit, flash, platform = [] }) {
   const form = canEdit ? `<h2>Add a site</h2><form method="post" action="/platform/ads/sites" style="display:flex;gap:8px;flex-wrap:wrap">
@@ -21,10 +27,10 @@ export function renderSites(env, admin, { sites, canEdit, flash, platform = [] }
     <button class="btn" type="submit">Add</button></form>` : "";
   return shell(env, admin, "ads-sites", "Sites · Partner Ads", `<h1>Sites</h1>${flashBox(flash)}
     <p style="color:var(--text-dim);max-width:720px">Sites partners can promote. A site must have its owner's consent recorded before it can be approved. Partners only see approved sites.</p>
-    ${table(["Site", "Status", "Consent", "Active keys"], sites.map((s) => [`<a href="/platform/ads/sites/${h(s.id)}"><strong>${h(s.name)}</strong></a><div>${dim(s.host)}</div>`, badge(s.status), s.owner_consent_at ? h(s.owner_consent_at) : "not recorded", String(s.active_keys)]), "No sites yet.")}${form}`);
+    ${table(["Site", "Status", "Consent", "Setup"], sites.map((s) => [`<a href="/platform/ads/sites/${h(s.id)}"><strong>${h(s.name)}</strong></a><div>${dim(s.host)}</div>`, badge(s.status), s.owner_consent_at ? h(s.owner_consent_at) : "not recorded", `${s.tenant_id ? "Linked to a Lummet site" : "Manual setup"}<div>${dim(`${s.active_keys} active key${Number(s.active_keys) === 1 ? "" : "s"}`)}</div>`]), "No sites yet.")}${form}`);
 }
 
-export function renderSite(env, admin, { site, integrations, pages, creatives, canEdit, baseUrl, flash, platform = [] }) {
+export function renderSite(env, admin, { site, integrations, pages, creatives, canEdit, baseUrl, flash, platform = [], connection = null, match = [], lummetSite = null, shared = [] }) {
   const sid = site.id;
   const statusActions = canEdit ? [site.status !== "approved" ? post(`/platform/ads/sites/${sid}/status`, hid("to", "approved"), "Approve") : "", site.status !== "disabled" ? post(`/platform/ads/sites/${sid}/status`, hid("to", "disabled"), "Disable") : ""].join(" ") : "";
   const consent = canEdit ? post(`/platform/ads/sites/${sid}/consent`, `<input name="note" placeholder="Who agreed, and how (at least 5 characters)" size="40" required minlength="5" maxlength="300" />`, "Record owner consent") : "";
@@ -35,9 +41,12 @@ export function renderSite(env, admin, { site, integrations, pages, creatives, c
     <p>${h(site.host)}${site.tenant_id ? ` ${dim(`tenant ${site.tenant_id}`)}` : ""}</p>
     <p>Owner consent: ${site.owner_consent_at ? `${h(site.owner_consent_at)} ${dim(site.owner_consent_note || "")}` : "<strong>not recorded</strong>"}</p>
     <p style="display:flex;gap:8px;flex-wrap:wrap">${consent} ${statusActions}</p>
-    ${canEdit ? `<h2>Lummet site</h2><p>${dim("Linked sites receive their ads key automatically on their next deployment.")}</p>${post(`/platform/ads/sites/${sid}/link`, platformPicker(platform, site.tenant_id, "Not linked"), "Save link")}` : ""}
-    <h2>Integration keys</h2><p style="color:var(--text-dim);max-width:720px">Each key is shown once, when it is made. Make a new key before revoking the old one so the site keeps working while you update it.</p>${keys}
-    ${canEdit ? post(`/platform/ads/sites/${sid}/integrations`, "", "Make a new key") : ""}${baseUrl ? "" : `<p>${dim("Set ads_base_url on the Overview page so the setup commands show the lummet-ads address.")}</p>`}
+    ${connection ? card(`<h2 style="margin:0">Connection</h2>${stepList(connection.steps)}${canEdit && connection.canAuto ? post(`/platform/ads/sites/${sid}/connect`, "", site.tenant_id ? "Connect automatically" : `Link ${match[0].name} and connect`) : ""}${connection.next ? "" : `<div class="flash flash-success">Everything is set up.</div>`}`) : ""}
+    ${card(`<h2 style="margin:0">Lummet site</h2>${site.tenant_id
+      ? `<div><strong>${h(lummetSite ? lummetSite.name : "Linked")}</strong> ${dim(lummetSite ? (lummetSite.host || "no domain yet") : `tenant ${site.tenant_id}`)}</div>${dim("Linked: the key is made and put on this site's Worker for you, and taken off again if you remove the link. No redeploy is needed.")}${shared.length ? `<div class="flash flash-error">${h(shared.map((o) => o.name).join(", "))} is also linked to this Lummet site, so a key would be ambiguous between them.</div>` : ""}${canEdit ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${post(`/platform/ads/sites/${sid}/link`, hid("intent", "remove"), "Remove link")}</div><details><summary>Link to a different Lummet site</summary>${post(`/platform/ads/sites/${sid}/link`, hid("intent", "add") + platformPicker(platform.filter((x) => x.tenant_id !== site.tenant_id), "", "Choose a Lummet site"), "Change link", "margin-top:8px")}</details>` : ""}`
+      : `${dim("Not linked. A site hosted by Lummet should be linked so its key is applied automatically. A site hosted elsewhere stays manual: make a key and set it on the site yourself.")}${canEdit ? `${match.length === 1 ? `<div>${h(match[0].name)} ${dim(`(${match[0].host || "same address"}) has the same address.`)}</div>${post(`/platform/ads/sites/${sid}/link`, hid("intent", "add") + hid("tenant_id", match[0].tenant_id), `Link ${match[0].name}`)}` : ""}${platform.length ? post(`/platform/ads/sites/${sid}/link`, hid("intent", "add") + platformPicker(platform, "", "Choose a Lummet site"), "Link site") : dim("No Lummet sites were found to link.")}` : ""}`}`)}
+    <h2>Integration keys</h2><p style="color:var(--text-dim);max-width:720px">${h(KEY_EXPLAINER)} Make a new key before revoking the old one so the site keeps working.</p>${keys}
+    ${canEdit ? post(`/platform/ads/sites/${sid}/integrations`, "", site.tenant_id ? "Make a new key (applied automatically)" : "Make a new key (set by hand)") : ""}${baseUrl ? "" : `<p>${dim("Set ads_base_url on the Overview page so the setup commands show the lummet-ads address.")}</p>`}
     <h2>Pages partners can promote</h2>${table(["Path", "Title", "Type", "Status", ""], pageRows, "None yet. Partners can only pick pages listed here.")}
     ${canEdit ? `<form method="post" action="/platform/ads/sites/${sid}/pages" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><input name="path" placeholder="/news/some-story" required maxlength="200" /><input name="title" placeholder="Title" required maxlength="120" /><select name="kind"><option value="page">page</option><option value="post">post</option></select><button class="btn" type="submit">Add page</button></form>` : ""}
     <h2>Banners</h2>${table(["Name", "Size", "Image", "Status", ""], bannerRows, "None yet.")}
@@ -45,12 +54,17 @@ export function renderSite(env, admin, { site, integrations, pages, creatives, c
 }
 
 export function renderNewKey(env, admin, { site, integrationId, secret, baseUrl, push = "", applied = false }) {
-  const cmd = `# in the site's Worker (the casino-line template):\nwrangler secret put ADS_SECRET        # paste the secret below\nwrangler deploy --var ADS_INTEGRATION_ID:${integrationId} --var ADS_BASE_URL:${baseUrl || "https://<your lummet-ads address>"}`;
+  const cmd = `# in the site's Worker (the casino-line template):\nwrangler secret put ADS_SECRET        # paste the secret above\nwrangler deploy --var ADS_INTEGRATION_ID:${integrationId} --var ADS_BASE_URL:${baseUrl || "https://<your lummet-ads address>"}`;
+  const verdict = site.tenant_id
+    ? `<div class="flash ${applied ? "flash-success" : "flash-error"}"><strong>${applied ? "Applied automatically." : "Not applied automatically."}</strong> ${h(push)}</div>`
+    : `<div class="flash flash-error"><strong>Manual setup needed.</strong> This site is not linked to a Lummet site, so the key cannot be applied for you. <a href="/platform/ads/sites/${h(site.id)}">Link a Lummet site</a> to have it done automatically next time, or follow the manual steps below.</div>`;
   return shell(env, admin, "ads-sites", "New key · Partner Ads", `<h1>New key for ${h(site.name)}</h1>
     <div class="flash flash-error">Copy the secret now. It is not stored in a readable form and cannot be shown again.</div>
-    <table><tbody><tr><th>Integration ID</th><td><code>${h(integrationId)}</code></td></tr><tr><th>Secret</th><td><code>${h(secret)}</code></td></tr></tbody></table>
-    ${site.tenant_id ? `<div class="flash ${applied ? "flash-success" : "flash-error"}"><strong>${applied ? "Applied automatically." : "Not applied automatically."}</strong> ${h(push)}</div>` : "<p>This site is not linked to a Lummet site, so the key cannot be applied for you. Set it on the site by hand:</p>"}
-    ${applied ? "" : `<h2>Set it on the site by hand</h2><pre style="white-space:pre-wrap;overflow-x:auto">${h(cmd)}</pre>`}
+    <p style="max-width:720px;color:var(--text-dim)">${h(KEY_EXPLAINER)}</p>
+    <h2>Integration ID</h2>${copyBox(integrationId)}
+    <h2>Secret</h2>${copyBox(secret)}
+    ${verdict}
+    ${applied ? `<p style="color:var(--text-dim)">Nothing more to do: the site already has this key.</p>` : `<details open style="margin:12px 0"><summary><strong>Manual setup (alternative)</strong></summary><p style="color:var(--text-dim)">Needed when the key was not applied automatically, or the site is hosted outside Lummet.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:auto">${h(cmd)}</pre></details>`}
     <p><a href="/platform/ads/sites/${h(site.id)}">Back to the site</a></p>`);
 }
 

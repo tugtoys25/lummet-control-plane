@@ -1,4 +1,6 @@
 // Partner application checks. Pure functions: no database, no environment. Every error is a stable code the pages turn into a sentence.
+import { CONTACT_CHANNELS, normalizeContact, normalizePhone } from "./contact.js";
+
 export const CHANNEL_KINDS = ["website", "youtube", "instagram", "tiktok", "x", "facebook", "telegram", "newsletter", "other"];
 export const MAX_CHANNELS = 5;
 export const PASSWORD_MIN = 10;
@@ -32,6 +34,13 @@ export function validateApplication(input) {
   if (businessName.length > 120) errors.business_name = "too_long";
   const country = String(i.country ?? "").trim().toUpperCase();
   if (!/^[A-Z]{2}$/.test(country)) errors.country = "invalid_country";
+  const phone = normalizePhone(country, i.phone);
+  if (!phone) errors.phone = "invalid_phone";
+  const contactChannel = CONTACT_CHANNELS.includes(i.contact_channel) ? i.contact_channel : null;
+  const contactValue = contactChannel ? normalizeContact(contactChannel, i.contact_value, country, normalizeEmail) : null;
+  if (!contactChannel) errors.contact_channel = "choose_contact";
+  else if (!contactValue) errors.contact_value = contactChannel === "email" ? "invalid_email_contact" : `invalid_${contactChannel}`;
+  if (!(i.terms === "on" || i.terms === true)) errors.terms = "must_accept_terms";
   const strategy = clean(i.strategy, 2000);
   if (strategy.length < 20 || strategy.length > 2000) errors.strategy = "strategy_20_to_2000";
   const trafficSources = clean(i.traffic_sources, 500);
@@ -53,7 +62,7 @@ export function validateApplication(input) {
   if (!errors.channels && channels.length > MAX_CHANNELS) errors.channels = "too_many_channels";
 
   if (Object.keys(errors).length) return { ok: false, errors };
-  return { ok: true, value: { email, password, displayName, businessName, country, strategy, trafficSources, channels } };
+  return { ok: true, value: { email, password, displayName, businessName, country, phone, contactChannel, contactValue, strategy, trafficSources, channels } };
 }
 
 export function validateDecision(input, DECISIONS, REASON_MAX) {

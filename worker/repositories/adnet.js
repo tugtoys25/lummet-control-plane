@@ -48,8 +48,8 @@ export const listChannels = async (db, partnerId) => (await db.prepare(`SELECT i
 /** Creates the partner, its channels and its audit row in one batch. Returns false when the email is already taken. */
 export async function createPartner(db, p, { requestId }) {
   const stmts = [
-    db.prepare(`INSERT INTO adnet_partners (id, email, password_hash, display_name, business_name, country, strategy, traffic_sources, declared_accurate_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`)
-      .bind(p.id, p.email, p.passwordHash, p.displayName, p.businessName || null, p.country, p.strategy, p.trafficSources || null),
+    db.prepare(`INSERT INTO adnet_partners (id, email, password_hash, display_name, business_name, country, strategy, traffic_sources, declared_accurate_at, phone, contact_channel, contact_value, terms_accepted_at, terms_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?, CURRENT_TIMESTAMP, ?)`)
+      .bind(p.id, p.email, p.passwordHash, p.displayName, p.businessName || null, p.country, p.strategy, p.trafficSources || null, p.phone, p.contactChannel, p.contactValue, p.termsVersion),
     ...p.channels.map((c) => db.prepare(`INSERT INTO adnet_channels (id, partner_id, kind, url, audience_size) VALUES (?, ?, ?, ?, ?)`).bind(c.id, p.id, c.kind, c.url, c.audienceSize ?? null)),
     db.prepare(`${AUDIT_SQL} VALUES ('partner', ?, 'partner.apply', 'partner', ?, NULL, 'pending', NULL, ?)`).bind(p.id, p.id, requestId || null)
   ];

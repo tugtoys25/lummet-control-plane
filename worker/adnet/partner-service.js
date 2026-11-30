@@ -1,5 +1,6 @@
 // Partner sign-up, sign-in and sessions for Partner Ads. Partners are NOT customers: separate table, separate cookie, separate
 // database (ADS_DB), so a partner session can never reach a customer organization, a site or billing data.
+import { currentStandardVersion } from "../repositories/adnet-money.js";
 import { hashPasswordForEnv, verifyPasswordHash } from "../password-hash.js";
 import { constantTimeEqual } from "../auth.js";
 import * as repo from "../repositories/adnet.js";
@@ -42,6 +43,9 @@ export async function register(env, db, input, { ipHash, requestId }) {
   const created = await repo.createPartner(db, {
     id, email: v.email, passwordHash: await hashPasswordForEnv(v.password, env), displayName: v.displayName, businessName: v.businessName,
     country: v.country, strategy: v.strategy, trafficSources: v.trafficSources,
+    phone: v.phone, contactChannel: v.contactChannel, contactValue: v.contactValue,
+    // Proof of what was accepted: the published standard agreement at that moment. Money terms are still accepted after approval.
+    termsVersion: (await currentStandardVersion(db))?.id || "none-published",
     channels: v.channels.map((c) => ({ ...c, id: crypto.randomUUID() }))
   }, { requestId });
   return created ? { ok: true, id } : { ok: true, duplicate: true };

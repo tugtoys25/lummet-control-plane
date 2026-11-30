@@ -18,8 +18,10 @@ import { handlePartnerCampaignRoute } from "./partner-campaign-routes.js";
 import { handlePartnerMoneyRoute } from "./partner-money-routes.js";
 import { handlePartnerPayoutRoute } from "./partner-payout-routes.js";
 import { partnerTurnstile } from "./turnstile.js";
+import { currentStandardVersion } from "../repositories/adnet-money.js";
+import { legalMode } from "../public-site/pages.js";
 import { TURNSTILE_HEADER } from "../csp.js";
-import { renderRegister, renderRegistered, renderLogin, renderDashboard } from "../views/pages/adnet-partner.js";
+import { renderPublicTerms, renderRegister, renderRegistered, renderLogin, renderDashboard } from "../views/pages/adnet-partner.js";
 
 const NO_STORE = { "cache-control": "no-store" };
 const page = (html, status = 200, extra = {}) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...(hasChromeMarkers(html) ? { [CHROME_HEADER]: "1" } : {}), ...(html.includes('class="cf-turnstile') ? { [TURNSTILE_HEADER]: "1" } : {}), ...NO_STORE, ...extra } });
@@ -28,7 +30,7 @@ const redirect = (to, extra = {}) => new Response(null, { status: 302, headers: 
 function applicationFromForm(form) {
   const channels = [0, 1, 2].map((i) => ({ kind: form.get(`channel_kind_${i}`) || "", url: form.get(`channel_url_${i}`) || "", audience_size: form.get(`channel_size_${i}`) || "" }));
   const f = (k) => String(form.get(k) ?? "");
-  return { email: f("email"), password: f("password"), display_name: f("display_name"), business_name: f("business_name"), country: f("country"), strategy: f("strategy"), traffic_sources: f("traffic_sources"), accurate: form.get("accurate") ? "on" : "", channels };
+  return { email: f("email"), password: f("password"), display_name: f("display_name"), business_name: f("business_name"), country: f("country"), phone: f("phone"), contact_channel: f("contact_channel"), contact_value: f("contact_value"), terms: form.get("terms") ? "on" : "", strategy: f("strategy"), traffic_sources: f("traffic_sources"), accurate: form.get("accurate") ? "on" : "", channels };
 }
 
 export async function handlePartnerRoute({ env, request, url, method, path, ipHash, requestId }) {
@@ -41,9 +43,15 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
   const days = Number(settings.session_days) || 14;
   const readForm = async () => { try { return await request.formData(); } catch (_) { return null; } };
 
+  // Public: the terms a new applicant is asked to accept (the published standard partner agreement).
+  if (path === "/partner-ads/partner-terms" && method === "GET") {
+    return page(renderPublicTerms({ version: await currentStandardVersion(db), legalOn: legalMode(env) === "on" }));
+  }
+
   if (path === "/partner-ads/register") {
     const check = partnerTurnstile(env, settings, "register");
-    const form_ = (options) => renderRegister({ ...options, turnstileSiteKey: check.siteKey });
+    const privacyUrl = legalMode(env) === "on" ? "/legal/privacy" : "";
+    const form_ = (options) => renderRegister({ ...options, turnstileSiteKey: check.siteKey, privacyUrl });
     if (method === "GET") return page(form_({ open: registrationOpen }));
     if (method !== "POST") return null;
     if (!registrationOpen) return page(renderRegister({ open: false }), 403);

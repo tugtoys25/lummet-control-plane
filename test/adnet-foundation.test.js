@@ -29,7 +29,7 @@ async function setup({ withAds = true } = {}) {
 const application = (o = {}) => ({
   email: 'Ada@Example.com', password: 'a-long-passphrase', display_name: 'Ada Partner', business_name: 'Ada Media', country: 'us',
   strategy: 'Weekly newsletter and a YouTube channel about casino news.', traffic_sources: 'newsletter, youtube',
-  accurate: 'on', channel_kind_0: 'youtube', channel_url_0: 'https://youtube.com/@ada', channel_size_0: '1200', ...o
+  accurate: 'on', terms: 'on', phone: '201 555 0123', contact_channel: 'email', contact_value: 'ada@example.com', channel_kind_0: 'youtube', channel_url_0: 'https://youtube.com/@ada', channel_size_0: '1200', ...o
 });
 const turnOn = async (t, { registration = true } = {}) => {
   assert.equal((await t.staff('PUT', '/api/platform/ads/settings', { json: { key: 'module_enabled', value: 'on' } })).status, 200);
@@ -55,12 +55,12 @@ describe('ADS_DB schema', () => {
 
 describe('validation', () => {
   test('accepts a good application and normalises it', () => {
-    const r = validateApplication({ email: ' Ada@Example.com ', password: 'a-long-passphrase', display_name: 'Ada', country: 'us', strategy: 'x'.repeat(30), accurate: 'on', channels: [{ kind: 'website', url: 'ada.example.com/blog', audience_size: '10' }, { kind: '', url: '' }] });
+    const r = validateApplication({ email: ' Ada@Example.com ', password: 'a-long-passphrase', display_name: 'Ada', country: 'us', phone: '201 555 0123', contact_channel: 'telegram', contact_value: '@ada_promotes', terms: 'on', strategy: 'x'.repeat(30), accurate: 'on', channels: [{ kind: 'website', url: 'ada.example.com/blog', audience_size: '10' }, { kind: '', url: '' }] });
     assert.equal(r.ok, true); assert.equal(r.value.email, 'ada@example.com'); assert.equal(r.value.country, 'US'); assert.equal(r.value.channels.length, 1); assert.equal(r.value.channels[0].url, 'https://ada.example.com/blog');
   });
   test('refuses bad input with stable codes', () => {
     const r = validateApplication({ email: 'nope', password: 'short', display_name: 'A', country: 'USA', strategy: 'short', channels: [] });
-    assert.deepEqual(Object.keys(r.errors).sort(), ['accurate', 'channels', 'country', 'display_name', 'email', 'password', 'strategy']);
+    assert.deepEqual(Object.keys(r.errors).sort(), ['accurate', 'channels', 'contact_channel', 'country', 'display_name', 'email', 'password', 'phone', 'strategy', 'terms']);
   });
   test('channel addresses must be https, without credentials or spaces', () => {
     for (const bad of ['http://a.example.com', 'https://user:pw@a.example.com', 'javascript:alert(1)', 'https://a b.example.com', 'https://localhost', 'ftp://a.example.com']) assert.equal(normalizeChannelUrl(bad), null, bad);

@@ -28,7 +28,7 @@ export async function setup() {
   // ---- the whole chain: module on, partner approved, site approved with page, banner, key and domain
   // require_campaign_budget is on by default in the product; the older (traffic) tests are not about money, so they start with it off.
   for (const [key, value] of [['module_enabled', 'on'], ['registration_open', 'on'], ['require_campaign_budget', 'off']]) await staff('PUT', '/api/platform/ads/settings', { json: { key, value } });
-  await send('POST', '/partner-ads/register', { form: { email: 'ada@example.com', password: 'a-long-passphrase', display_name: 'Ada', country: 'US', strategy: 'Newsletter and a YouTube channel about casino news.', accurate: 'on', channel_kind_0: 'website', channel_url_0: 'https://ada.example.com' } });
+  await send('POST', '/partner-ads/register', { form: { email: 'ada@example.com', password: 'a-long-passphrase', display_name: 'Ada', country: 'US', phone: '201 555 0123', contact_channel: 'whatsapp', contact_value: '+1 201 555 0123', terms: 'on', strategy: 'Newsletter and a YouTube channel about casino news.', accurate: 'on', channel_kind_0: 'website', channel_url_0: 'https://ada.example.com' } });
   t.partner = await ads.prepare('SELECT * FROM adnet_partners').first();
   await staff('POST', `/api/platform/ads/partners/${t.partner.id}/decision`, { json: { decision: 'approve' } });
   t.siteId = (await (await staff('POST', '/api/platform/ads/sites', { json: { name: 'Level', host: 'Level.Casino' } })).json()).id;

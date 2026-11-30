@@ -94,7 +94,7 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
     const [channels, notifications] = await Promise.all([repo.listChannels(db, partner.id), repo.listNotifications(db, partner.id)]);
     return page(renderDashboard({ partner, channels, notifications }));
   }
-  if (path.startsWith("/partner-ads/campaigns") || path === "/partner-ads/reports") return handlePartnerCampaignRoute({ db, request, url: url || new URL(request.url), method, path, partner, requestId });
+  if (path.startsWith("/partner-ads/campaigns") || path === "/partner-ads/reports" || path === "/partner-ads/reports.csv") return handlePartnerCampaignRoute({ db, request, url: url || new URL(request.url), method, path, partner, requestId });
   if (path === "/partner-ads/earnings" || path.startsWith("/partner-ads/terms")) return handlePartnerMoneyRoute({ db, request, url: url || new URL(request.url), method, path, partner, ipHash, requestId });
   if (path === "/partner-ads/payments" || path.startsWith("/partner-ads/payments/") || path === "/partner-ads/security" || path.startsWith("/partner-ads/security/") || path.startsWith("/partner-ads/statements")) return handlePartnerPayoutRoute({ env, db, request, url: url || new URL(request.url), method, path, partner, requestId });
   if (path === "/partner-ads/preferences" && method === "POST") {

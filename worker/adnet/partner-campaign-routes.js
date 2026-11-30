@@ -1,5 +1,6 @@
 // Partner-facing campaign routes (called by partner-routes.js once a partner is signed in). Only approved partners create campaigns;
 // a partner only ever sees and changes their own. Links exist only for active campaigns.
+//   GET  /partner-ads/reports[?range=today|yesterday|7d|30d|90d|this_month|last_month|this_year|custom&from=&to=]  GET /partner-ads/reports.csv?by=day|country|reason[&format=xlsx]
 //   GET  /partner-ads/campaigns                       list
 //   GET  /partner-ads/campaigns/new[?site=ID]         choose a site, then a page
 //   POST /partner-ads/campaigns                       create (goes to staff for approval)
@@ -11,7 +12,11 @@ import * as repo from "../repositories/adnet-ads.js";
 import * as moneyRepo from "../repositories/adnet-money.js";
 import { ratePreviewList } from "./rates.js";
 import { newLinkCode } from "./protocol.js";
-import { renderCampaignList, renderNewCampaign, renderCampaignDetail, renderPartnerReports, partnerReason, CAMPAIGN_ERRORS } from "../views/pages/adnet-partner-campaigns.js";
+import { renderCampaignList, renderNewCampaign, renderCampaignDetail, CAMPAIGN_ERRORS } from "../views/pages/adnet-partner-campaigns.js";
+import { renderPartnerReports } from "../views/pages/adnet-partner-reports.js";
+import { resolveRange } from "./date-range.js";
+import { loadPartnerReport, reportCsv, EXPORT_GROUPS } from "./partner-reports.js";
+import { spreadsheet } from "./xlsx.js";
 
 const NO_STORE = { "cache-control": "no-store" };
 const page = (html, status = 200) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...(hasChromeMarkers(html) ? { [CHROME_HEADER]: "1" } : {}), ...NO_STORE } });
@@ -23,15 +28,15 @@ const clean = (v, max) => String(v ?? "").replace(/[\u0000-\u0008\u000b\u000c\u0
 const flashOf = (url) => { const m = url.searchParams.get("flash"); return m ? { message: m.slice(0, 200), type: url.searchParams.get("flash_type") === "error" ? "error" : "success" } : null; };
 
 export async function handlePartnerCampaignRoute({ db, request, url, method, path, partner, requestId }) {
-  if (path === "/partner-ads/reports" && method === "GET") {
-    const days = [1, 7, 30, 90].includes(Number(url.searchParams.get("days"))) ? Number(url.searchParams.get("days")) : 30;
-    const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 19).replace("T", " ");
-    const q = { since, partnerId: partner.id };
-    const [byDay, byCountry, byReason] = await Promise.all([repo.report(db, { ...q, by: "day" }), repo.report(db, { ...q, by: "country" }), repo.report(db, { ...q, by: "reason" })]);
-    const reasons = new Map();
-    for (const r of byReason) { const n = r.rejected + r.abandoned; if (n > 0 && r.k !== "—") reasons.set(partnerReason(r.k), (reasons.get(partnerReason(r.k)) || 0) + n); }
-    const t = byDay.reduce((a, r) => ({ clicks: a.clicks + r.clicks, qualified: a.qualified + r.qualified, in_review: a.in_review + r.in_review, rejected: a.rejected + r.rejected, abandoned: a.abandoned + r.abandoned }), { clicks: 0, qualified: 0, in_review: 0, rejected: 0, abandoned: 0 });
-    return page(renderPartnerReports({ days, byDay, byCountry, reasons: [...reasons].map(([k, n]) => ({ k, n })).sort((x, y) => y.n - x.n), totals: t }));
+  if ((path === "/partner-ads/reports" || path === "/partner-ads/reports.csv") && method === "GET") {
+    const range = resolveRange(url.searchParams);
+    const data = await loadPartnerReport(db, partner.id, range);
+    if (path === "/partner-ads/reports.csv") {
+      const by = EXPORT_GROUPS.includes(url.searchParams.get("by")) ? url.searchParams.get("by") : "day";
+      const csv = new Response(reportCsv(by, data), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="partner-report-${by}-${range.from}_${range.to}.csv"`, ...NO_STORE } });
+      return spreadsheet(url, csv);
+    }
+    return page(renderPartnerReports({ range, ...data }));
   }
   const m = /^\/partner-ads\/campaigns(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(path);
   if (!m) return null;

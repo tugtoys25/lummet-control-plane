@@ -292,9 +292,10 @@ export async function decideReview(db, { id, to, reason, actorId, requestId }) {
 // ---------- reports (computed on demand from visits; the daily totals table comes with the load test)
 const GROUPS = { day: `substr(clicked_at, 1, 10)`, country: `COALESCE(country, '—')`, continent: `COALESCE(continent, '—')`, reason: `COALESCE(reason, '—')`, campaign: `campaign_id`, device: `COALESCE(device, '—')`, referrer: `COALESCE(referrer_host, '—')` };
 export const REPORT_GROUPS = Object.keys(GROUPS);
-export async function report(db, { by, since, siteId, partnerId, campaignId, limit = 50 }) {
+export async function report(db, { by, since, until, siteId, partnerId, campaignId, limit = 50 }) {
   const g = GROUPS[by]; if (!g) throw new Error("bad_report_group");
   const w = [`clicked_at >= ?`]; const args = [since];
+  if (until) { w.push(`clicked_at < ?`); args.push(until); } // exclusive upper bound (partner date ranges)
   if (siteId) { w.push(`site_id = ?`); args.push(siteId); }
   if (partnerId) { w.push(`partner_id = ?`); args.push(partnerId); }
   if (campaignId) { w.push(`campaign_id = ?`); args.push(campaignId); }

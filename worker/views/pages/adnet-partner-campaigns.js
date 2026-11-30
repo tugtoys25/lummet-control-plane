@@ -61,14 +61,3 @@ export function renderCampaignDetail({ c, links, domains, creatives, counts, can
 // Partner-safe wording: detection rules are not spelled out, so they cannot be tuned against.
 const PARTNER_REASON = { repeat_visit: "Repeat visit", country_blocked: "Country not accepted", country_not_allowed: "Country not accepted", unknown_country: "Country not accepted", low_engagement: "Visitor left too soon", staff_rejected: "Rejected after review", no_arrival: "Never reached the page" };
 export const partnerReason = (r) => (r === "—" ? "—" : PARTNER_REASON[r] || "Not a genuine visit");
-
-export function renderPartnerReports({ days, byDay, byCountry, reasons, totals }) {
-  const tbl = (heads, rows) => rows.length ? `<table><thead><tr>${heads.map((x) => `<th>${h(x)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${h(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>` : `<p class="muted">No visits in this period.</p>`;
-  const row = (r) => [r.k, r.clicks, r.landed, r.qualified, r.in_review, r.rejected + r.abandoned];
-  const heads = ["", "Clicks", "Reached page", "Verified", "Under review", "Not counted"];
-  return wrap("Reports", `<h1>Reports</h1><form method="get" action="/partner-ads/reports"><label for="days">Period</label><select id="days" name="days">${[1, 7, 30, 90].map((d) => `<option value="${d}"${d === days ? " selected" : ""}>Last ${d} day${d === 1 ? "" : "s"}</option>`).join("")}</select><button class="btn" type="submit">Show</button></form>
-  <p>Clicks: <strong>${totals.clicks}</strong> · Verified visits: <strong>${totals.qualified}</strong> · Under review: <strong>${totals.in_review}</strong> · Not counted: <strong>${totals.rejected + totals.abandoned}</strong></p>
-  <p class="muted">Visit counts. Money is under Earnings. Days are UTC.</p>
-  <h2>By day</h2>${tbl(["Day", ...heads.slice(1)], byDay.map(row))}<h2>By country</h2>${tbl(["Country", ...heads.slice(1)], byCountry.map(row))}
-  <h2>Visits that were not counted</h2>${tbl(["Why", "Visits"], reasons.map((r) => [r.k, r.n]))}`);
-}

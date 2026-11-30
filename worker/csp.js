@@ -115,8 +115,11 @@ export function scriptDirectives(nonce, allowTurnstile = false) {
   return `script-src 'nonce-${nonce}'${allowTurnstile ? " https://challenges.cloudflare.com" : ""}; script-src-attr 'none'`;
 }
 
-function baseCspFor(env) {
-  const turnstileOn = ["CUSTOMER_TURNSTILE_REQUIRED", "STAFF_TURNSTILE_REQUIRED"].some((k) => String(env?.[k] || "off").toLowerCase() === "on");
+/** Set by a page that shows a Turnstile widget switched on outside Worker variables (partner forms). Never reaches the browser. */
+export const TURNSTILE_HEADER = "x-lummet-turnstile";
+
+function baseCspFor(env, pageWidget = false) {
+  const turnstileOn = pageWidget || ["CUSTOMER_TURNSTILE_REQUIRED", "STAFF_TURNSTILE_REQUIRED"].some((k) => String(env?.[k] || "off").toLowerCase() === "on");
   if (!turnstileOn || !env?.TURNSTILE_SITE_KEY || !env?.TURNSTILE_SECRET_KEY) return BASE_CSP;
   return BASE_CSP.replace("connect-src 'self'; frame-src 'none';", "connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com;");
 }
@@ -131,6 +134,8 @@ const isTextual = (ct) => /application\/json|text\/(plain|csv|xml)/i.test(ct);
  */
 export async function finalizeResponse(response, env) {
   const headers = new Headers(response.headers);
+  const pageWidget = headers.has(TURNSTILE_HEADER);
+  headers.delete(TURNSTILE_HEADER);
   const ct = headers.get("Content-Type") || "";
   const mode = cspMode(env);
   const token = nonceToken();
@@ -156,7 +161,7 @@ export async function finalizeResponse(response, env) {
       const i = html.lastIndexOf("</body>");
       html = i >= 0 ? html.slice(0, i) + tag + html.slice(i) : html + tag;
     }
-    const baseCsp = baseCspFor(env);
+    const baseCsp = baseCspFor(env, pageWidget);
     const scripts = scriptDirectives(nonce, baseCsp !== BASE_CSP);
     // CSP_REPORT_MODE=full (Round 6.3C) also names a Reporting API endpoint and keeps reporting on the enforced policy,
     // so a regression after CSP_MODE is flipped to enforce is still visible. basic (default) is the 2.6.0.7 behaviour.

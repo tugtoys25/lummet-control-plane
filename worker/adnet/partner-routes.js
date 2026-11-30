@@ -17,10 +17,12 @@ import * as svc from "./partner-service.js";
 import { handlePartnerCampaignRoute } from "./partner-campaign-routes.js";
 import { handlePartnerMoneyRoute } from "./partner-money-routes.js";
 import { handlePartnerPayoutRoute } from "./partner-payout-routes.js";
+import { partnerTurnstile } from "./turnstile.js";
+import { TURNSTILE_HEADER } from "../csp.js";
 import { renderRegister, renderRegistered, renderLogin, renderDashboard } from "../views/pages/adnet-partner.js";
 
 const NO_STORE = { "cache-control": "no-store" };
-const page = (html, status = 200, extra = {}) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...(hasChromeMarkers(html) ? { [CHROME_HEADER]: "1" } : {}), ...NO_STORE, ...extra } });
+const page = (html, status = 200, extra = {}) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...(hasChromeMarkers(html) ? { [CHROME_HEADER]: "1" } : {}), ...(html.includes('class="cf-turnstile') ? { [TURNSTILE_HEADER]: "1" } : {}), ...NO_STORE, ...extra } });
 const redirect = (to, extra = {}) => new Response(null, { status: 302, headers: { Location: to, ...NO_STORE, ...extra } });
 
 function applicationFromForm(form) {
@@ -40,25 +42,34 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
   const readForm = async () => { try { return await request.formData(); } catch (_) { return null; } };
 
   if (path === "/partner-ads/register") {
-    if (method === "GET") return page(renderRegister({ open: registrationOpen }));
+    const check = partnerTurnstile(env, settings, "register");
+    const form_ = (options) => renderRegister({ ...options, turnstileSiteKey: check.siteKey });
+    if (method === "GET") return page(form_({ open: registrationOpen }));
     if (method !== "POST") return null;
     if (!registrationOpen) return page(renderRegister({ open: false }), 403);
     const form = await readForm();
-    if (!form) return page(renderRegister({ flashMessage: "Could not read the form." }), 400);
+    if (!form) return page(form_({ flashMessage: "Could not read the form." }), 400);
     const input = applicationFromForm(form);
+    // Before any lookup or storage: a script without a valid answer learns and changes nothing.
+    const human = await check.verify(request, form);
+    if (!human.ok) return page(form_({ values: { ...input, password: "" }, errors: { form: human.error } , flashMessage: human.error === "turnstile_required" ? "Please complete the security check." : "The security check could not be completed. Try again." }), human.status);
     const res = await svc.register(env, db, input, { ipHash, requestId });
     if (res.ok) return page(renderRegistered());
     const values = { ...input, password: "" };
-    return page(renderRegister({ values, errors: res.errors || { form: res.error }, flashMessage: res.error ? "Too many attempts. Try again later." : null }), res.status || 400);
+    return page(form_({ values, errors: res.errors || { form: res.error }, flashMessage: res.error ? "Too many attempts. Try again later." : null }), res.status || 400);
   }
 
   if (path === "/partner-ads/login") {
-    if (method === "GET") return (await svc.currentPartner(request, db)) ? redirect("/partner-ads") : page(renderLogin({ registrationOpen }));
+    const check = partnerTurnstile(env, settings, "login");
+    const signIn = (options) => renderLogin({ ...options, registrationOpen, turnstileSiteKey: check.siteKey });
+    if (method === "GET") return (await svc.currentPartner(request, db)) ? redirect("/partner-ads") : page(signIn({}));
     if (method !== "POST") return null;
     const form = await readForm();
     const email = String(form?.get("email") ?? "");
+    const human = await check.verify(request, form); // before the password is looked at
+    if (!human.ok) return page(signIn({ error: human.error, email }), human.status);
     const res = await svc.login(env, db, { email, password: form?.get("password") }, { ipHash, sessionDays: days });
-    if (!res.ok) return page(renderLogin({ error: res.error, email, registrationOpen }), res.status || 400);
+    if (!res.ok) return page(signIn({ error: res.error, email }), res.status || 400);
     await repo.pruneExpired(db, Math.floor(Date.now() / 1000)).catch(() => {});
     return redirect("/partner-ads", { "Set-Cookie": svc.sessionCookie(res.token, days) });
   }

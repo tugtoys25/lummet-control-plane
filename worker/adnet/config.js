@@ -5,6 +5,8 @@ const int = (min, max, def, help, group = "verification") => ({ type: "int", min
 export const ADNET_SETTINGS = {
   module_enabled: { type: "flag", default: "off", group: "module", help: "Partner portal and partner sign-in answer only while this is on." },
   registration_open: { type: "flag", default: "off", group: "module", help: "New partners can apply. Existing partners can still sign in when this is off." },
+  turnstile_register: { type: "flag", default: "on", group: "module", help: "Security check (Turnstile) on partner sign-up. Needs the platform's Turnstile site and secret keys; without both it stays off." },
+  turnstile_login: { type: "flag", default: "on", group: "module", help: "Security check (Turnstile) on partner sign-in. Needs the platform's Turnstile site and secret keys; without both it stays off." },
   session_days: { type: "int", min: 1, max: 90, default: "14", group: "module", help: "How long a partner stays signed in." },
   ads_base_url: { type: "url", default: "", group: "module", help: "Public https address of the lummet-ads Worker, shown to staff when they set up a site integration (no trailing slash). Empty = not set." },
   // ---- Phase 6: notices by email

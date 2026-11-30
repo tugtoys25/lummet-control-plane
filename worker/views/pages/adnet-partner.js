@@ -9,6 +9,7 @@ const WIDE = `<style>.auth-card textarea,.auth-card select{width:100%;padding:11
 const flash = (f) => (f && f.message ? `<div class="auth-flash"><div class="flash-${f.type === "success" ? "success" : "error"}">${h(f.message)}</div></div>` : "");
 
 export const ERROR_TEXT = {
+  turnstile_required: "Please complete the security check.", turnstile_failed: "The security check failed. Try again.", turnstile_verification_unavailable: "The security check could not be completed. Try again.",
   invalid_email: "Enter a valid email address.", password_too_short: `Use at least ${PASSWORD_MIN} characters.`, password_too_long: "Use at most 200 characters.",
   password_same_as_email: "The password must differ from the email address.", name_2_to_80: "Enter your name (2 to 80 characters).", too_long: "That is too long.",
   invalid_country: "Choose a country.", strategy_20_to_2000: "Describe how you will promote (20 to 2000 characters).", must_confirm: "Please confirm the information is accurate.",
@@ -16,7 +17,9 @@ export const ERROR_TEXT = {
   too_many_attempts: "Too many attempts. Try again later.", invalid_credentials: "Wrong email or password.", account_disabled: "This account has been closed."
 };
 
-export function renderRegister({ values = {}, errors = {}, flashMessage = null, open = true }) {
+const turnstile = (siteKey) => (siteKey ? `<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script><div class="cf-turnstile auth-turnstile" data-sitekey="${h(siteKey)}"></div>` : "");
+
+export function renderRegister({ values = {}, errors = {}, flashMessage = null, open = true, turnstileSiteKey = "" }) {
   if (!open) return renderAuthShell({ title: "Partner sign-up", bodyHtml: `<h1>Partner sign-up</h1><p class="auth-sub">Applications are closed at the moment.</p><p class="auth-alt"><a href="/partner-ads/login">Sign in</a></p>` });
   const err = (k) => (errors[k] ? `<div class="auth-flash"><div class="flash-error">${h(ERROR_TEXT[errors[k]] || errors[k])}</div></div>` : "");
   const rows = Array.from({ length: 3 }, (_, i) => {
@@ -36,19 +39,19 @@ export function renderRegister({ values = {}, errors = {}, flashMessage = null, 
     <label for="strategy">How will you promote?</label>${err("strategy")}<textarea id="strategy" name="strategy" maxlength="2000" required>${h(values.strategy)}</textarea>
     <label for="traffic_sources">Expected traffic sources (optional)</label>${err("traffic_sources")}<input type="text" id="traffic_sources" name="traffic_sources" maxlength="500" value="${h(values.traffic_sources)}" />
     ${err("accurate")}<label class="check"><input type="checkbox" name="accurate" ${values.accurate ? "checked" : ""} /> I confirm the information above is accurate.</label>
-    <button class="auth-btn" type="submit">Send application</button>
+    ${turnstile(turnstileSiteKey)}<button class="auth-btn" type="submit">Send application</button>
   </form><p class="auth-alt">Already applied? <a href="/partner-ads/login">Sign in</a></p>`;
   return renderAuthShell({ title: "Partner sign-up", bodyHtml: body });
 }
 
 export const renderRegistered = () => renderAuthShell({ title: "Application received", bodyHtml: `<h1>Application received</h1><p class="auth-sub">Thank you. Sign in with your email and password to see the status of your application. If you already had an account with this email, nothing was changed.</p><p class="auth-alt"><a href="/partner-ads/login">Sign in</a></p>` });
 
-export function renderLogin({ error = null, flashMessage = null, email = "", registrationOpen = false }) {
+export function renderLogin({ error = null, flashMessage = null, email = "", registrationOpen = false, turnstileSiteKey = "" }) {
   const msg = error ? { message: ERROR_TEXT[error] || "Could not sign in.", type: "error" } : flashMessage ? { message: flashMessage, type: "success" } : null;
   return renderAuthShell({ title: "Partner sign-in", bodyHtml: `<h1>Partner sign-in</h1><p class="auth-sub">For advertising partners.</p>${flash(msg)}
     <form method="post" action="/partner-ads/login"><label for="email">Email</label><input type="email" id="email" name="email" required autocomplete="username" value="${h(email)}" />
     <label for="password">Password</label><input type="password" id="password" name="password" required autocomplete="current-password" />
-    <button class="auth-btn" type="submit">Sign in</button></form>${registrationOpen ? `<p class="auth-alt">New here? <a href="/partner-ads/register">Apply to become a partner</a></p>` : ""}` });
+    ${turnstile(turnstileSiteKey)}<button class="auth-btn" type="submit">Sign in</button></form>${registrationOpen ? `<p class="auth-alt">New here? <a href="/partner-ads/register">Apply to become a partner</a></p>` : ""}` });
 }
 
 const STATUS_TEXT = {

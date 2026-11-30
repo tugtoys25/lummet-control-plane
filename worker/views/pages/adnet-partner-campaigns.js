@@ -2,15 +2,16 @@
 import { renderCustomerShell } from "../customer-layout.js";
 import { linkUrl, LINK_KIND_LABEL } from "../../adnet/links.js";
 import { formatMoney } from "../../adnet/money.js";
+import { LINK_UI_CSS, copyScript, linkCell, qrBlock, sortHead } from "./adnet-partner-link-ui.js";
 
 const h = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const CSS = `<style>.tag{display:inline-block;padding:2px 10px;border-radius:999px;border:1px solid currentColor;font-size:12px;font-weight:700}.muted{color:var(--text-dim)}.pa{max-width:900px}.pa table{display:block;overflow-x:auto}.pa label{display:block;margin:12px 0 4px}.pa input:not([type=checkbox]):not([type=hidden]),.pa select,.pa textarea{max-width:100%;width:420px}.pa .btn{margin-top:12px}.pa code,.pa textarea.code{word-break:break-all}.pa textarea.code{width:100%}</style>`;
 const flash = (f) => (f ? `<div class="flash ${f.type === "success" ? "flash-success" : "flash-error"}">${h(f.message)}</div>` : "");
 const NAV = [{ id: "partner", section: "Partner Ads", icon: "money", items: [
-  { label: "Dashboard", href: "/partner-ads", key: "p-home" }, { label: "Campaigns", href: "/partner-ads/campaigns", key: "p-campaigns" },
+  { label: "Dashboard", href: "/partner-ads", key: "p-home" }, { label: "Campaigns", href: "/partner-ads/campaigns", key: "p-campaigns" }, { label: "Links & banners", href: "/partner-ads/links", key: "p-links" },
   { label: "Reports", href: "/partner-ads/reports", key: "p-reports" }, { label: "Earnings", href: "/partner-ads/earnings", key: "p-earnings" }, { label: "Payments", href: "/partner-ads/payments", key: "p-payments" }, { label: "Terms", href: "/partner-ads/terms", key: "p-terms" }] }];
 const userMenu = `<details class="user-menu" id="user-menu"><summary aria-label="Account menu"><span class="avatar">P</span><span class="who-name">Partner</span></summary><div class="menu-pop"><a href="/partner-ads">Account</a><form method="post" action="/partner-ads/logout"><button type="submit">Log out</button></form></div></details>`;
-const KEYS = { Dashboard: "p-home", Reports: "p-reports", Earnings: "p-earnings", Payments: "p-payments", Payout: "p-payments", Security: "p-payments", Statement: "p-payments", Terms: "p-terms" };
+const KEYS = { Dashboard: "p-home", Links: "p-links", Reports: "p-reports", Earnings: "p-earnings", Payments: "p-payments", Payout: "p-payments", Security: "p-payments", Statement: "p-payments", Terms: "p-terms" };
 /** The same dashboard shell as the customer portal, with the partner's menu. */
 export const wrap = (title, body) => renderCustomerShell({ title, activeKey: KEYS[title] || "p-campaigns", bodyHtml: `${CSS}<div class="pa">${body}</div>`, portal: { home: "/partner-ads", nav: NAV, userMenu } });
 export const tag = (s) => `<span class="tag">${h(s)}</span>`;
@@ -20,10 +21,15 @@ export const CAMPAIGN_ERRORS = {
   campaign_not_active: "Links can be made only while the campaign is active.", bad_link_type: "Choose a link type.", domain_not_available: "That domain is not available."
 };
 
-export function renderCampaignList({ campaigns, canCreate, flashMessage }) {
-  return wrap("Campaigns", `<h1>Campaigns</h1>${flash(flashMessage)}
-  ${canCreate ? `<p><a href="/partner-ads/campaigns/new">Start a new campaign</a></p>` : `<p class="muted">You can start campaigns once your account is approved.</p>`}
-  ${campaigns.length ? `<table><thead><tr><th>Campaign</th><th>Site</th><th>Status</th></tr></thead><tbody>${campaigns.map((c) => `<tr><td><a href="/partner-ads/campaigns/${h(c.id)}">${h(c.name)}</a></td><td>${h(c.site_name)}<div style="color:var(--text-dim)">${h(c.page_path)}</div></td><td>${tag(c.status)}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">No campaigns yet.</p>`}`);
+export const CAMPAIGN_STATUSES = ["pending_approval", "active", "paused", "completed", "rejected"];
+export function renderCampaignList({ campaigns, canCreate, flashMessage, state = { sort: "created", dir: "desc" }, status = "", results = new Map(), total = campaigns.length }) {
+  const keep = status ? { status } : {};
+  const filter = `<form class="filters" method="get" action="/partner-ads/campaigns"><div><label for="f-status">Status</label><select id="f-status" name="status"><option value="">All</option>${CAMPAIGN_STATUSES.map((x) => `<option value="${x}"${status === x ? " selected" : ""}>${h(x.replace("_", " "))}</option>`).join("")}</select></div><button class="btn" type="submit">Filter</button></form>`;
+  const head = `<tr>${sortHead("Campaign", "name", state, keep)}<th>Site</th>${sortHead("Status", "status", state, keep)}${sortHead("Clicks (30 days)", "clicks", state, keep)}${sortHead("Verified (30 days)", "qualified", state, keep)}</tr>`;
+  const rows = campaigns.map((c) => { const r = results.get(c.id) || { clicks: 0, qualified: 0 }; return `<tr><td><a href="/partner-ads/campaigns/${h(c.id)}">${h(c.name)}</a></td><td>${h(c.site_name)}<div style="color:var(--text-dim)">${h(c.page_path)}</div></td><td>${tag(c.status)}</td><td>${r.clicks}</td><td>${r.qualified}</td></tr>`; }).join("");
+  return wrap("Campaigns", `${LINK_UI_CSS}<h1>Campaigns</h1>${flash(flashMessage)}
+  ${canCreate ? `<p><a href="/partner-ads/campaigns/new">Start a new campaign</a> · <a href="/partner-ads/links">Links &amp; banners</a></p>` : `<p class="muted">You can start campaigns once your account is approved.</p>`}
+  ${total ? filter : ""}${campaigns.length ? `<table><thead>${head}</thead><tbody>${rows}</tbody></table>` : total ? `<p class="muted">No campaigns match this filter.</p>` : `<p class="muted">No campaigns yet.</p>`}`);
 }
 
 export function renderNewCampaign({ sites, site, pages, values = {}, error = null }) {
@@ -47,15 +53,15 @@ export function renderCampaignDetail({ c, links, domains, creatives, counts, can
   const embed = (cr) => `<a href="${h(preferred.url)}" rel="sponsored noopener" target="_blank"><img src="${h(cr.image_url)}" width="${cr.width}" height="${cr.height}" alt="${h(cr.alt)}"></a>`;
   const msg = { pending_approval: "Waiting for staff approval.", active: "Active. Your links count visits.", paused: "Paused.", completed: "Completed.", rejected: "Not approved." }[c.status] || "";
   const status = c.status === "active" ? `<form method="post" action="/partner-ads/campaigns/${h(c.id)}/status"><input type="hidden" name="to" value="paused" /><button class="btn" type="submit">Pause</button></form>` : c.status === "paused" && canResume ? `<form method="post" action="/partner-ads/campaigns/${h(c.id)}/status"><input type="hidden" name="to" value="active" /><button class="btn" type="submit">Resume</button></form>` : "";
-  return wrap(c.name, `<h1>${h(c.name)} ${tag(c.status)}</h1>${flash(flashMessage)}<p>${h(msg)}</p>
+  return wrap(c.name, `${LINK_UI_CSS}${copyScript()}<h1>${h(c.name)} ${tag(c.status)}</h1>${flash(flashMessage)}<p>${h(msg)}</p>
   ${c.status_reason && ["rejected", "paused"].includes(c.status) ? `<p><strong>Message from staff:</strong> ${h(c.status_reason)}</p>` : ""}${status}
   <table><tbody><tr><th>Site</th><td>${h(c.site_name)} (${h(c.site_host)})</td></tr><tr><th>Page</th><td>${h(c.page_title)} <code>${h(c.page_path)}</code></td></tr><tr><th>Dates</th><td>${h(c.start_at || "any")} to ${h(c.end_at || "open")} (UTC)</td></tr></tbody></table>
   <h2>Results</h2><p>Clicks: <strong>${counts.clicks}</strong> · Reached the page: <strong>${counts.landed}</strong> · Verified visits: <strong>${counts.qualified}</strong> · Under review: <strong>${counts.in_review}</strong> · Not counted: <strong>${counts.rejected}</strong></p><p>Earned on this campaign: <strong>${h(formatMoney(earned.pending + earned.approved))}</strong> <span style="color:var(--text-dim)">(${h(formatMoney(earned.pending))} pending, ${h(formatMoney(earned.approved))} available) · <a href="/partner-ads/earnings">Earnings</a> · <a href="/partner-ads/reports">Full report</a></span></p>
   ${rates.length ? `<details><summary>What a verified visit earns, by country</summary><table><tbody>${rates.map((r) => `<tr><th>${h(r.country)}</th><td>${h(formatMoney(r.amountMicro))}</td></tr>`).join("")}</tbody></table></details>` : `<p class="muted">No rates are set for this campaign yet.</p>`}
   <h2>Tracking links</h2>
-  ${rows.length ? `<table><tbody>${rows.map((r) => `<tr><th>${h(LINK_KIND_LABEL[r.l.kind])}</th><td><code>${h(r.url)}</code></td></tr>`).join("")}</tbody></table>` : `<p class="muted">${c.status === "active" ? "No links yet." : "Links become available when the campaign is active."}</p>`}
+  ${rows.length ? `<table><tbody>${rows.map((r) => `<tr><th>${h(LINK_KIND_LABEL[r.l.kind])}</th><td>${linkCell(r.url)}${qrBlock(r.url, r.l.id)}</td></tr>`).join("")}</tbody></table><p class="muted"><a href="/partner-ads/links">All links, QR codes and results</a></p>` : `<p class="muted">${c.status === "active" ? "No links yet." : "Links become available when the campaign is active."}</p>`}
   ${makers.map((o) => `<form method="post" action="/partner-ads/campaigns/${h(c.id)}/links" style="display:inline"><input type="hidden" name="kind" value="${h(o.kind)}" /><input type="hidden" name="domain_id" value="${h(o.domain_id)}" /><button class="btn" type="submit">Make ${h(o.kind === "reserved" ? `link on ${o.host}` : LINK_KIND_LABEL[o.kind].toLowerCase())}</button></form>`).join(" ")}
-  <h2>Banners</h2>${creatives.length && preferred ? creatives.map((cr) => `<div style="margin:12px 0"><strong>${h(cr.name)}</strong> <span style="color:var(--text-dim)">${cr.width}×${cr.height}</span><div><img src="${h(cr.image_url)}" alt="${h(cr.alt)}" style="max-width:100%;height:auto" /></div><label>Embed code</label><textarea class="code" readonly rows="3">${h(embed(cr))}</textarea></div>`).join("") : `<p class="muted">${creatives.length ? "Make a link first; the embed code uses it." : "No banners for this site yet."}</p>`}`);
+  <h2>Banners</h2>${creatives.length && preferred ? creatives.map((cr) => `<div style="margin:12px 0"><strong>${h(cr.name)}</strong> <span style="color:var(--text-dim)">${cr.width}×${cr.height}</span><div><img src="${h(cr.image_url)}" alt="${h(cr.alt)}" style="max-width:100%;height:auto" /></div><div class="b-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><a class="btn-small" href="/partner-ads/campaigns/${h(c.id)}/banners/${h(cr.id)}/image">Download image</a><a class="btn-small" href="/partner-ads/campaigns/${h(c.id)}/banners/${h(cr.id)}/embed.html">Download embed code (.html)</a><button type="button" class="btn-copy" data-copy="${h(embed(cr))}">Copy embed code</button></div><label>Embed code</label><textarea class="code" readonly rows="3">${h(embed(cr))}</textarea></div>`).join("") : `<p class="muted">${creatives.length ? "Make a link first; the embed code uses it." : "No banners for this site yet."}</p>`}`);
 }
 
 // Partner-safe wording: detection rules are not spelled out, so they cannot be tuned against.

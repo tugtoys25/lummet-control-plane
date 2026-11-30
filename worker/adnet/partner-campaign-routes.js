@@ -12,11 +12,13 @@ import * as repo from "../repositories/adnet-ads.js";
 import * as moneyRepo from "../repositories/adnet-money.js";
 import { ratePreviewList } from "./rates.js";
 import { newLinkCode } from "./protocol.js";
-import { renderCampaignList, renderNewCampaign, renderCampaignDetail, CAMPAIGN_ERRORS } from "../views/pages/adnet-partner-campaigns.js";
+import { renderCampaignList, renderNewCampaign, renderCampaignDetail, CAMPAIGN_ERRORS, CAMPAIGN_STATUSES } from "../views/pages/adnet-partner-campaigns.js";
 import { renderPartnerReports } from "../views/pages/adnet-partner-reports.js";
 import { resolveRange } from "./date-range.js";
-import { loadPartnerReport, reportCsv, EXPORT_GROUPS } from "./partner-reports.js";
+import { loadPartnerReport, reportCsv, breakdownCsv, EXPORT_GROUPS } from "./partner-reports.js";
+import { loadBreakdown, BREAKDOWN_IDS } from "./partner-breakdowns.js";
 import { spreadsheet } from "./xlsx.js";
+import { sortRows, readSort } from "../views/pages/adnet-partner-link-ui.js";
 
 const NO_STORE = { "cache-control": "no-store" };
 const page = (html, status = 200) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...(hasChromeMarkers(html) ? { [CHROME_HEADER]: "1" } : {}), ...NO_STORE } });
@@ -32,11 +34,15 @@ export async function handlePartnerCampaignRoute({ db, request, url, method, pat
     const range = resolveRange(url.searchParams);
     const data = await loadPartnerReport(db, partner.id, range);
     if (path === "/partner-ads/reports.csv") {
-      const by = EXPORT_GROUPS.includes(url.searchParams.get("by")) ? url.searchParams.get("by") : "day";
-      const csv = new Response(reportCsv(by, data), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="partner-report-${by}-${range.from}_${range.to}.csv"`, ...NO_STORE } });
+      const asked = url.searchParams.get("by");
+      const by = EXPORT_GROUPS.includes(asked) || BREAKDOWN_IDS.includes(asked) ? asked : "day";
+      const body = BREAKDOWN_IDS.includes(by) && by !== "country" ? breakdownCsv(by, await loadBreakdown(db, partner.id, range, by)) : reportCsv(by, data);
+      const csv = new Response(body, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="partner-report-${by}-${range.from}_${range.to}.csv"`, ...NO_STORE } });
       return spreadsheet(url, csv);
     }
-    return page(renderPartnerReports({ range, ...data }));
+    const asked = url.searchParams.get("cut");
+    const cut = BREAKDOWN_IDS.includes(asked) ? asked : "country";
+    return page(renderPartnerReports({ range, ...data, cut, cutRows: cut === "country" ? data.byCountry : await loadBreakdown(db, partner.id, range, cut) }));
   }
   const m = /^\/partner-ads\/campaigns(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(path);
   if (!m) return null;
@@ -44,7 +50,15 @@ export async function handlePartnerCampaignRoute({ db, request, url, method, pat
   const approved = partner.status === "approved";
   const form = async () => { try { return Object.fromEntries([...(await request.formData()).entries()].map(([k, v]) => [k, typeof v === "string" ? v : ""])); } catch (_) { return {}; } };
 
-  if (!a && method === "GET") return page(renderCampaignList({ campaigns: await repo.listPartnerCampaigns(db, partner.id), canCreate: approved, flashMessage: flashOf(url) }));
+  if (!a && method === "GET") {
+    const all = await repo.listPartnerCampaigns(db, partner.id);
+    const status = CAMPAIGN_STATUSES.includes(url.searchParams.get("status")) ? url.searchParams.get("status") : "";
+    const month = resolveRange({ range: "30d" });
+    const results = new Map((await repo.report(db, { partnerId: partner.id, since: month.since, until: month.until, by: "campaign", limit: 200 })).map((r) => [r.k, { clicks: r.clicks, qualified: r.qualified }]));
+    const state = readSort(url.searchParams, ["name", "status", "clicks", "qualified", "created"], { sort: "created", dir: "desc" });
+    const rows = sortRows(all.filter((c) => !status || c.status === status), state, { name: (c) => c.name.toLowerCase(), status: (c) => c.status, clicks: (c) => results.get(c.id)?.clicks || 0, qualified: (c) => results.get(c.id)?.qualified || 0, created: (c) => String(c.created_at) }, "created");
+    return page(renderCampaignList({ campaigns: rows, canCreate: approved, flashMessage: flashOf(url), state, status, results, total: all.length }));
+  }
 
   if (a === "new" && !b && method === "GET") {
     if (!approved) return go("/partner-ads/campaigns", CAMPAIGN_ERRORS.partner_not_approved, "error");

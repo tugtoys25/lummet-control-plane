@@ -81,12 +81,13 @@ const STATUS_TEXT = {
   suspended: "Your account is suspended. You cannot start campaigns until staff reactivate it."
 };
 
-export function renderDashboard({ partner, channels, notifications }) {
+export function renderDashboard({ partner, channels, notifications, overview = null }) {
   const unread = notifications.filter((n) => !n.read_at).length;
   const body = `<h1>Welcome, ${h(partner.display_name)}</h1>
   <p class="muted">Application status: <span class="tag">${h(partner.status)}</span></p>
   <p>${h(STATUS_TEXT[partner.status] || "")}</p>
   ${partner.status_reason && ["rejected", "suspended"].includes(partner.status) ? `<p><strong>Message from staff:</strong> ${h(partner.status_reason)}</p>` : ""}
+  ${overview || ""}
   <h2>Notifications${unread ? ` (${unread} new)` : ""}</h2>
   ${notifications.length ? `<table><tbody>${notifications.map((n) => `<tr><td>${n.read_at ? "" : "<strong>New</strong> "}${h(n.title)}${n.body ? `<div style="color:var(--text-dim)">${h(n.body)}</div>` : ""}</td><td>${h(n.created_at)}</td></tr>`).join("")}</tbody></table>
   ${unread ? `<form method="post" action="/partner-ads/notifications/read"><button class="btn" type="submit">Mark all as read</button></form>` : ""}` : `<p class="muted">Nothing yet.</p>`}

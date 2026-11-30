@@ -153,6 +153,12 @@ export async function getOrCreateLink(db, { partnerId, campaignId, siteId, pageI
   }
   throw new Error("link_code_unavailable");
 }
+/** Every link a partner has, with its campaign, site, page and reserved domain: the Links page and per-link results. */
+export const listPartnerLinks = (db, partnerId) => rows(db.prepare(`SELECT l.id, l.code, l.kind, l.domain_id, l.created_at, l.campaign_id, c.name AS campaign_name, c.status AS campaign_status, c.page_id,
+    s.name AS site_name, s.host AS site_host, p.path AS page_path, p.title AS page_title, d.hostname AS domain_host
+  FROM adnet_links l JOIN adnet_campaigns c ON c.id = l.campaign_id JOIN adnet_sites s ON s.id = l.site_id JOIN adnet_site_pages p ON p.id = l.page_id
+  LEFT JOIN adnet_domains d ON d.id = l.domain_id WHERE l.partner_id = ? ORDER BY l.created_at DESC LIMIT 300`).bind(partnerId));
+export const getCreative = (db, id) => db.prepare(`SELECT * FROM adnet_creatives WHERE id = ?`).bind(id).first();
 export const listLinks = (db, campaignId) => rows(db.prepare(`SELECT l.*, d.hostname AS domain_host FROM adnet_links l LEFT JOIN adnet_domains d ON d.id = l.domain_id WHERE l.campaign_id = ? ORDER BY l.created_at`).bind(campaignId));
 
 /** Everything the click check needs, in one read. */
@@ -290,7 +296,7 @@ export async function decideReview(db, { id, to, reason, actorId, requestId }) {
 }
 
 // ---------- reports (computed on demand from visits; the daily totals table comes with the load test)
-const GROUPS = { day: `substr(clicked_at, 1, 10)`, country: `COALESCE(country, '—')`, continent: `COALESCE(continent, '—')`, reason: `COALESCE(reason, '—')`, campaign: `campaign_id`, device: `COALESCE(device, '—')`, referrer: `COALESCE(referrer_host, '—')` };
+const GROUPS = { day: `substr(clicked_at, 1, 10)`, country: `COALESCE(country, '—')`, continent: `COALESCE(continent, '—')`, reason: `COALESCE(reason, '—')`, campaign: `campaign_id`, link: `link_id`, device: `COALESCE(device, '—')`, referrer: `COALESCE(referrer_host, '—')` };
 export const REPORT_GROUPS = Object.keys(GROUPS);
 export async function report(db, { by, since, until, siteId, partnerId, campaignId, limit = 50 }) {
   const g = GROUPS[by]; if (!g) throw new Error("bad_report_group");

@@ -4,6 +4,7 @@ import * as repo from "../repositories/adnet-ads.js";
 import { fillDays, sumRows, delta } from "./date-range.js";
 import { partnerReason } from "../views/pages/adnet-partner-campaigns.js";
 import { toCsv } from "../revenue-analytics.js";
+import { breakdownLabel } from "./partner-breakdowns.js";
 
 export const EXPORT_GROUPS = ["day", "country", "reason"];
 
@@ -27,3 +28,6 @@ export function reportCsv(by, data) {
   if (by === "country") return toCsv(["Country", ...HEADS], data.byCountry.map(line));
   return toCsv(["Why not counted", "Visits"], data.reasons.map((r) => [r.k, r.n]));
 }
+
+/** CSV for any other cut (continent, tier, campaign, link, source, device): same columns as the country export. */
+export const breakdownCsv = (by, rows) => toCsv([breakdownLabel(by), ...HEADS], rows.map(line));

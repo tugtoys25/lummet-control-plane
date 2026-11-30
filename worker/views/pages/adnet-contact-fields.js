@@ -1,6 +1,7 @@
 // The phone, preferred-contact and terms parts of the partner application. Works without scripts; the script only helps
 // (dialling code and example follow the country, the contact box follows the chosen channel).
 import { nonceToken } from "../../csp.js";
+import { PRIVACY_URL } from "../../adnet/legal-links.js";
 import { DIAL, FORMATS, CONTACT_CHANNELS, CONTACT_LABEL } from "../../adnet/contact.js";
 
 const h = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -31,7 +32,7 @@ export function contactField(values, errors) {
     <label for="contact_value" id="pa-contact-label">${h(hint.label)}</label>${errors.value}<input type="${hint.type}" id="contact_value" name="contact_value" maxlength="254" required value="${h(values.contact_value)}" placeholder="${h(hint.placeholder)}" />`;
 }
 
-export const termsField = (values, error, privacyUrl) => `${error}<label class="pa-check"><input type="checkbox" name="terms" value="on" required${values.terms ? " checked" : ""} /> <span>I have read and accept the <a href="/partner-ads/partner-terms" target="_blank" rel="noopener">Partner Ads terms</a>${privacyUrl ? ` and the <a href="${h(privacyUrl)}" target="_blank" rel="noopener">privacy notice</a>` : ""}.</span></label>`;
+export const termsField = (values, error, privacyUrl) => `${error}<label class="pa-check"><input type="checkbox" name="terms" value="on" required${values.terms ? " checked" : ""} /> <span>I have read and accept the <a href="/partner-ads/partner-terms" target="_blank" rel="noopener">Partner Ads terms</a> and the <a href="${h(privacyUrl || PRIVACY_URL)}" target="_blank" rel="noopener">privacy notice</a>.</span></label>`;
 
 export function contactScript() {
   const data = JSON.stringify({ dial: DIAL, formats: FORMATS, hints: HINTS });

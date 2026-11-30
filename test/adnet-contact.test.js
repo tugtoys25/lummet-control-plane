@@ -5,7 +5,7 @@ import { setup } from './support/ads-chain.js';
 import { DIAL, FORMATS, normalizePhone, normalizeContact } from '../worker/adnet/contact.js';
 import { normalizeEmail } from '../worker/adnet/validate.js';
 import { countries } from '../worker/views/pages/adnet-pickers.js';
-import { renderRegister } from '../worker/views/pages/adnet-partner.js';
+import { renderRegister, renderPublicTerms } from '../worker/views/pages/adnet-partner.js';
 
 test('every country has a dialling code and every example is a valid number', () => {
   for (const c of countries()) assert.match(DIAL[c.value] || '', /^\d{1,3}$/, c.value);
@@ -63,4 +63,13 @@ test('the form keeps entries on error, orders phone under country, and gives Tur
   assert.ok(html.indexOf('name="terms"') < html.indexOf('class="cf-turnstile') && html.indexOf('class="cf-turnstile') < html.indexOf('type="submit"'));
   const script = html.match(/<script nonce="[^"]*">\(function\(\)\{\nvar D=[\s\S]*?<\/script>/)[0];
   new Function(script.replace(/^<script[^>]*>|<\/script>$/g, '')); // parses
+});
+
+test('legal links point at the public site and are always shown', () => {
+  const form = renderRegister({ values: {}, errors: {} });
+  assert.match(form, /Partner Ads terms<\/a> and the <a href="https:/);
+  assert.match(form, /<a href="https:\/\/lummet\.com\/privacy" target="_blank" rel="noopener">privacy notice<\/a>/);
+  for (const html of [form, renderPublicTerms({ version: null }), renderPublicTerms({ version: { title: 'T', version: 1, body: 'b' } })]) assert.doesNotMatch(html, /\/legal\//);
+  const terms = renderPublicTerms({ version: null });
+  assert.match(terms, /href="https:\/\/lummet\.com\/terms">Lummet terms of service/); assert.match(terms, /href="https:\/\/lummet\.com\/privacy">privacy notice/);
 });

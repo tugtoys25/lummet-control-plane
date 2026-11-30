@@ -19,7 +19,7 @@ import { handlePartnerMoneyRoute } from "./partner-money-routes.js";
 import { handlePartnerPayoutRoute } from "./partner-payout-routes.js";
 import { partnerTurnstile } from "./turnstile.js";
 import { currentStandardVersion } from "../repositories/adnet-money.js";
-import { legalMode } from "../public-site/pages.js";
+import { PRIVACY_URL } from "./legal-links.js";
 import { TURNSTILE_HEADER } from "../csp.js";
 import { renderPublicTerms, renderRegister, renderRegistered, renderLogin, renderDashboard } from "../views/pages/adnet-partner.js";
 
@@ -45,12 +45,12 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
 
   // Public: the terms a new applicant is asked to accept (the published standard partner agreement).
   if (path === "/partner-ads/partner-terms" && method === "GET") {
-    return page(renderPublicTerms({ version: await currentStandardVersion(db), legalOn: legalMode(env) === "on" }));
+    return page(renderPublicTerms({ version: await currentStandardVersion(db) }));
   }
 
   if (path === "/partner-ads/register") {
     const check = partnerTurnstile(env, settings, "register");
-    const privacyUrl = legalMode(env) === "on" ? "/legal/privacy" : "";
+    const privacyUrl = PRIVACY_URL;
     const form_ = (options) => renderRegister({ ...options, turnstileSiteKey: check.siteKey, privacyUrl });
     if (method === "GET") return page(form_({ open: registrationOpen }));
     if (method !== "POST") return null;

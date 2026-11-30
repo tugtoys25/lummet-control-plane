@@ -110,7 +110,8 @@ export const needsDualControl = (settings, amountMicro) => amountMicro >= (Numbe
 export function csvCell(v) {
   if (v === null || v === undefined) return "";
   let s = typeof v === "number" ? String(v) : String(v);
-  if (typeof v !== "number" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  // A plain decimal such as "-0.01" (a reversal or debit) is a number, not a formula: it must stay a number. Everything else that starts with = + - @ tab CR is guarded.
+  if (typeof v !== "number" && /^[=+\-@\t\r]/.test(s) && !/^[+-]?\d+(?:\.\d+)?$/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 export const csvRow = (cells) => `${cells.map(csvCell).join(",")}\r\n`;

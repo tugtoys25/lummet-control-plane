@@ -165,8 +165,8 @@ export const getClickContext = (db, code) => db.prepare(
    WHERE l.code = ?`).bind(code).first();
 
 // ---------- visits
-export const insertVisit = (db, v) => db.prepare(`INSERT INTO adnet_visits (id, link_id, partner_id, campaign_id, site_id, destination_path, country, continent, referrer_host, device, ip_hash, asn, bot_score, signals, status, reason, rate_micro, rate_rule, rate_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-  .bind(v.id, v.linkId, v.partnerId, v.campaignId, v.siteId, v.destinationPath, v.country || null, v.continent || null, v.referrerHost || null, v.device || null, v.ipHash || null, v.asn ?? null, v.botScore ?? null, v.signals || null, v.status || "new", v.reason || null, v.rateMicro || 0, v.rateRule || null, v.rateReason || null).run();
+export const insertVisit = (db, v) => db.prepare(`INSERT INTO adnet_visits (id, link_id, partner_id, campaign_id, site_id, destination_path, country, continent, referrer_host, device, ip_hash, asn, bot_score, signals, status, reason, rate_micro, rate_rule, rate_reason, ua_hash, ip_hash_prev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+  .bind(v.id, v.linkId, v.partnerId, v.campaignId, v.siteId, v.destinationPath, v.country || null, v.continent || null, v.referrerHost || null, v.device || null, v.ipHash || null, v.asn ?? null, v.botScore ?? null, v.signals || null, v.status || "new", v.reason || null, v.rateMicro || 0, v.rateRule || null, v.rateReason || null, v.uaHash || null, v.ipHashPrev || null).run();
 export const getVisit = (db, id) => db.prepare(`SELECT * FROM adnet_visits WHERE id = ?`).bind(id).first();
 /** True only for the first landing of a visit; a replay changes nothing here (the load counter is raised separately). */
 export async function markLanded(db, id, siteId) {
@@ -177,7 +177,8 @@ export async function markLanded(db, id, siteId) {
 export const addLoads = (db, id, n, loadIpHash) => db.prepare(`UPDATE adnet_visits SET load_count = load_count + ?, load_ip_hash = COALESCE(load_ip_hash, ?) WHERE id = ? AND status IN ('new', 'landed')`).bind(n, loadIpHash || null, id).run();
 /** Engagement only ever goes up (so a repeated or reordered batch cannot lower it) and only after the page loaded. */
 export const raiseEngagement = (db, id, e) => db.prepare(`UPDATE adnet_visits SET visible_ms = MAX(visible_ms, ?), scroll_pct = MAX(scroll_pct, ?), interactions = MAX(interactions, ?) WHERE id = ? AND status = 'landed'`).bind(e.visibleMs, e.scrollPct, e.interactions, id).run();
-export const addPageViews = (db, id, n) => db.prepare(`UPDATE adnet_visits SET pages = MIN(pages + ?, 50) WHERE id = ? AND status = 'landed'`).bind(n, id).run();
+/** `cap` is how many pages the real time since landing allows; pages never go down and never above 50. */
+export const addPageViews = (db, id, n, cap = 50) => db.prepare(`UPDATE adnet_visits SET pages = MAX(pages, MIN(pages + ?, ?, 50)) WHERE id = ? AND status = 'landed'`).bind(n, cap, id).run();
 
 /** Records the verdict once. A visit that already has a final status is never changed by the engine. */
 export async function setVerdict(db, { id, status, reason, flags }) {
@@ -238,11 +239,13 @@ export async function deleteGeoRule(db, id, a) {
 
 /**
  * Visits that arrived earlier from the same network to the same campaign, still counting (not rejected, not abandoned).
- * "Earlier" is insertion order (rowid), not the clock: two clicks in the same second must still be ordered, and a random id cannot do that.
+ * The network hash is per UTC day, so a visit also carries yesterday's hash (ip_hash_prev) and matches both. With `requireBrowser` the browser string must
+ * match too (a visit whose browser is unknown matches any). "Earlier" is insertion order (rowid), not the clock: two clicks in the same second must still be ordered, and a random id cannot do that.
  */
-export const countEarlierFromNetwork = async (db, v, sinceStr) => Number((await db.prepare(
-  `SELECT COUNT(*) AS n FROM adnet_visits WHERE campaign_id = ? AND ip_hash = ? AND id != ? AND status IN ('landed', 'qualified', 'in_review') AND clicked_at >= ? AND rowid < (SELECT rowid FROM adnet_visits WHERE id = ?)`
-).bind(v.campaign_id, v.ip_hash, v.id, sinceStr, v.id).first()).n);
+export const countEarlierFromNetwork = async (db, v, sinceStr, { requireBrowser = true } = {}) => Number((await db.prepare(
+  `SELECT COUNT(*) AS n FROM adnet_visits WHERE campaign_id = ? AND (ip_hash = ? OR ip_hash = ?) AND id != ? AND status IN ('landed', 'qualified', 'in_review') AND clicked_at >= ? AND rowid < (SELECT rowid FROM adnet_visits WHERE id = ?)
+     AND (? = 0 OR ua_hash IS NULL OR ? IS NULL OR ua_hash = ?)`
+).bind(v.campaign_id, v.ip_hash, v.ip_hash_prev || v.ip_hash, v.id, sinceStr, v.id, requireBrowser ? 1 : 0, v.ua_hash || null, v.ua_hash || null).first()).n);
 export const countPartnerClicksSince = async (db, partnerId, sinceStr) => Number((await db.prepare(`SELECT COUNT(*) AS n FROM adnet_visits WHERE partner_id = ? AND clicked_at >= ?`).bind(partnerId, sinceStr).first()).n);
 export const networkShare = async (db, partnerId, asn, sinceStr) => {
   const r = await db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN asn = ? THEN 1 ELSE 0 END), 0) AS same FROM adnet_visits WHERE partner_id = ? AND clicked_at >= ? AND status != 'abandoned'`).bind(asn, partnerId, sinceStr).first();

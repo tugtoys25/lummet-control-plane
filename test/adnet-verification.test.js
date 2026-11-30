@@ -147,7 +147,9 @@ describe('arrival, replay, engagement and the sweep', () => {
     await t.call('/v1/events', { token: a.token, events: [{ t: 'engage', visible_ms: 1000, scroll_pct: 10, interactions: 0 }] });
     let r = await t.row(a.token); assert.deepEqual([r.visible_ms, r.scroll_pct, r.interactions], [4000, 30, 1]);
     await t.call('/v1/events', { token: a.token, events: [{ t: 'engage', visible_ms: 99999999, scroll_pct: 500, interactions: 9999 }] });
-    r = await t.row(a.token); assert.deepEqual([r.visible_ms, r.scroll_pct, r.interactions, r.status], [7200000, 100, 200, 'qualified'], 'clamped, then enough time: qualified');
+    // 99,999,999 ms was claimed; the Worker's clock allows only the time since the click (60 s in this test, plus 3 s of slack).
+    r = await t.row(a.token); assert.ok(r.visible_ms >= 60000 && r.visible_ms <= 64000, `visible_ms bounded by real time: ${r.visible_ms}`);
+    assert.deepEqual([r.scroll_pct, r.interactions, r.status], [100, 200, 'qualified'], 'clamped, then enough time: qualified');
     await t.call('/v1/events', { token: a.token, events: [{ t: 'load' }, { t: 'load' }] });
     r = await t.row(a.token); assert.equal(r.status, 'qualified', 'a qualified visit is final');
   });

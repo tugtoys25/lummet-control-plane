@@ -101,7 +101,7 @@ export async function verifyVisit(db, id, { final = false, now = Date.now() } = 
   const win = Number(s.verify_repeat_window_hours);
   const [blockedNetwork, earlierRepeat] = await Promise.all([
     repo.isBlockedNetwork(db, v.asn),
-    win > 0 && v.ip_hash ? repo.countEarlierFromNetwork(db, v, sqlTime(parseSql(v.clicked_at) - win * 3600000)) : 0
+    win > 0 && v.ip_hash ? repo.countEarlierFromNetwork(db, v, sqlTime(parseSql(v.clicked_at) - win * 3600000), { requireBrowser: s.verify_repeat_match !== "network_only" }) : 0
   ]);
   const hard = hardRejectReason(v, s, { blockedNetwork, earlierRepeat });
   if (hard) return { status: "rejected", reason: hard, changed: await repo.setVerdict(db, { id, status: "rejected", reason: hard }) };

@@ -19,7 +19,8 @@ export const ADNET_SETTINGS = {
   verify_reject_unknown_country: flag("on", "Reject visits whose country could not be determined."),
   verify_allowed_devices: { type: "list", allowed: ["desktop", "mobile", "tablet"], default: "desktop,mobile,tablet", group: "verification", help: "Device classes that may qualify (comma-separated: desktop, mobile, tablet)." },
   verify_blocked_referrers: { type: "list", default: "", group: "verification", help: "Referring hostnames whose visits are rejected (comma-separated, for example traffic exchanges)." },
-  verify_repeat_window_hours: int(0, 720, 24, "A second visit from the same network to the same campaign within this many hours is rejected. 0 = off. The network hash changes at midnight UTC, so repeats are caught within one UTC day."),
+  verify_repeat_window_hours: int(0, 720, 24, "A second visit from the same network to the same campaign within this many hours is rejected. 0 = off. The network hash changes at midnight UTC; each visit also carries the previous day's hash, so repeats are caught across one midnight (about 24 to 48 hours), not longer."),
+  verify_repeat_match: { type: "choice", allowed: ["network_and_browser", "network_only"], default: "network_and_browser", group: "verification", help: "What counts as the same visitor for the rule above. network_and_browser: same network AND same browser string (many real people share one mobile-carrier address). network_only: the network alone (stricter, may reject honest visitors)." },
   verify_min_seconds: int(0, 600, 10, "Seconds the page must be visible. 0 = off."),
   verify_min_scroll_pct: int(0, 100, 0, "Percent of the page the visitor must scroll. 0 = off."),
   verify_min_pages: int(1, 20, 1, "Pages the visitor must view in the same tab (the landing page counts as one)."),
@@ -32,7 +33,7 @@ export const ADNET_SETTINGS = {
   // ---- Phase 4: money
   hold_hours: int(0, 720, 72, "Hours a qualified visit's earning is held as pending before it becomes available. 0 = available at once. Open decision 2: proposed default.", "money"),
   attribution_model: { type: "choice", allowed: ["first", "last"], default: "first", group: "money", help: "When one network clicks links of two partners on the same site inside the window: first = the first partner is paid, last = the latest one is (the earlier one is reversed while still pending)." },
-  attribution_window_hours: int(0, 720, 24, "The window for the rule above. 0 = off (every qualified visit can earn). The network hash changes at midnight UTC, so it works within one UTC day.", "money"),
+  attribution_window_hours: int(0, 720, 24, "The window for the rule above. 0 = off (every qualified visit can earn). The network hash changes at midnight UTC; each visit also carries the previous day's hash, so it works across one midnight.", "money"),
   require_agreement: flag("off", "Partners must have accepted the current standard agreement before their clicks count. Turn on only after a standard agreement is published (open decision 5).", "money"),
   require_campaign_budget: flag("on", "A campaign cannot be approved or resumed without an active budget.", "money"),
   risk_poor_history_pct: int(0, 100, 80, "Send visits to review when at least this percent of a partner's last 100 decided visits were rejected (with at least 20 decided). 0 = off."),

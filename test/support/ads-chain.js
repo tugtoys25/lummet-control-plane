@@ -49,10 +49,13 @@ export async function setup() {
   t.activeCampaign = async (o) => { const id = await t.campaign(o); assert.equal((await staff('POST', `/api/platform/ads/campaigns/${id}/decision`, { json: { decision: 'approve' } })).status, 200); return id; };
   t.link = async (id, kind, domain_id = '') => { await send('POST', `/partner-ads/campaigns/${id}/links`, { cookie: t.cookie, form: { kind, domain_id } }); return ads.prepare('SELECT * FROM adnet_links WHERE campaign_id = ? AND kind = ?').bind(id, kind).first(); };
   // ---- the site side: sign a call to lummet-ads and run it through the real Worker
-  t.call = async (path, payload, { secret = t.key.secret, integrationId = t.key.integrationId, now, nonce, raw } = {}) => {
+  // `elapsed` = how much later (ms) the Worker handles the call than the test makes it. The Worker bounds visible time and page views by its own
+  // clock, so a test that reports "12 s on the page" says the visitor really stayed that long: events default to 60 s later, clicks to now.
+  t.call = async (path, payload, { secret = t.key.secret, integrationId = t.key.integrationId, now, nonce, raw, elapsed = path === '/v1/events' ? 60000 : 0 } = {}) => {
     const body = raw ?? JSON.stringify(payload);
     const headers = await signRequest({ integrationId, secret, path, body, now, nonce });
-    return { headers, body, res: await adsWorker.fetch(new Request(`${ADS}${path}`, { method: 'POST', body, headers: { 'content-type': 'application/json', ...headers } }), { ADS_DB: ads, CREDENTIAL_KEK: env.CREDENTIAL_KEK }) };
+    const real = Date.now; if (elapsed) Date.now = () => real() + elapsed;
+    try { return { headers, body, res: await adsWorker.fetch(new Request(`${ADS}${path}`, { method: 'POST', body, headers: { 'content-type': 'application/json', ...headers } }), { ADS_DB: ads, CREDENTIAL_KEK: env.CREDENTIAL_KEK }) }; } finally { Date.now = real; }
   };
   t.click = async (code, o) => { const { res } = await t.call('/v1/clicks', { code, country: 'DE', continent: 'EU', ua: 'Mozilla/5.0 (iPhone)', referrer: 'https://news.example.org/post', ...o }); return res.json(); };
   return t;

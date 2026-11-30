@@ -204,10 +204,13 @@ export async function transitionPayout(db, id, a) {
 }
 
 // ---------- adjustments (a correction is a new ledger row; a clawback can take the available balance below zero)
+// A credit (positive adjustment) must be payable: payouts are built from earnings rows, so a credit gets one (visit id "adj:<ref>", already
+// approved and released). Without it the partner would see money in the available balance that no payout could ever cover.
 export async function addAdjustment(db, { partnerId, amountMicro, reason, actorId, requestId }) {
   const id = crypto.randomUUID();
   await db.batch([
     db.prepare(`INSERT INTO adnet_ledger (partner_id, bucket, amount_micro, kind, ref, reason, actor) VALUES (?, 'available', ?, 'adjustment', ?, ?, ?)`).bind(partnerId, amountMicro, id, reason, `staff:${actorId}`),
+    ...(amountMicro > 0 ? [db.prepare(`INSERT INTO adnet_earnings (visit_id, partner_id, campaign_id, site_id, amount_micro, rate_rule, state, reason, released_at) VALUES (?, ?, 'adjustment', 'adjustment', ?, 'adjustment', 'approved', ?, CURRENT_TIMESTAMP)`).bind(`adj:${id}`, partnerId, amountMicro, reason)] : []),
     db.prepare(`INSERT INTO adnet_notifications (id, partner_id, kind, title, body) VALUES (?, ?, 'ledger.adjustment', 'Your balance was adjusted', 'Your earnings balance was adjusted by our finance team. See your statement for the amount and reason.')`).bind(crypto.randomUUID(), partnerId),
     auditStatement(db, { actorType: "staff", actorId, action: "ledger.adjust", entityType: "partner", entityId: partnerId, newValue: String(amountMicro), reason, requestId })
   ]);
@@ -246,7 +249,8 @@ export async function reconcile(db, { limit = 200 } = {}) {
   const ledger = new Map(); const get = (m, k) => m.get(k) || (m.set(k, {}), m.get(k));
   for (const r of await rows(db.prepare(`SELECT partner_id, bucket, COALESCE(SUM(amount_micro), 0) AS s FROM adnet_ledger GROUP BY partner_id, bucket`))) get(ledger, r.partner_id)[r.bucket] = num(r.s);
   const earn = new Map(); for (const r of await rows(db.prepare(`SELECT partner_id, COALESCE(SUM(CASE WHEN state = 'pending' THEN amount_micro END), 0) AS pending, COALESCE(SUM(CASE WHEN state = 'approved' AND payout_id IS NULL THEN amount_micro END), 0) AS free FROM adnet_earnings GROUP BY partner_id`))) earn.set(r.partner_id, { pending: num(r.pending), free: num(r.free) });
-  const adj = new Map(); for (const r of await rows(db.prepare(`SELECT partner_id, COALESCE(SUM(amount_micro), 0) AS s FROM adnet_ledger WHERE kind = 'adjustment' AND bucket = 'available' GROUP BY partner_id`))) adj.set(r.partner_id, num(r.s));
+  // Credits that have their own earnings row are already counted in "free"; only clawbacks and older credits count here.
+  const adj = new Map(); for (const r of await rows(db.prepare(`SELECT partner_id, COALESCE(SUM(amount_micro), 0) AS s FROM adnet_ledger WHERE kind = 'adjustment' AND bucket = 'available' AND NOT (amount_micro > 0 AND EXISTS (SELECT 1 FROM adnet_earnings e WHERE e.visit_id = 'adj:' || adnet_ledger.ref)) GROUP BY partner_id`))) adj.set(r.partner_id, num(r.s));
   const po = new Map(); for (const r of await rows(db.prepare(`SELECT partner_id, COALESCE(SUM(CASE WHEN live = 1 THEN amount_micro END), 0) AS live, COALESCE(SUM(CASE WHEN status = 'paid' THEN amount_micro END), 0) AS paid FROM adnet_payout_requests GROUP BY partner_id`))) po.set(r.partner_id, { live: num(r.live), paid: num(r.paid) });
   const issues = [];
   const partners = new Set([...ledger.keys(), ...earn.keys(), ...po.keys()]);

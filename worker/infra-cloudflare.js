@@ -122,6 +122,17 @@ export async function setWorkerSchedule(env, { workerName, crons }) {
   return { ok: true };
 }
 
+/** Sets one secret on a deployed Worker without uploading code (Cloudflare makes a new version with the same script and the new secret). */
+export async function putWorkerSecret(env, { workerName, name, text }) {
+  await cloudflareRequest(env, "PUT", `/accounts/${env.CF_ACCOUNT_ID}/workers/scripts/${workerName}/secrets`, { name, text, type: "secret_text" });
+  return { ok: true };
+}
+/** Removes one secret from a deployed Worker. A secret that is not there is not an error. */
+export async function deleteWorkerSecret(env, { workerName, name }) {
+  try { await cloudflareRequest(env, "DELETE", `/accounts/${env.CF_ACCOUNT_ID}/workers/scripts/${workerName}/secrets/${encodeURIComponent(name)}`); } catch (e) { if (e.httpStatus !== 404) throw e; }
+  return { ok: true };
+}
+
 export async function deleteWorkerScript(env, workerName) {
   // force=true also removes anything that still depends on the script.
   await cloudflareRequest(env, "DELETE", `/accounts/${env.CF_ACCOUNT_ID}/workers/scripts/${workerName}?force=true`);

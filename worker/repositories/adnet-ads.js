@@ -201,6 +201,17 @@ export async function claimNonce(db, nonce, nowSec) {
     throw e;
   }
 }
+/** Hands a nonce back so the SAME signed request may be sent again. Used only when the Worker failed before it could finish the work. */
+export const releaseNonce = (db, nonce) => db.prepare(`DELETE FROM adnet_nonces WHERE nonce = ?`).bind(nonce).run();
+/**
+ * Privacy retention: erases the network and browser hashes of visits clicked before `cutoff`, a batch at a time. Country, device, network number,
+ * counts, status and money stay (reports and the ledger need them); what could point back at one visitor goes. Returns how many rows changed.
+ */
+export async function anonymiseOldVisits(db, cutoff, limit = 500) {
+  const r = await db.prepare(`UPDATE adnet_visits SET ip_hash = NULL, ip_hash_prev = NULL, ua_hash = NULL, load_ip_hash = NULL
+    WHERE id IN (SELECT id FROM adnet_visits WHERE clicked_at < ? AND (ip_hash IS NOT NULL OR ip_hash_prev IS NOT NULL OR ua_hash IS NOT NULL OR load_ip_hash IS NOT NULL) LIMIT ?)`).bind(cutoff, limit).run();
+  return Number(r?.meta?.changes || 0);
+}
 export const pruneNonces = (db, olderThanSec) => db.prepare(`DELETE FROM adnet_nonces WHERE seen_at < ?`).bind(olderThanSec).run();
 
 export const getActiveIntegrationForSite = (db, siteId) => db.prepare(`SELECT * FROM adnet_site_integrations WHERE site_id = ? AND status = 'active' ORDER BY key_version DESC LIMIT 1`).bind(siteId).first();

@@ -23,3 +23,13 @@ What changed, where, and what is still open. Migration `0007_adnet_browser_match
 
 ## Deploy order
 Control plane first (migration, then Worker), then the sites. Older sites keep working: they send no `ip_hash_prev` or failure counts, and unsigned-token checks only apply on updated sites.
+
+## Second round
+| Item | What changed |
+|---|---|
+| Site key by hand | The key is applied to the site's running Worker when it is made, revoked, relinked or the ads site is approved or disabled (`worker/adnet/site-push.js`, see ADNET_AUTOMATION.md) |
+| Lost events | A signed call that failed on our side gets its nonce back, so the site retries the same request (3 attempts, 0.3 s and 1.2 s apart, in the background). A retry refused as a replay means the first attempt arrived. Clicks are not retried: the visitor is already being redirected |
+| Retention | The sweep erases network and browser hashes of visits older than `retention_days` (default 180, minimum 35), 500 visits per run. Needs migration `0008_adnet_retention.sql` |
+
+Not in this change: a Cloudflare Queue and dead-letter queue (retry covers a short outage, not a long one), daily rollup tables, settings
+cache, conversions, scoped rules, partner account lifecycle, banner upload, page sync, domain verification, IP intelligence, currencies.

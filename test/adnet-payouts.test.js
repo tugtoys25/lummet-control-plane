@@ -296,3 +296,27 @@ describe('queue, exports and methods', () => {
     assert.equal(await repo.getMfa(t.ads, t.partner.id), null); assert.ok(await t.profile());
   });
 });
+
+describe('credits', () => {
+  test('a credit adjustment can be paid out: it becomes a payable earning, and the ledger still reconciles', async () => {
+    const t = await ready({ visits: 0, min: '0.05' });
+    assert.equal((await t.staff('POST', '/api/platform/ads/payouts/adjust', { json: { partner_id: t.partner.id, direction: 'credit', amount: '1.00', reason: 'Goodwill credit for a lost campaign' } })).status, 200);
+    assert.equal((await t.bal()).available, 1000000);
+    assert.deepEqual(await repo.payableNow(t.ads, t.partner.id), { micro: 1000000, count: 1 }, 'the credit is payable');
+    assert.equal((await repo.reconcile(t.ads)).ok, true, 'the credit is not counted twice');
+    const p = await fullFlow(t);
+    assert.equal(p.amount_micro, 1000000); assert.equal(p.item_count, 1);
+    const b = await t.bal(); assert.deepEqual([b.available, b.in_payout], [0, 1000000]);
+    assert.equal((await repo.reconcile(t.ads)).ok, true);
+    // rejecting the payout gives the credit back as payable money
+    assert.equal((await t.act(p.id, 'reject', { reason: 'Details need checking' })).status, 200);
+    assert.deepEqual(await repo.payableNow(t.ads, t.partner.id), { micro: 1000000, count: 1 });
+    assert.equal((await repo.reconcile(t.ads)).ok, true);
+  });
+  test('a debit is not an earning: it only lowers what a payout may cover', async () => {
+    const t = await ready({ visits: 10, min: '0.05' });
+    assert.equal((await t.staff('POST', '/api/platform/ads/payouts/adjust', { json: { partner_id: t.partner.id, direction: 'debit', amount: '0.02', reason: 'Correction for a duplicate' } })).status, 200);
+    assert.equal((await t.ads.prepare(`SELECT COUNT(*) AS n FROM adnet_earnings WHERE visit_id LIKE 'adj:%'`).first()).n, 0);
+    assert.equal((await repo.reconcile(t.ads)).ok, true);
+  });
+});

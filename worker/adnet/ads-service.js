@@ -7,13 +7,19 @@ import { resolveRate } from "./rates.js";
 import * as money from "../repositories/adnet-money.js";
 import { sweepMoney } from "./earnings.js";
 import { verifyVisit, sweepVerification, clickSignals, geoReason, ENGAGEMENT_WINDOW_MS } from "./verification.js";
-import { verifyRequest, readToken, makeToken, integrationSecret, hmacHex, dayHashInput, DEVICES, referrerHost, CODE_RE } from "./protocol.js";
+import { parseSql } from "./time.js";
+import { verifyRequest, readToken, makeToken, integrationSecret, hmacHex, sha256Hex, dayHashInput, prevDayHashInput, DEVICES, referrerHost, CODE_RE } from "./protocol.js";
 
 const CONTINENTS = new Set(["AF", "AN", "AS", "EU", "NA", "OC", "SA"]);
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 const cc = (v) => (/^[A-Za-z][A-Za-z0-9]$/.test(String(v ?? "")) ? String(v).toUpperCase() : null); // T1 = Tor, XX = unknown (Cloudflare)
 const int = (v, lo, hi) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Math.trunc(Number(v)))) : lo);
 const continent = (v) => (CONTINENTS.has(String(v ?? "").toUpperCase()) ? String(v).toUpperCase() : null);
+/** What the browser may claim is bounded by the server's clock: visible time cannot exceed the time since the click (plus a little slack for clock and network delay), and a further page view needs at least PAGE_GAP_MS since the last one. */
+export const TIME_SLACK_MS = 3000;
+export const PAGE_GAP_MS = 2000;
+export const plausibleVisibleMs = (claimedMs, clickedAtMs, nowMs) => Math.max(0, Math.min(claimedMs, nowMs - clickedAtMs + TIME_SLACK_MS));
+export const pagesAllowed = (landedAtMs, nowMs) => 1 + Math.floor(Math.max(0, nowMs - landedAtMs) / PAGE_GAP_MS);
 const today = (now = new Date()) => now.toISOString().slice(0, 10);
 
 /** Step 1 of the blueprint's verification order: eligible at click. Returns null when eligible, otherwise a reason code. */
@@ -49,7 +55,8 @@ async function registerVisit(db, ctx, x) {
   // The rate is locked now, at click time, and stored on the visit: later rate edits never change history. A rejected visit earns nothing.
   const rate = geo ? { amountMicro: 0, ruleId: "none", reason: geo } : await resolveRate(db, { partnerId: ctx.partner_id, campaignId: ctx.campaign_id, country });
   await repo.insertVisit(db, { id, rateMicro: rate.amountMicro, rateRule: rate.ruleId, rateReason: rate.reason, linkId: ctx.link_id, partnerId: ctx.partner_id, campaignId: ctx.campaign_id, siteId: ctx.site_id, destinationPath: ctx.page_path, country, continent: cont,
-    referrerHost: x.referrer ? referrerHost(x.referrer) : null, device: DEVICES(x.ua), ipHash: x.ipHash && /^[0-9a-f]{64}$/.test(x.ipHash) ? x.ipHash : null,
+    referrerHost: x.referrer ? referrerHost(x.referrer) : null, device: DEVICES(x.ua), ipHash: x.ipHash && /^[0-9a-f]{64}$/.test(x.ipHash) ? x.ipHash : null, ipHashPrev: x.ipHashPrev && /^[0-9a-f]{64}$/.test(x.ipHashPrev) ? x.ipHashPrev : null,
+    uaHash: String(x.ua || "").trim() ? (await sha256Hex(String(x.ua).slice(0, 300))).slice(0, 16) : null,
     asn: Number.isInteger(Number(x.asn)) && Number(x.asn) > 0 ? Number(x.asn) : null, botScore: x.botScore == null || x.botScore === "" || !Number.isFinite(Number(x.botScore)) ? null : int(x.botScore, 1, 99),
     signals: signals.join(",") || null, status: geo ? "rejected" : "new", reason: geo });
   return { id, geo };
@@ -61,7 +68,7 @@ export async function handleClick(env, db, ver, body) {
   const ctx = CODE_RE.test(code) ? await repo.getClickContext(db, code) : null;
   const reason = !(await moduleOn(db)) ? "module_off" : !ctx || ctx.site_id !== ver.integration.site_id ? "unknown_link" : ineligibleReason(ctx, { via: "site" }) || (await agreementReason(db, ctx.partner_id));
   if (reason) return json({ success: true, eligible: false, reason, destination: "/" });
-  const v = await registerVisit(db, ctx, { country: body.country, continent: body.continent, ipHash: body.ip_hash, ua: body.ua, referrer: body.referrer, asn: body.asn, botScore: body.bot_score, verifiedBot: body.verified_bot === true, prefetch: body.prefetch === true });
+  const v = await registerVisit(db, ctx, { country: body.country, continent: body.continent, ipHash: body.ip_hash, ipHashPrev: body.ip_hash_prev, ua: body.ua, referrer: body.referrer, asn: body.asn, botScore: body.bot_score, verifiedBot: body.verified_bot === true, prefetch: body.prefetch === true });
   if (v.geo) return json({ success: true, eligible: false, reason: v.geo, destination: "/" });
   return json({ success: true, eligible: true, destination: ctx.page_path, token: await makeToken({ visitId: v.id, integrationId: ver.integration.id, secret: ver.secret }) });
 }
@@ -91,10 +98,11 @@ export async function handleEvent(env, db, ver, body) {
     if (!visit.landed_at) landed = await repo.markLanded(db, visit.id, visit.site_id);
     await repo.addLoads(db, visit.id, loads, body.ip_hash && /^[0-9a-f]{64}$/.test(body.ip_hash) ? body.ip_hash : null);
   }
+  const nowMs = Date.now(), clickedMs = parseSql(visit.clicked_at), landedMs = visit.landed_at ? parseSql(visit.landed_at) : nowMs;
   const eng = raw.filter((e) => e.t === "engage");
-  if (eng.length) await repo.raiseEngagement(db, visit.id, { visibleMs: Math.max(...eng.map((e) => int(e.visible_ms, 0, ENGAGEMENT_WINDOW_MS))), scrollPct: Math.max(...eng.map((e) => int(e.scroll_pct, 0, 100))), interactions: Math.max(...eng.map((e) => int(e.interactions, 0, 200))) });
+  if (eng.length) await repo.raiseEngagement(db, visit.id, { visibleMs: plausibleVisibleMs(Math.max(...eng.map((e) => int(e.visible_ms, 0, ENGAGEMENT_WINDOW_MS))), clickedMs, nowMs), scrollPct: Math.max(...eng.map((e) => int(e.scroll_pct, 0, 100))), interactions: Math.max(...eng.map((e) => int(e.interactions, 0, 200))) });
   const pv = raw.filter((e) => e.t === "pv").length;
-  if (pv) await repo.addPageViews(db, visit.id, pv);
+  if (pv) await repo.addPageViews(db, visit.id, pv, pagesAllowed(landedMs, nowMs));
   const verdict = await verifyVisit(db, visit.id, { final: false });
   return json({ success: true, landed, status: verdict.status ?? visit.status });
 }
@@ -102,7 +110,9 @@ export async function handleEvent(env, db, ver, body) {
 /** POST /v1/heartbeat: the site says which template version it runs, so staff can see which sites are connected and current. */
 export async function handleHeartbeat(env, db, ver, body) {
   const v = String(body?.template_version ?? "").slice(0, 40);
-  await repo.touchIntegration(db, ver.integration.id, /^[\w.+-]*$/.test(v) ? v : null, null);
+  // The site counts calls to us that failed since its last heartbeat (see the tenant's takeFailures); staff see it next to the key.
+  const failed = int(body?.failed_calls, 0, 1000000), why = String(body?.last_failure ?? "").replace(/[^\w:./ -]/g, "").slice(0, 60);
+  await repo.touchIntegration(db, ver.integration.id, /^[\w.+-]*$/.test(v) ? v : null, failed ? `${failed} call(s) from the site to lummet-ads failed since the last check${why ? `; last: ${why}` : ""}` : null);
   return json({ success: true, site_status: ver.integration.site_status });
 }
 
@@ -130,10 +140,10 @@ export async function handleReservedRedirect(env, db, request, host, code) {
   const integration = ctx && (await moduleOn(db)) && !ineligibleReason({ ...ctx, domain_status: domain.status }, { via: "reserved" }) && !(await agreementReason(db, ctx.partner_id)) ? await repo.getActiveIntegrationForSite(db, ctx.site_id) : null;
   if (!integration) return new Response(null, { status: 302, headers: { Location: siteRoot, "cache-control": "no-store" } });
   const secret = await integrationSecret(env, integration);
-  const ipHash = ip ? await hmacHex(secret, dayHashInput(ip)) : null;
+  const ipHash = ip ? await hmacHex(secret, dayHashInput(ip)) : null, ipHashPrev = ip ? await hmacHex(secret, prevDayHashInput(ip)) : null;
   const cf = request.cf || {};
   const hd = (n) => request.headers.get(n) || "";
-  const v = await registerVisit(db, ctx, { country: cf.country, continent: cf.continent, ipHash, ua: hd("User-Agent"), referrer: hd("Referer"), asn: cf.asn, botScore: cf.botManagement?.score, verifiedBot: cf.botManagement?.verifiedBot === true,
+  const v = await registerVisit(db, ctx, { country: cf.country, continent: cf.continent, ipHash, ipHashPrev, ua: hd("User-Agent"), referrer: hd("Referer"), asn: cf.asn, botScore: cf.botManagement?.score, verifiedBot: cf.botManagement?.verifiedBot === true,
     prefetch: /prefetch|prerender/i.test(`${hd("Sec-Purpose")} ${hd("Purpose")} ${hd("X-Purpose")}`) || hd("X-Moz") === "prefetch" });
   if (v.geo) return new Response(null, { status: 302, headers: { Location: siteRoot, "cache-control": "no-store" } });
   const token = await makeToken({ visitId: v.id, integrationId: integration.id, secret });

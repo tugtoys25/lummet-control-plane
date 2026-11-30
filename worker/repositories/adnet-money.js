@@ -184,7 +184,7 @@ export const listPartnerEarnings = (db, partnerId, states) => rows(db.prepare(`S
 /** Other partners' earnings for the same network on the same site since `since` that arrived earlier than this visit. */
 export const earlierEarningsFromNetwork = (db, v, sinceStr) => rows(db.prepare(
   `SELECT e.visit_id, e.state, e.partner_id, e.amount_micro, e.counter_keys, e.campaign_id FROM adnet_earnings e JOIN adnet_visits o ON o.id = e.visit_id
-   WHERE o.site_id = ? AND o.ip_hash = ? AND e.partner_id != ? AND e.state IN ('pending', 'approved') AND e.amount_micro > 0 AND o.clicked_at >= ? AND o.rowid < (SELECT rowid FROM adnet_visits WHERE id = ?)`).bind(v.site_id, v.ip_hash, v.partner_id, sinceStr, v.id));
+   WHERE o.site_id = ? AND (o.ip_hash = ? OR o.ip_hash = ?) AND e.partner_id != ? AND e.state IN ('pending', 'approved') AND e.amount_micro > 0 AND o.clicked_at >= ? AND o.rowid < (SELECT rowid FROM adnet_visits WHERE id = ?)`).bind(v.site_id, v.ip_hash, v.ip_hash_prev || v.ip_hash, v.partner_id, sinceStr, v.id));
 
 // ---------- balances and ledger views
 export async function balances(db, partnerId) {

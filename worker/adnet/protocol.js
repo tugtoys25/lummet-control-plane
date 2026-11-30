@@ -88,4 +88,19 @@ export function validDestinationPath(p) {
 
 export const DEVICES = (ua) => { const u = String(ua || ""); return /ipad|tablet/i.test(u) ? "tablet" : /mobi|android|iphone/i.test(u) ? "mobile" : u ? "desktop" : "unknown"; };
 export const referrerHost = (r) => { try { return new URL(String(r)).hostname.slice(0, 100) || null; } catch (_) { return null; } };
-export const dayHashInput = (ip, now = new Date()) => `${ip}|${now.toISOString().slice(0, 10)}`;
+/**
+ * The network a visitor is on, as text. IPv4: the address. IPv6: the /64 (the first four groups), because one household or phone gets a whole /64
+ * and rotates addresses inside it, so the full address would never repeat. Sites use the same function (tenant worker/ads/integration.js).
+ */
+export function ipKey(ip) {
+  const s = String(ip || "").trim().toLowerCase().replace(/^\[|\]$/g, "").split("%")[0];
+  if (!s.includes(":")) return s;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(s); if (mapped) return mapped[1];
+  const [head, tail = null] = s.split("::");
+  const a = head ? head.split(":") : [], b = tail === null ? [] : tail ? tail.split(":") : [];
+  const groups = tail === null ? a : [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill("0"), ...b];
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "") || "0").join(":")}::/64`;
+}
+/** What is hashed for the day's network hash. `now` shifted back a day gives the previous day's input for the same visitor. */
+export const dayHashInput = (ip, now = new Date()) => `${ipKey(ip)}|${now.toISOString().slice(0, 10)}`;
+export const prevDayHashInput = (ip, now = new Date()) => dayHashInput(ip, new Date(now.getTime() - 86400000));

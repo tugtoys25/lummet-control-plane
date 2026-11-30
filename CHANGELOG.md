@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.14.1 — Partner Ads sites: link add/remove, Connect, key explained
+- Sites: explicit **Add / Remove link** (re-linking after a removal works; "add" with no choice is refused instead of silently unlinking). A site typed in by address is linked automatically when exactly one Lummet site has that address.
+- **Connect automatically**: one button links by address if needed, makes the key and applies it to the site's Worker. Linking an approved site, or approving a linked one, does the same by itself. A key that cannot be applied is revoked again, so none is left unseen.
+- Connection checklist on the site page, a plain explanation of what the key is for, copyable wrapping key page, manual steps kept as the alternative. No migration; the API keeps its old behaviour for callers that send no `intent`.
+
 ## 2.14.0 — Partner Ads phase 6
 - Email notices (off by default), earnings and payout-threshold notices, Excel downloads, period reports, load test, restore drill. Migration `migrations-ads/0006`.
 

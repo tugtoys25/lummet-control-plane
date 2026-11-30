@@ -2,14 +2,14 @@
 // forms under /platform/ads/..., the same actions as JSON under /api/platform/ads/... (a form post or a JSON body, same checks).
 //
 //   sites        GET sites | POST sites | GET sites/:id | POST sites/:id/{consent,status,integrations,pages,creatives}
+//                POST sites/:id/link {tenant_id, intent: add|remove} | sites/:id/connect (link by address if needed, make the key, apply it)
 //                POST sites/:id/integrations/:iid/revoke | pages/:pid/status | creatives/:cid/status        (adnet_sites read / update)
 //   domains      GET domains | POST domains | POST domains/:id/status                                       (adnet_domains read / update)
 //   campaigns    GET campaigns | GET campaigns/:id | POST campaigns/:id/decision                            (adnet_campaigns read / update)
 import { hasPermission } from "../rbac.js";
-import { encryptSecret, aadFor, generateSecret } from "../crypto.js";
-import { adsKeyEnv } from "./key.js";
 import { syncAdsKeyToTenant, describePush } from "./site-push.js";
-import { platformSites, platformSite, linkAdsSite } from "../repositories/adnet-pickers.js";
+import { platformSites, platformSite, platformSitesByHost, adsSitesForTenant, linkAdsSite } from "../repositories/adnet-pickers.js";
+import { createKey, ensureKeyApplied, describeConnect, connectionSteps } from "./site-connect.js";
 import { adsDb, SETTING_DEFAULTS, REASON_MAX } from "./config.js";
 import { validDestinationPath } from "./protocol.js";
 import { normalizeChannelUrl } from "./validate.js";
@@ -72,9 +72,13 @@ export async function handleAdnetSitesRoute(ctx) {
       const name = clean(body.name || linked?.name, 80);
       if (name.length < 2 || !HOST.test(host)) return done("/platform/ads/sites", false, "name_and_host_required");
       const id = crypto.randomUUID();
-      const ok = await repo.createSite(db, { id, tenantId: clean(body.tenant_id, 64) || null, name, host }, a0);
+      // A site typed in by address is linked on its own when exactly one Lummet site has that address (staff can remove the link).
+      const matches = clean(body.tenant_id, 64) ? [] : await platformSitesByHost(env, host);
+      const auto = matches.length === 1 ? matches[0] : null;
+      const ok = await repo.createSite(db, { id, tenantId: clean(body.tenant_id, 64) || auto?.tenant_id || null, name, host }, a0);
       await audit("adnet_site", id, "create", ok, ok ? 200 : 409);
-      return ok ? done(`/platform/ads/sites/${id}`, true, "Site added", { id }) : done("/platform/ads/sites", false, "host_already_added", { status: 409 });
+      if (ok && auto) await audit("adnet_site", id, "link_auto", true, 200);
+      return ok ? done(`/platform/ads/sites/${id}`, true, auto ? `Site added and linked to the Lummet site ${auto.name} (same address).` : "Site added", { id, auto_linked: auto ? auto.tenant_id : null }) : done("/platform/ads/sites", false, "host_already_added", { status: 409 });
     }
     if (!ID.test(a || "")) return null;
     const site = await repo.getSite(db, a);
@@ -82,23 +86,51 @@ export async function handleAdnetSitesRoute(ctx) {
     const home = `/platform/ads/sites/${a}`;
     if (!b && method === "GET") {
       if (!(await can("read"))) return deny();
-      const [integrations, pages, creatives] = await Promise.all([repo.listIntegrations(db, a), repo.listPages(db, a), repo.listCreatives(db, a)]);
-      return isApi ? json({ success: true, data: { site, integrations, pages, creatives } }) : html(await renderSite(env, admin, { platform: await platformSites(env), site, integrations, pages, creatives, canEdit: await can("update"), baseUrl: settings.ads_base_url, flash }));
+      const [integrations, pages, creatives, platform] = await Promise.all([repo.listIntegrations(db, a), repo.listPages(db, a), repo.listCreatives(db, a), platformSites(env)]);
+      const match = site.tenant_id ? [] : await platformSitesByHost(env, site.host);
+      const lummetSite = site.tenant_id ? platform.find((p) => String(p.tenant_id) === String(site.tenant_id)) || null : null;
+      const connection = connectionSteps({ site, integrations, baseUrl: settings.ads_base_url, lummetSite, match });
+      const shared = site.tenant_id ? await adsSitesForTenant(db, site.tenant_id, a) : [];
+      return isApi ? json({ success: true, data: { site, integrations, pages, creatives, connection, lummet_site: lummetSite, matches: match } }) : html(await renderSite(env, admin, { platform, site, integrations, pages, creatives, canEdit: await can("update"), baseUrl: settings.ads_base_url, flash, connection, match, lummetSite, shared }));
     }
     if (method !== "POST" || !b) return null;
     if (!(await can("update"))) return deny();
     const body = await readBody();
     if (b === "link" && !c && method === "POST") {
       if (!(await can("update"))) return deny();
-      const tenantId = clean((await readBody()).tenant_id, 64) || null;
+      // intent "add" needs a Lummet site and never unlinks by accident; intent "remove" unlinks. A call with no intent keeps the old meaning
+      // (an empty tenant_id removes the link) so existing API callers are unaffected.
+      const intent = body.intent === "add" || body.intent === "remove" ? body.intent : "";
+      const wanted = clean(body.tenant_id, 64) || null;
+      if (intent === "add" && !wanted) return done(home, false, "choose_a_lummet_site_to_link");
+      const tenantId = intent === "remove" ? null : wanted;
       if (tenantId && !(await platformSite(env, tenantId))) return done(home, false, "unknown_lummet_site");
+      if (!tenantId && !site.tenant_id) return done(home, false, "this_site_is_not_linked");
+      if (tenantId && tenantId === site.tenant_id) return done(home, true, "Already linked to that Lummet site.", { applied: true });
       await linkAdsSite(db, a, tenantId);
-      await audit("adnet_site", a, "link", true, 200);
-      // The site that was linked before loses the key, the new one gets it (when it is approved and has an active key).
+      await audit("adnet_site", a, tenantId ? "link" : "unlink", true, 200);
+      // The site that was linked before loses the key, the new one gets it (made on the spot when the site is approved and has none).
       const pushed = [];
       if (site.tenant_id && site.tenant_id !== tenantId) pushed.push(await syncAdsKeyToTenant(env, site.tenant_id));
-      if (tenantId) pushed.push(await syncAdsKeyToTenant(env, tenantId));
-      return done(home, true, tenantId ? `Linked. ${describePush(pushed[pushed.length - 1])}` : "Link removed", { applied: pushed.every((r) => r.applied) });
+      let auto = null;
+      if (tenantId) { auto = await ensureKeyApplied(env, db, a, { settings, a0, audit }); if (!auto.done && auto.reason !== "site_not_approved") pushed.push(await syncAdsKeyToTenant(env, tenantId)); }
+      const others = tenantId ? await adsSitesForTenant(db, tenantId, a) : [];
+      const note = others.length ? ` Note: ${others.map((o) => o.name).join(", ")} is also linked to that Lummet site.` : "";
+      const msg = tenantId ? `Linked. ${auto?.done ? describeConnect(auto) : auto?.reason === "site_not_approved" ? "Approve the site and the key is made and applied automatically." : describeConnect(auto || {})}${note}` : `Link removed. ${pushed.length && pushed[0].applied ? "The key was taken off that site's Worker. " : ""}You can link a Lummet site again at any time.`;
+      return done(home, true, msg, { applied: auto ? auto.done : pushed.every((r) => r.applied), connect: auto });
+    }
+    if (b === "connect" && !c && method === "POST") {
+      if (!(await can("update"))) return deny();
+      let linkedNow = null;
+      if (!site.tenant_id) {
+        const matches = await platformSitesByHost(env, site.host);
+        if (matches.length !== 1) return done(home, false, matches.length ? "several_lummet_sites_match_choose_one" : "no_lummet_site_has_this_address_link_one_or_use_the_manual_steps", { status: 409 });
+        await linkAdsSite(db, a, matches[0].tenant_id); await audit("adnet_site", a, "link_auto", true, 200); linkedNow = matches[0];
+      }
+      const r = await ensureKeyApplied(env, db, a, { settings, a0, audit });
+      await audit("adnet_site", a, r.done ? "connect" : "connect_incomplete", r.done, r.done ? 200 : 202);
+      const msg = `${linkedNow ? `Linked to ${linkedNow.name}. ` : ""}${describeConnect(r)}`;
+      return isApi ? json({ success: true, connected: r.done, linked: linkedNow ? linkedNow.tenant_id : site.tenant_id, made_key: !!r.made, note: msg }) : back(home, msg, r.done ? "success" : "error");
     }
     if (b === "consent" && !c) {
       const note = clean(body.note, 300);
@@ -113,13 +145,15 @@ export async function handleAdnetSitesRoute(ctx) {
       if (to === "approved" && !site.owner_consent_at) return done(home, false, "record_owner_consent_first", { status: 409 });
       const ok = await repo.changeSiteStatus(db, { id: a, from: site.status, to, reason: clean(body.reason, REASON_MAX), actorId: admin.id, requestId });
       await audit("adnet_site", a, to, ok, ok ? 200 : 409);
-      const pushed = ok && site.tenant_id ? await syncAdsKeyToTenant(env, site.tenant_id) : null;
-      return ok ? done(home, true, `Site is now ${to}${pushed ? `. ${describePush(pushed)}` : ""}`, pushed ? { applied: pushed.applied } : {}) : done(home, false, "status_changed_meanwhile", { status: 409 });
+      const auto = ok && to === "approved" && site.tenant_id ? await ensureKeyApplied(env, db, a, { settings, a0, audit }) : null;
+      const pushed = ok && site.tenant_id && !auto ? await syncAdsKeyToTenant(env, site.tenant_id) : null;
+      const tail = auto ? `. ${describeConnect(auto)}` : pushed ? `. ${describePush(pushed)}` : "";
+      return ok ? done(home, true, `Site is now ${to}${tail}`, auto ? { applied: auto.done, connect: auto } : pushed ? { applied: pushed.applied } : {}) : done(home, false, "status_changed_meanwhile", { status: 409 });
     }
     if (b === "integrations" && !c) {
-      const secret = generateSecret(); const id = crypto.randomUUID(); const keyVersion = await repo.nextKeyVersion(db, a);
-      let enc; try { enc = await encryptSecret(adsKeyEnv(env), secret, aadFor("adnet_site_integrations", id, "secret_enc")); } catch (_) { return done(home, false, "encryption_key_not_configured", { status: 500 }); }
-      await repo.createIntegration(db, { id, siteId: a, keyVersion, secretEnc: enc.encryptedSecret, secretIv: enc.secretIv }, a0);
+      const key = await createKey(env, db, a, a0);
+      if (!key.ok) return done(home, false, key.error, { status: 500 });
+      const { id, secret, keyVersion } = key;
       await audit("adnet_site", a, "integration_create", true, 200);
       const push = await syncAdsKeyToTenant(env, site.tenant_id);   // the new key is on the site's Worker before staff leave this page
       await audit("adnet_site", a, push.applied ? "key_applied_to_site" : "key_not_applied_to_site", push.applied, push.applied ? 200 : 202);

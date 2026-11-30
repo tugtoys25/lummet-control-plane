@@ -48,12 +48,15 @@ prepare, migrate (restore point first), deploy lummet-ads, set the key on both W
 - Sites hosted outside Lummet (not linked to a Lummet site): set `ADS_BASE_URL`, `ADS_INTEGRATION_ID`, `ADS_SECRET` by hand.
 
 ## Managed sites get their key automatically
-Partner Ads > Sites: pick the Lummet site when adding it (or **Save link** on an existing one), record consent, approve, set
-`ads_base_url`, then **Make a new key**. The key is put on the site's running Worker at once (ADS_BASE_URL, ADS_INTEGRATION_ID and
-ADS_SECRET, through Cloudflare's secrets endpoint, in the account the site runs on, including a customer's own account). No redeploy.
+**What the key is.** The ads key is a site's password to lummet-ads. Every click and page-load the site reports is signed with it, which is how fake traffic is kept out. Each site has its own key; the secret half is stored encrypted and shown once.
 
-The same happens when a key is revoked (the next active key replaces it, otherwise the three secrets are removed), when the ads site is
-disabled or approved, and when the link to a Lummet site changes (the site that was linked loses the key). Every deployment still carries
+**The short way (Partner Ads > Sites > the site > Connection).** The page shows a checklist (owner consent, approved, linked to a Lummet site, `ads_base_url` set, key made and applied, site reporting) and one button, **Connect automatically**. It links the site by address if exactly one Lummet site has that address, makes the key, and puts it on the site's running Worker (ADS_BASE_URL, ADS_INTEGRATION_ID, ADS_SECRET, through Cloudflare's secrets endpoint, in the account the site runs on, including a customer's own). No redeploy, nothing to copy.
+
+**It also happens by itself:** adding a site whose address matches exactly one Lummet site links it; linking an approved site, or approving a linked one, makes and applies a key when there is none. A key is made automatically only when it can be applied at once (site approved, linked, deployed, `ads_base_url` set). If applying fails, the key made for that attempt is revoked again, so no key whose secret nobody saw is left behind, and the page says why.
+
+**Link: add and remove.** Linked: **Remove link** takes the key off that Worker (the key itself stays and is reused if you link again); **Change link** moves it to another Lummet site. Not linked: **Link site** (or the one-tap suggestion when an address matches). Choosing "add" without a site is refused; it never unlinks by accident. A site hosted outside Lummet stays manual: **Make a new key (set by hand)** shows the secret once and the `wrangler` commands as the alternative.
+
+The same happens when a key is revoked (the next active key replaces it, otherwise the three secrets are removed), when the ads site is disabled, and when the link changes (the site that was linked loses the key). Every deployment still carries
 the same three settings, so the two paths agree.
 
 The page says what happened. If the push could not be made (Cloudflare error, site not deployed yet, no link), the key is still saved

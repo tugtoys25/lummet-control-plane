@@ -21,6 +21,16 @@ export const platformSites = (env) => all(env.LUMMET_DB, `${PLATFORM_SITE} ORDER
 export const platformSite = (env, tenantId) => env.LUMMET_DB.prepare(`${PLATFORM_SITE} AND tenant_id = ?`).bind(tenantId).first();
 /** The Lummet site row behind a tenant id, whole: the key push needs its status, domain and hosting. */
 export const platformSiteByTenant = (env, tenantId) => env.LUMMET_DB.prepare(`SELECT * FROM sites WHERE tenant_id = ? AND deleted_at IS NULL LIMIT 1`).bind(tenantId).first();
+/** Lummet sites whose primary domain, or any live domain, is this host (with or without www.). More than one match means staff must choose. */
+export const platformSitesByHost = (env, host) => {
+  const h = String(host || "").trim().toLowerCase().replace(/^www\./, "");
+  if (!h) return Promise.resolve([]);
+  return all(env.LUMMET_DB, `SELECT tenant_id, name, host FROM (${PLATFORM_SITE}) WHERE lower(host) IN (?, ?) OR tenant_id IN (
+      SELECT s2.tenant_id FROM sites s2 JOIN domains d ON d.site_id = s2.id WHERE s2.tenant_id IS NOT NULL AND s2.deleted_at IS NULL AND d.removed_at IS NULL AND lower(d.hostname) IN (?, ?))
+    ORDER BY name COLLATE NOCASE LIMIT 10`, h, `www.${h}`, h, `www.${h}`);
+};
+/** Other ads sites already linked to this Lummet site: a key would be ambiguous between them, so staff are told. */
+export const adsSitesForTenant = (db, tenantId, exceptId) => all(db, `SELECT id, name, host FROM adnet_sites WHERE tenant_id = ? AND id != ? ORDER BY name COLLATE NOCASE LIMIT 5`, tenantId, exceptId || "");
 export const linkAdsSite = (db, id, tenantId) => db.prepare(`UPDATE adnet_sites SET tenant_id = ? WHERE id = ?`).bind(tenantId, id).run();
 
 /** The newest active key of an approved ads site linked to this tenant, plus the lummet-ads address. */

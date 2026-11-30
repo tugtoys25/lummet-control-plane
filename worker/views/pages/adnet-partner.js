@@ -4,6 +4,7 @@ import { wrap } from "./adnet-partner-campaigns.js";
 import { countrySelect } from "./adnet-pickers.js";
 import { CONTACT_CSS, phoneField, contactField, termsField, contactScript } from "./adnet-contact-fields.js";
 import { nonceToken } from "../../csp.js";
+import { PRIVACY_URL, TERMS_URL } from "../../adnet/legal-links.js";
 import { CHANNEL_KINDS, MAX_CHANNELS, PASSWORD_MIN } from "../../adnet/validate.js";
 
 const h = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -55,8 +56,8 @@ export function renderRegister({ values = {}, errors = {}, flashMessage = null, 
   return renderAuthShell({ title: "Partner sign-up", bodyHtml: body });
 }
 
-export function renderPublicTerms({ version, legalOn }) {
-  const links = legalOn ? `<p><a href="/legal/terms">Lummet terms of service</a> and <a href="/legal/privacy">privacy notice</a>.</p>` : "";
+export function renderPublicTerms({ version }) {
+  const links = `<p><a href="${TERMS_URL}">Lummet terms of service</a> and <a href="${PRIVACY_URL}">privacy notice</a>.</p>`;
   const body = version
     ? `<h1>${h(version.title)}</h1><p class="auth-sub">Standard partner terms, version ${h(version.version)}.</p><div style="white-space:pre-wrap;overflow-wrap:anywhere">${h(version.body)}</div>`
     : `<h1>Partner Ads terms</h1><p class="auth-sub">The partner terms have not been published yet. Contact us before you apply if you need to read them first.</p>`;

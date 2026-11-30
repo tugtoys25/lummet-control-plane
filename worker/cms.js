@@ -13,7 +13,7 @@ import { getCmsResourceConfig } from "./cms-resources.js";
 import * as adSliderRepo from "./repositories/ad-slider.js";
 import * as slotsRepo from "./repositories/banner-slots.js";
 import * as railsRepo from "./repositories/home-rails.js";
-import { checkRailForm } from "./home-rails.js";
+import { prepareRailValues } from "./home-rails.js";
 
 function isUniqueConstraintError(err) {
   return /UNIQUE constraint failed/i.test(String(err?.message || err));
@@ -79,8 +79,11 @@ function writableFields(config) {
 }
 
 /** Resource-specific checks that need the database (a config opts in with `beforeSave`). Normalises `values` in place. */
-async function beforeSave(env, config, values) {
-  if (config.beforeSave === "rail") return checkRailForm(values, { sectionKeyExists: (k) => railsRepo.sectionKeyExists(env, k) });
+async function beforeSave(env, config, values, id = null) {
+  if (config.beforeSave === "rail") {
+    const existingKey = id ? await railsRepo.railKeyOf(env, id) : "";
+    return prepareRailValues(values, { existingKey, taken: (k) => railsRepo.keyTaken(env, k) });
+  }
   return { ok: true };
 }
 
@@ -88,7 +91,7 @@ function validateAndCoerce(config, form) {
   const values = {};
   for (const field of writableFields(config)) {
     const raw = form[field.name];
-    if (field.required && (raw === undefined || String(raw).trim() === "")) {
+    if (field.required && !field.hidden && (raw === undefined || String(raw).trim() === "")) {
       return { ok: false, status: 422, error: "validation_error", message: `${field.label} is required.` };
     }
     values[field.name] = coerceValue(field, raw);
@@ -129,7 +132,7 @@ export async function updateCmsRecord(env, resourceKey, id, form) {
 
   const validated = validateAndCoerce(config, form);
   if (!validated.ok) return validated;
-  const checked = await beforeSave(env, config, validated.values);
+  const checked = await beforeSave(env, config, validated.values, id);
   if (!checked.ok) return checked;
   // A section whose key is renamed keeps its place in a rail and its banners.
   const oldKey = resourceKey === "homepage_sections" ? await railsRepo.sectionKeyById(env, id).catch(() => null) : null;

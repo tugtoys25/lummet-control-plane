@@ -8,7 +8,7 @@ import { createTestDb, applyMigrations } from './support/d1-shim.js';
 import { seedFixtures, FIXTURE_PASSWORDS } from './support/fixtures.js';
 import { authenticateAdmin } from '../worker/auth.js';
 import { createAssets, get } from './support/public-env.js';
-import { normalizeRailKey, validateRailItems, applyRails, checkRailForm } from '../worker/home-rails.js';
+import { normalizeRailKey, validateRailItems, applyRails, prepareRailValues } from '../worker/home-rails.js';
 import { RAIL_ITEMS_CLIENT, SECTION_RAIL_CLIENT } from '../worker/views/pages/rail-client.js';
 import * as adSlider from '../worker/repositories/ad-slider.js';
 
@@ -55,10 +55,15 @@ describe('logic', () => {
     const out = applyRails([sec('r'), sec('x')], [{ rail_key: 'r', title: 'R', keys: ['x'], show_arrows: 'no', show_chips: 'yes' }]);
     assert.equal(out[1].key, 'rail-r'); assert.equal(out[1].show_arrows, false); assert.equal(out[1].show_chips, false);
   });
-  test('form check: key normalised, not a section key, not reserved; options fall back', async () => {
-    const values = { rail_key: 'My Rail', panel_width: 'huge', position: 'x', show_arrows: 'maybe', show_chips: 'no' };
-    assert.ok((await checkRailForm(values, { sectionKeyExists: async () => false })).ok); assert.deepEqual([values.rail_key, values.panel_width, values.position, values.show_arrows, values.show_chips], ['my-rail', 'wide', 'first_member', 'yes', 'no']);
-    assert.match((await checkRailForm({ rail_key: 'brands' }, { sectionKeyExists: async (k) => k === 'brands' })).message, /already used/); assert.equal((await checkRailForm({ rail_key: 'hero' }, { sectionKeyExists: async () => false })).ok, false); assert.equal((await checkRailForm({ rail_key: '--' }, { sectionKeyExists: async () => false })).ok, false);
+  test('the rail key is made from the title, made unique, never typed; options fall back to safe values', async () => {
+    const taken = new Set(['stats', 'more-to-read']); const t = async (k) => taken.has(k);
+    const v = { title: ' More To Read! ', panel_width: 'huge', position: 'x', show_arrows: 'maybe', show_chips: 'no', status: 'whatever' };
+    assert.ok((await prepareRailValues(v, { taken: t })).ok); assert.deepEqual([v.rail_key, v.panel_width, v.position, v.show_arrows, v.show_chips, v.status], ['more-to-read-2', 'wide', 'first_member', 'yes', 'no', 'draft']);
+    const w = { title: 'Stats' }; await prepareRailValues(w, { taken: t }); assert.equal(w.rail_key, 'stats-2', 'never the key of a homepage section');
+    const r = { title: 'Hero' }; await prepareRailValues(r, { taken: async () => false }); assert.equal(r.rail_key, 'hero-2', 'never a reserved id');
+    const n = { title: '★★★' }; await prepareRailValues(n, { taken: async () => false }); assert.equal(n.rail_key, 'rail', 'a title without letters still gets a key');
+    const e = { title: 'A brand new title', rail_key: 'typed-by-someone' }; await prepareRailValues(e, { existingKey: 'original-key', taken: t }); assert.equal(e.rail_key, 'original-key', 'editing never changes the key');
+    assert.equal((await prepareRailValues({ title: '   ' }, { taken: t })).ok, false);
   });
 });
 
@@ -99,7 +104,7 @@ describe('public homepage', () => {
     const html = await home(env);
     const above = html.indexOf('AboveRail headline'), strip = html.indexOf('data-rail-track'), inPanel = html.indexOf('InPanel headline'), a = html.indexOf('id="aa"'), below = html.indexOf('BelowRail headline'), lastPanelEnd = html.indexOf('</section>', html.indexOf('id="bb"'));
     assert.ok(above > 0 && above < html.indexOf('<section class="rail'), 'above the strip'); assert.ok(a < inPanel && inPanel < html.indexOf('id="bb"'), 'after Alpha, inside its panel'); assert.ok(below > lastPanelEnd, 'below the strip');
-    assert.match(html.slice(html.indexOf('data-rail-track')), /banner-bg-wrap">\s*<div class="ad-bg">[\s\S]*id="bb"/);
+    assert.match(html.slice(html.indexOf('data-rail-track')), /banner-bg-wrap bg-tone-light">\s*<div class="ad-bg ad-bg--light">[\s\S]*id="bb"/);
   });
   test('FAQ structured data still lists questions when the FAQ section is inside a rail', async () => {
     const { env, db } = await setup(); const faq = (await db.prepare("SELECT section_key FROM lummet_homepage_sections WHERE kind = 'faq' AND status = 'published'").first())?.section_key; assert.ok(faq, 'the fixtures seed a published FAQ section');
@@ -115,13 +120,24 @@ describe('public homepage', () => {
 });
 
 describe('staff: rails', () => {
-  test('menu entry; create through the form (key normalised); a key that is already a section is refused with the reason', async () => {
+  test('menu entry; create with just a title: key made automatically, new rail opens on its own page; no key field in the form', async () => {
     const { db, call } = await setup();
     assert.match(await (await call('GET', '/cms/homepage_sections')).text(), /Homepage rails/);
-    const ok = await call('POST', '/cms/homepage_rails/new', { form: { rail_key: 'More To Read', title: 'More', status: 'draft', panel_width: 'half', show_arrows: 'yes', show_chips: 'yes', position: 'first_member', sort_order: '' } }); assert.equal(ok.status, 302);
-    assert.deepEqual({ ...await db.prepare("SELECT rail_key, status, panel_width FROM lummet_homepage_rails").first() }, { rail_key: 'more-to-read', status: 'draft', panel_width: 'half' });
-    const bad = await call('POST', '/cms/homepage_rails/new', { form: { rail_key: 'stats', title: 'X', status: 'draft' } }); assert.equal(bad.status, 200); assert.match(await bad.text(), /already used by a homepage section/);
-    assert.equal((await db.prepare('SELECT COUNT(*) n FROM lummet_homepage_rails').first()).n, 1);
+    const blank = await (await call('GET', '/cms/homepage_rails/new')).text(); assert.ok(!/name="rail_key"/.test(blank), 'nothing to type or look up'); assert.match(blank, /name="title"/);
+    const ok = await call('POST', '/cms/homepage_rails/new', { form: { title: 'More To Read', status: 'draft', panel_width: 'half', show_arrows: 'yes', show_chips: 'yes', position: 'first_member', sort_order: '' } }); assert.equal(ok.status, 302);
+    const row = { ...await db.prepare('SELECT id, rail_key, status, panel_width FROM lummet_homepage_rails').first() }; assert.deepEqual([row.rail_key, row.status, row.panel_width], ['more-to-read', 'draft', 'half']);
+    assert.match(ok.headers.get('location'), new RegExp(`/cms/homepage_rails/${row.id}/edit\\?flash=`)); assert.match(await (await call('GET', ok.headers.get('location'))).text(), /choose its sections below/);
+    const again = await call('POST', '/cms/homepage_rails/new', { form: { title: 'More to read', status: 'draft' } }); assert.equal(again.status, 302);
+    const stats = await call('POST', '/cms/homepage_rails/new', { form: { title: 'Stats', status: 'draft' } }); assert.equal(stats.status, 302);
+    assert.deepEqual((await db.prepare('SELECT rail_key FROM lummet_homepage_rails ORDER BY id').all()).results.map((r) => r.rail_key), ['more-to-read', 'more-to-read-2', 'stats-2']);
+    assert.equal((await call('POST', '/cms/homepage_rails/new', { form: { title: '  ', status: 'draft' } })).status, 200);
+  });
+  test('editing a rail never changes its key, so anchors and banners around it keep working', async () => {
+    const { db, call } = await setup(); const id = await rail(db, { key: 'stable', title: 'Old title', status: 'draft' });
+    await db.prepare("INSERT INTO lummet_banner_slots (ad_id, location, target, scope) VALUES (1, 'section_before', 'stable', 'home')").run();
+    const res = await call('POST', `/cms/homepage_rails/${id}/edit`, { form: { title: 'A completely new title', status: 'published', panel_width: 'third', show_arrows: 'no', show_chips: 'yes', position: 'by_order', sort_order: '5' } }); assert.equal(res.status, 302);
+    assert.deepEqual({ ...await db.prepare('SELECT rail_key, title, status, panel_width FROM lummet_homepage_rails WHERE id = ?').bind(id).first() }, { rail_key: 'stable', title: 'A completely new title', status: 'published', panel_width: 'third' });
+    assert.equal((await db.prepare("SELECT COUNT(*) n FROM lummet_banner_slots WHERE target = 'stable'").first()).n, 1);
   });
   test('rail page: the sections card and banner card; save order, move a section from another rail, refuse junk', async () => {
     const { db, call } = await setup(); for (const [k, o] of [['aa', 1], ['bb', 2], ['cc', 3]]) await section(db, k, k.toUpperCase(), o);

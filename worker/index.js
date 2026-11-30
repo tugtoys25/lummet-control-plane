@@ -6031,6 +6031,8 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
           });
 
           if (!result.ok) return html(await renderCmsForm(env, admin, cmsNewParams.resource, null, result.message || result.error));
+          // A new rail opens straight on its own page, where its sections are picked (nothing to type, nothing to look up).
+          if (cmsNewParams.resource === "homepage_rails" && result.id) return redirect(`/cms/homepage_rails/${result.id}/edit?flash=Rail+created.+Now+choose+its+sections+below.&flash_type=success`);
           return redirect(`/cms/${cmsNewParams.resource}?flash=Created&flash_type=success`);
         }
       }

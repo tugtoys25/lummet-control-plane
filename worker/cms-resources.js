@@ -226,8 +226,8 @@ export const CMS_RESOURCES = {
     orderBy: "sort_order, title",
     beforeSave: "rail",
     fields: [
-      { name: "rail_key", label: "Rail key", type: "text", required: true, hint: "Anchor id, e.g. more-to-read -> /#more-to-read. Lowercase letters, numbers, dashes. Must not be a section key." },
-      { name: "title", label: "Title", type: "text", required: true, hint: "Shown above the strip" },
+      { name: "rail_key", label: "Rail key", type: "text", hidden: true },
+      { name: "title", label: "Title", type: "text", required: true, hint: "Shown above the strip. The page anchor (for example /#more-to-read) is made from it automatically." },
       { name: "subtitle", label: "Subtitle / eyebrow", type: "text" },
       { name: "status", label: "Status", type: "select", options: ["draft", "published"], optionLabels: { draft: "Draft (nothing changes on the homepage)", published: "Published (its sections move into the strip)" }, default: "draft" },
       { name: "panel_width", label: "Panel width", type: "select", options: ["wide", "full", "half", "third"], optionLabels: { wide: "Wide (the next one peeks in)", full: "Full width (one section at a time)", half: "Half (two side by side on large screens)", third: "Third (three side by side on large screens)" }, default: "wide" },

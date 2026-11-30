@@ -3,7 +3,7 @@
 A long homepage can be shortened by putting several sections in a **rail**: one horizontal, scroll-snapping strip (swipe on phones, arrows and jump buttons on desktop) instead of one section under another. It is entirely **opt-in and additive**: with no published rail the homepage is exactly what it was, byte for byte.
 
 ## How staff use it
-1. **Content > Homepage rails > New**: rail key (the anchor, e.g. `more-to-read` -> `/#more-to-read`), title, optional subtitle, **status** (draft = nothing changes), panel width (wide / full / half / third), arrow buttons and jump buttons on or off, and where the strip sits (where its first section was, or by sort order).
+1. **Content > Homepage rails > New**: just a title (and optional subtitle). Nothing to type or look up: the page anchor is made from the title automatically ("More to read" -> `/#more-to-read`, with a number added if that anchor is taken) and never changes when the title is edited. After **Create** the rail opens on its own page, where its sections are picked from a list. Options: **status** (draft = nothing changes), panel width (wide / full / half / third), arrow buttons and jump buttons on or off, and where the strip sits (where its first section was, or by sort order).
 2. Open the rail, **Sections in this rail**: add sections, put them in order (the first one is the first panel), **Save sections**. Or open any homepage section and use **Horizontal rail** to put it at the end of a rail.
 3. Set the rail's status to **published**. Its sections move out of the vertical list into the strip. Set it back to draft (or delete the rail) and every section returns to where it was.
 

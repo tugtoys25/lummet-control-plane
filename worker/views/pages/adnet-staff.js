@@ -1,4 +1,5 @@
 // Partner Ads: staff console pages. Server-rendered, plain forms, no scripts. Everything from data goes through h().
+import { CONTACT_LABEL } from "../../adnet/contact.js";
 import { renderShell, escapeHtml as h } from "../layout.js";
 import { DECISIONS, PARTNER_STATUSES } from "../../adnet/config.js";
 import { settingsPanel } from "./adnet-settings-panel.js";
@@ -10,6 +11,15 @@ const table = (heads, rows, empty) => rows.length
   ? `<div style="overflow-x:auto"><table><thead><tr>${heads.map((x) => `<th>${h(x)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
   : `<p style="color:var(--text-dim)">${h(empty)}</p>`;
 const shell = (env, admin, activeKey, title, body) => renderShell({ title, activeKey, admin, bodyHtml: body, env });
+
+/** The chosen channel as a link staff can tap. Values were normalised when stored; everything is still escaped. */
+function contactLink(p) {
+  const v = p.contact_value;
+  if (!p.contact_channel || !v) return "—";
+  const url = p.contact_channel === "email" ? `mailto:${v}` : p.contact_channel === "whatsapp" ? `https://wa.me/${v.replace(/\D/g, "")}`
+    : p.contact_channel === "telegram" ? `https://t.me/${v.startsWith("@") ? v.slice(1) : v}` : `tel:${v}`;
+  return `${h(CONTACT_LABEL[p.contact_channel] || p.contact_channel)}: <a href="${h(url)}" rel="noopener noreferrer">${h(v)}</a>`;
+}
 
 export function renderNotBound(env, admin) {
   return shell(env, admin, "ads-overview", "Partner Ads", `<h1>Partner Ads</h1><div class="flash flash-error">The ADS_DB database is not bound to this Worker, so Partner Ads is switched off. See docs/ADNET_PHASE1.md for the three setup steps.</div>`);
@@ -45,7 +55,7 @@ export function renderPartner(env, admin, { partner, channels, history, canDecid
     <button class="btn" type="submit">Apply</button></form>` : canDecide ? `<p style="color:var(--text-dim)">No further action is possible from "${h(partner.status)}".</p>` : "";
   const fact = (k, v) => [h(k), v];
   return shell(env, admin, "ads-partners", `${partner.display_name} · Partner Ads`, `<p><a href="/platform/ads/partners">&larr; Partners</a></p><h1>${h(partner.display_name)} ${badge(partner.status)}</h1>${flashBox(flash)}
-    ${table(["", ""], [fact("Email", h(partner.email)), fact("Business", h(partner.business_name || "—")), fact("Country", h(partner.country)), fact("Applied", h(partner.created_at)), fact("Last sign-in", h(partner.last_login_at || "never")),
+    ${table(["", ""], [fact("Email", h(partner.email)), fact("Business", h(partner.business_name || "—")), fact("Country", h(partner.country)), fact("Phone", partner.phone ? `<a href="tel:${h(partner.phone)}">${h(partner.phone)}</a>` : "—"), fact("Preferred contact", contactLink(partner)), fact("Terms accepted", partner.terms_accepted_at ? `${h(partner.terms_accepted_at)} <span style="color:var(--text-dim)">(${h(partner.terms_version)})</span>` : "—"), fact("Applied", h(partner.created_at)), fact("Last sign-in", h(partner.last_login_at || "never")),
       fact("Last decision", partner.decided_at ? `${h(partner.decided_at)} by staff ${h(partner.decided_by)}` : "—"), fact("Reason on file", h(partner.status_reason || "—")), fact("Traffic sources", h(partner.traffic_sources || "—"))], "")}
     <h2>How they will promote</h2><p style="white-space:pre-wrap;max-width:720px">${h(partner.strategy)}</p>
     <h2>Channels</h2>${table(["Type", "Address", "Audience"], channels.map((c) => [h(c.kind), `<code>${h(c.url)}</code>`, c.audience_size == null ? "—" : h(c.audience_size)]), "None.")}

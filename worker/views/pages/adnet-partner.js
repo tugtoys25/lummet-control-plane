@@ -2,6 +2,8 @@
 import { renderAuthShell } from "../layout.js";
 import { wrap } from "./adnet-partner-campaigns.js";
 import { countrySelect } from "./adnet-pickers.js";
+import { CONTACT_CSS, phoneField, contactField, termsField, contactScript } from "./adnet-contact-fields.js";
+import { nonceToken } from "../../csp.js";
 import { CHANNEL_KINDS, MAX_CHANNELS, PASSWORD_MIN } from "../../adnet/validate.js";
 
 const h = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -14,12 +16,18 @@ export const ERROR_TEXT = {
   password_same_as_email: "The password must differ from the email address.", name_2_to_80: "Enter your name (2 to 80 characters).", too_long: "That is too long.",
   invalid_country: "Choose a country.", strategy_20_to_2000: "Describe how you will promote (20 to 2000 characters).", must_confirm: "Please confirm the information is accurate.",
   invalid_channel: "Each channel needs a type and an https address (audience size optional, whole number).", need_one_channel: "Add at least one channel.", too_many_channels: `At most ${MAX_CHANNELS} channels.`,
+  invalid_phone: "Enter a valid phone number for the country you chose.", choose_contact: "Choose how we should contact you.",
+  invalid_telegram: "Enter a Telegram username (5 to 32 letters, numbers or _) or a number with its country code.",
+  invalid_whatsapp: "Enter a WhatsApp number with its country code.", invalid_call: "Enter the number to call, with its country code.",
+  invalid_email_contact: "Enter a valid email address.", must_accept_terms: "Accept the Partner Ads terms to continue.",
   too_many_attempts: "Too many attempts. Try again later.", invalid_credentials: "Wrong email or password.", account_disabled: "This account has been closed."
 };
 
-const turnstile = (siteKey) => (siteKey ? `<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script><div class="cf-turnstile auth-turnstile" data-sitekey="${h(siteKey)}"></div>` : "");
+// The widget has its own reserved space above the button, so it never covers or shifts anything. It stretches with the card,
+// and switches to the compact size where the card is narrower than the normal widget (300px).
+const turnstile = (siteKey) => (siteKey ? `<style>.auth-card .auth-turnstile{display:block;position:static;width:100%;min-height:65px;margin:18px 0 0}.auth-card .auth-turnstile[data-size=compact]{min-height:140px;display:flex;justify-content:center}@media(max-width:440px){.auth-card{padding-left:12px;padding-right:12px}}</style><div class="cf-turnstile auth-turnstile" data-sitekey="${h(siteKey)}" data-size="flexible"></div><script nonce="${nonceToken()}">(function(){var w=document.querySelector('.cf-turnstile');if(w&&w.clientWidth&&w.clientWidth<300)w.setAttribute('data-size','compact')})();</script><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>` : "");
 
-export function renderRegister({ values = {}, errors = {}, flashMessage = null, open = true, turnstileSiteKey = "" }) {
+export function renderRegister({ values = {}, errors = {}, flashMessage = null, open = true, turnstileSiteKey = "", privacyUrl = "" }) {
   if (!open) return renderAuthShell({ title: "Partner sign-up", bodyHtml: `<h1>Partner sign-up</h1><p class="auth-sub">Applications are closed at the moment.</p><p class="auth-alt"><a href="/partner-ads/login">Sign in</a></p>` });
   const err = (k) => (errors[k] ? `<div class="auth-flash"><div class="flash-error">${h(ERROR_TEXT[errors[k]] || errors[k])}</div></div>` : "");
   const rows = Array.from({ length: 3 }, (_, i) => {
@@ -28,20 +36,31 @@ export function renderRegister({ values = {}, errors = {}, flashMessage = null, 
       <input type="text" name="channel_url_${i}" placeholder="https://" value="${h(c.url)}" aria-label="Channel ${i + 1} address" />
       <input type="text" name="channel_size_${i}" inputmode="numeric" placeholder="Audience size" value="${h(c.audience_size)}" aria-label="Channel ${i + 1} audience size" /></div>`;
   }).join("");
-  const body = `${WIDE}<h1>Become a partner</h1><p class="auth-sub">Tell us how you will bring visitors. Staff review every application.</p>${flash(flashMessage ? { message: flashMessage, type: "error" } : null)}
+  const body = `${WIDE}<style>${CONTACT_CSS}</style><h1>Become a partner</h1><p class="auth-sub">Tell us how you will bring visitors. Staff review every application.</p>${flash(flashMessage ? { message: flashMessage, type: "error" } : null)}
   <form method="post" action="/partner-ads/register" autocomplete="on">
     <label for="display_name">Your name</label>${err("display_name")}<input type="text" id="display_name" name="display_name" maxlength="80" required value="${h(values.display_name)}" />
     <label for="business_name">Business or channel name (optional)</label>${err("business_name")}<input type="text" id="business_name" name="business_name" maxlength="120" value="${h(values.business_name)}" />
     <label for="email">Email</label>${err("email")}<input type="email" id="email" name="email" maxlength="254" required value="${h(values.email)}" />
     <label for="password">Password (at least ${PASSWORD_MIN} characters)</label>${err("password")}<input type="password" id="password" name="password" minlength="${PASSWORD_MIN}" maxlength="200" required autocomplete="new-password" />
     <label>Country</label>${err("country")}${countrySelect("country", { selected: String(values.country || "").toUpperCase() })}
+    ${phoneField(values, err("phone"))}
     <label>Channels: where you will promote (up to ${MAX_CHANNELS}; three rows shown)</label>${err("channels")}${rows}
     <label for="strategy">How will you promote?</label>${err("strategy")}<textarea id="strategy" name="strategy" maxlength="2000" required>${h(values.strategy)}</textarea>
     <label for="traffic_sources">Expected traffic sources (optional)</label>${err("traffic_sources")}<input type="text" id="traffic_sources" name="traffic_sources" maxlength="500" value="${h(values.traffic_sources)}" />
-    ${err("accurate")}<label class="check"><input type="checkbox" name="accurate" ${values.accurate ? "checked" : ""} /> I confirm the information above is accurate.</label>
+    ${contactField(values, { channel: err("contact_channel"), value: err("contact_value") })}
+    ${err("accurate")}<label class="pa-check"><input type="checkbox" name="accurate" ${values.accurate ? "checked" : ""} /> <span>I confirm the information above is accurate.</span></label>
+    ${termsField(values, err("terms"), privacyUrl)}
     ${turnstile(turnstileSiteKey)}<button class="auth-btn" type="submit">Send application</button>
-  </form><p class="auth-alt">Already applied? <a href="/partner-ads/login">Sign in</a></p>`;
+  </form><p class="auth-alt">Already applied? <a href="/partner-ads/login">Sign in</a></p>${contactScript()}`;
   return renderAuthShell({ title: "Partner sign-up", bodyHtml: body });
+}
+
+export function renderPublicTerms({ version, legalOn }) {
+  const links = legalOn ? `<p><a href="/legal/terms">Lummet terms of service</a> and <a href="/legal/privacy">privacy notice</a>.</p>` : "";
+  const body = version
+    ? `<h1>${h(version.title)}</h1><p class="auth-sub">Standard partner terms, version ${h(version.version)}.</p><div style="white-space:pre-wrap;overflow-wrap:anywhere">${h(version.body)}</div>`
+    : `<h1>Partner Ads terms</h1><p class="auth-sub">The partner terms have not been published yet. Contact us before you apply if you need to read them first.</p>`;
+  return renderAuthShell({ title: "Partner Ads terms", bodyHtml: `${body}${links}<p class="auth-alt"><a href="/partner-ads/register">Back to the application</a></p>` });
 }
 
 export const renderRegistered = () => renderAuthShell({ title: "Application received", bodyHtml: `<h1>Application received</h1><p class="auth-sub">Thank you. Sign in with your email and password to see the status of your application. If you already had an account with this email, nothing was changed.</p><p class="auth-alt"><a href="/partner-ads/login">Sign in</a></p>` });

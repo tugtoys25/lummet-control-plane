@@ -63,7 +63,7 @@ export function renderPayments(o, { method, errors = {}, values = {}, flashMessa
   let addPart = "";
   if (o.settings.payouts_enabled === "on") {
     if (method) {
-      addPart = card(`<div class="pcard-head"><h3>${h(method.name)}</h3><a href="/partner-ads/payments#add-details">Choose a different method</a></div>
+      addPart = card(`<div class="pcard-head"><h3>${h(method.name)}</h3><a href="/partner-ads/payments?tab=methods#add-details">Choose a different method</a></div>
       ${method.instructions ? `<p>${h(method.instructions)}</p>` : ""}${method.fee_note ? `<p class="muted">${h(method.fee_note)}</p>` : ""}
       <form method="post" action="/partner-ads/payments/profiles" class="pf"><input type="hidden" name="method_id" value="${h(method.id)}" />
         <fieldset><legend>Name these details</legend><div class="row"><div class="fld"><label for="label">A name you will recognise <span class="opt">(optional)</span></label><input id="label" name="label" maxlength="60" value="${h(values.label)}" placeholder="${h(method.name)}" /></div></div></fieldset>

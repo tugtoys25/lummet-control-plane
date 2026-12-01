@@ -45,7 +45,7 @@ function gate(status) {
 const START = { tone: "go", title: "Start your first campaign", note: "Choose a website and a page to promote. Staff approve it, then you can make tracking links.", href: "/partner-ads/campaigns/new", cta: "Start a campaign" };
 
 /**
- * page: "campaigns" | "campaign" | "earnings" | "reports" | "claims" | "links".
+ * page: "campaigns" | "campaign" | "overview" | "earnings" | "reports" | "claims" | "links".
  * c: { status, total, active, pending, paused, firstActiveId, clicks, qualified, notCounted, from, to, links, open, appealable }.
  * Returns { tone: "info"|"go"|"ok"|"warn", title, note, href?, cta? }.
  */
@@ -96,6 +96,16 @@ export function nextAction(page, c = {}) {
     if (n("links") === 0) return { tone: "go", title: "Make your first tracking link", note: "Choose a link type on the Links tab. Every visit through it counts for this campaign.", href: at("links"), cta: "Make a link" };
     if (n("clicks") === 0) return { tone: "go", title: "Share your link to get your first visit", note: "Copy a link or paste a banner where your audience will see it.", href: at("links"), cta: "Copy your link" };
     if (n("qualified") > 0) return { tone: "ok", title: `${plural(n("qualified"), "verified visit")} on this campaign`, note: "Verified visits earn money. See which countries and sources bring them.", href: id ? `/partner-ads/reports?campaign=${id}` : "/partner-ads/reports", cta: "See the report" };
+    return { tone: "info", title: "Your visits are being checked", note: "Visits appear as verified once they pass our checks. This can take a little while.", href: "/partner-ads/help?topic=faq", cta: "How visits are counted" };
+  }
+
+  if (page === "overview") {
+    const avail = n("available"), pend = n("pending");
+    if (avail > 0 && avail >= Math.max(n("minMicro"), 1)) return nextAction("earnings", c);
+    if (n("active") === 0) return startOrWait();
+    if (n("clicks") === 0) return { tone: "go", title: "Share your link to get your first visit", note: "Your campaign is live. Copy a tracking link or banner and put it where your audience will see it.", href: "/partner-ads/links", cta: "Open links & banners" };
+    if (avail > 0 || pend > 0) return nextAction("earnings", c);
+    if (n("qualified") > 0) return { tone: "ok", title: "Everything is running", note: "Your visits are being counted. The report shows where they come from.", href: "/partner-ads/reports", cta: "See the report" };
     return { tone: "info", title: "Your visits are being checked", note: "Visits appear as verified once they pass our checks. This can take a little while.", href: "/partner-ads/help?topic=faq", cta: "How visits are counted" };
   }
 

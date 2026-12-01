@@ -7,7 +7,7 @@ import { KIT_CSS, earningsBar } from "./adnet-ui-kit.js";
 const h = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const pct = (a, b) => (b > 0 ? `${Math.round((a / b) * 1000) / 10}%` : "—");
 
-export function renderOverview({ balances, report, byCampaign, campaigns, unread, mfaEnabled }) {
+export function renderOverview({ balances, report, byCampaign, campaigns, unread, mfaEnabled, hold = "" }) {
   const { totals, prevTotals, delta, daysFilled } = report;
   const notCounted = totals.rejected + totals.abandoned;
   const money = kpiCards([
@@ -31,7 +31,7 @@ export function renderOverview({ balances, report, byCampaign, campaigns, unread
   if (mfaEnabled === false) attention.push(`Protect your payouts: <a href="/partner-ads/security">turn on two-factor protection</a>`);
   if (balances.available > 0) attention.push(`You have ${formatMoney(balances.available)} you can request on the <a href="/partner-ads/payments">Payments</a> page`);
   const top = byCampaign.slice(0, 5);
-  return `${CHART_CSS}${KIT_CSS}<h2>Earnings</h2>${money}<section class="pcard"><h3 style="margin-top:0">Pending, available and paid</h3>${earningsBar(balances, formatMoney)}</section><p class="muted">Verified visits are held for a while before they become available. <a href="/partner-ads/earnings">Earnings details</a></p>
+  return `${CHART_CSS}${KIT_CSS}<h2>Earnings</h2>${money}<section class="pcard"><h3 style="margin-top:0">Pending, available and paid</h3>${earningsBar(balances, formatMoney)}</section><p class="muted">Verified visits are held for ${hold ? h(hold) : "a while"} before they become available. <a href="/partner-ads/earnings">Earnings details</a></p>
   <h2>Last 30 days</h2>${traffic}${trendChart(daysFilled)}<p class="muted"><a href="/partner-ads/reports">Full reports</a> · <a href="/partner-ads/links">Links &amp; banners</a></p>
   ${attention.length ? `<h2>Needs a look</h2><ul>${attention.map((a) => `<li>${a.includes("<a ") ? a : h(a)}</li>`).join("")}</ul>` : ""}
   <h2>Top campaigns by earnings</h2>${top.length ? `<table><thead><tr><th>Campaign</th><th>Earning visits</th><th>Pending</th><th>Available</th></tr></thead><tbody>${top.map((r) => `<tr><td><a href="/partner-ads/campaigns/${h(r.campaign_id)}">${h(r.name)}</a></td><td>${fmt(r.visits)}</td><td>${h(formatMoney(r.pending))}</td><td>${h(formatMoney(r.approved))}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Nothing earned yet. Make a link on an active campaign and share it.</div>`}`;

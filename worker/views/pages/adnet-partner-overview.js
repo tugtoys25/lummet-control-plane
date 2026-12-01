@@ -5,6 +5,7 @@ import { wrap, tag } from "./adnet-partner-campaigns.js";
 import { renderOverview } from "./adnet-partner-home.js";
 import { KIT_CSS, card, chip, emptyState } from "./adnet-ui-kit.js";
 import { formatMoney } from "../../adnet/money.js";
+import { nbaStrip } from "./adnet-partner-nba.js";
 
 const h = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const when = (t) => (t ? `${h(String(t).slice(0, 16))} UTC` : "");
@@ -89,7 +90,15 @@ function tiles(partner, balances) {
 
 const HOW = card(`<h3>How Partner Ads works</h3><div class="how"><div><b>1</b><strong>Start a campaign</strong><br><small class="muted">Choose a website and a page. Staff approve it.</small></div><div><b>2</b><strong>Share your link</strong><br><small class="muted">Every visit through your tracking link is counted for you.</small></div><div><b>3</b><strong>Get paid</strong><br><small class="muted">Verified visits are held for a short time, then become available to pay out.</small></div></div>`);
 
-export function renderPartnerOverview({ partner, channels = [], unreadItems = [], unreadTotal = 0, data = null }) {
+const CAMPAIGN_CHIPS = [["active", "Active", "ok"], ["pending_approval", "Waiting for approval", "info"], ["paused", "Paused", "warn"], ["completed", "Completed", ""], ["rejected", "Not approved", "bad"]];
+/** One line of campaign counts, each a filtered link to the campaign list. Nothing for a partner with no campaigns. */
+function campaignGlance(campaigns) {
+  if (!campaigns.length) return "";
+  const chips = CAMPAIGN_CHIPS.map(([st, label, tone]) => [st, label, tone, campaigns.filter((c) => c.status === st).length]).filter((x) => x[3] > 0);
+  return card(`<div class="pcard-head"><h2>Your campaigns</h2><a href="/partner-ads/campaigns">All campaigns</a></div><p style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0">${chips.map(([st, label, tone, n]) => `<a href="/partner-ads/campaigns?status=${h(st)}" style="text-decoration:none">${chip(`${label}: ${n}`, tone)}</a>`).join("")}</p>`);
+}
+
+export function renderPartnerOverview({ partner, channels = [], unreadItems = [], unreadTotal = 0, data = null, nextStep = null, hold = "" }) {
   const approved = partner.status === "approved";
   const steps = onboardingSteps({ partner, campaigns: data?.campaigns || [], mfaEnabled: data?.mfaEnabled, profileCount: data?.profileCount || 0, termsAccepted: data ? data.termsAccepted : true, clicks: data?.report?.totals?.clicks || 0 });
   const list = checklist(steps, approved);
@@ -97,12 +106,12 @@ export function renderPartnerOverview({ partner, channels = [], unreadItems = []
   const reason = partner.status_reason && ["rejected", "suspended"].includes(partner.status) ? `<p><strong>Message from staff:</strong> ${h(partner.status_reason)}</p>` : "";
   const cta = list.next && list.next.href && (approved || !list.next.needs) ? `<a class="btn" href="${h(list.next.href)}">${h(list.next.cta)}</a>` : "";
   const hero = `<section class="hero"><div><h1>Welcome, ${h(partner.display_name)}</h1><p>Status: ${tag(partner.status)} <span class="muted">${h(STATUS_TEXT[partner.status] || "")}</span></p>${reason}${list.next && !allDone ? `<p class="muted">Next step: <strong>${h(list.next.title)}</strong></p>` : ""}</div><div class="cta">${cta}${approved ? `<a class="btn alt" href="/partner-ads/links">Links &amp; banners</a>` : ""}</div></section>`;
-  const money = data && data.balances ? renderOverview({ balances: data.balances, report: data.report, byCampaign: data.byCampaign, campaigns: data.campaigns, unread: 0, mfaEnabled: data.mfaEnabled }) : "";
-  const application = `<details class="pcard"><summary><strong>Your application</strong> <span class="muted">(details and channels)</span></summary>
+  const money = data && data.balances ? renderOverview({ balances: data.balances, report: data.report, byCampaign: data.byCampaign, campaigns: data.campaigns, unread: 0, mfaEnabled: data.mfaEnabled, hold }) : "";
+  const application = `<details class="pcard"${approved ? "" : " open"}><summary><strong>Your application</strong> <span class="muted">(details and channels)</span></summary>
     <table><tbody><tr><th>Email</th><td>${h(partner.email)}</td></tr><tr><th>Country</th><td>${h(partner.country)}</td></tr>${partner.business_name ? `<tr><th>Business</th><td>${h(partner.business_name)}</td></tr>` : ""}<tr><th>Submitted</th><td>${h(partner.created_at)}</td></tr></tbody></table>
     <h3>Channels</h3>${channels.length ? `<table><tbody>${channels.map((c) => `<tr><td>${h(c.kind)}</td><td>${h(c.url)}</td><td>${c.audience_size == null ? "" : h(c.audience_size)}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">No channels added.</p>`}
     <p><a href="/partner-ads/account">Edit your details</a> · <a href="/partner-ads/account?tab=channels">Channels</a> · <a href="/partner-ads/account?tab=security">Password &amp; security</a></p></details>`;
-  const body = `${KIT_CSS}${OVERVIEW_CSS}${hero}${unseenCard(unreadItems, unreadTotal)}${allDone ? "" : list.html}${tiles(partner, data?.balances)}${money}${approved ? "" : HOW}${application}`;
+  const body = `${KIT_CSS}${OVERVIEW_CSS}${hero}${approved && !list.next ? nbaStrip(nextStep) : ""}${unseenCard(unreadItems, unreadTotal)}${allDone ? "" : list.html}${tiles(partner, data?.balances)}${approved ? campaignGlance(data?.campaigns || []) : ""}${money}${approved ? "" : HOW}${application}`;
   return wrap("Overview", body);
 }
 

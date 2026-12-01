@@ -77,6 +77,8 @@ export async function addProfile(env, db, partner, input, { requestId, now = new
   if (partner.status !== "approved") return { ok: false, error: "account_not_approved" };
   const method = await repo.getMethod(db, String(input.method_id ?? ""));
   if (!method || method.status !== "active") return { ok: false, error: "unknown_method" };
+  // An uninstalled method is not offered to new partners; a partner who already uses it may still replace or add details for it.
+  if (!method.accepting_new && !(await repo.hasActiveProfileOnMethod(db, partner.id, method.id))) return { ok: false, error: "unknown_method" };
   if ((await repo.countActiveProfiles(db, partner.id)) >= MAX_PROFILES) return { ok: false, error: "too_many_payment_details" };
   const fields = readFields(method.fields);
   const checked = validateDetails(fields, input);
@@ -101,16 +103,19 @@ export async function retireProfile(env, db, partner, id, input, { requestId, no
 // ================= partner: what they can do now
 export async function payoutOverview(db, partner, { now = new Date() } = {}) {
   const settings = await loadSettings(db);
-  const [balances, payable, profiles, methods, payouts, live, mfa] = await Promise.all([money.balances(db, partner.id), repo.payableNow(db, partner.id), repo.listProfiles(db, partner.id), repo.listMethods(db, { activeOnly: true }), repo.listPartnerPayouts(db, partner.id), repo.livePayoutOf(db, partner.id), repo.getMfa(db, partner.id)]);
+  const [balances, payable, profiles, methods, payouts, live, mfa] = await Promise.all([money.balances(db, partner.id), repo.payableNow(db, partner.id), repo.listProfiles(db, partner.id), repo.listMethods(db), repo.listPartnerPayouts(db, partner.id), repo.livePayoutOf(db, partner.id), repo.getMfa(db, partner.id)]);
   const active = profiles.filter((p) => p.status === "active" && p.method_status === "active");
   const std = settings.require_agreement === "on" ? await money.currentStandardVersion(db) : null;
   const agreementOk = settings.require_agreement !== "on" || (!!std && (await money.hasAccepted(db, partner.id, std.id)));
   const mfaEnabled = !!mfa && !mfa.pending;
   // Blockers are worked out against the best profile (usable now, else the one that becomes usable soonest), so the page says what is left to do.
   const pick = [...active].sort((a, b) => String(a.usable_after).localeCompare(String(b.usable_after)))[0] || null;
+  // Blockers look at every method (an uninstalled one still works for the partners who use it); the picker shows what this partner may choose.
   const method = pick ? methods.find((m) => m.id === pick.method_id) || null : null;
+  const inUse = new Set(profiles.filter((p) => p.status === "active").map((p) => p.method_id));
+  const offered = methods.filter((m) => m.status === "active" && (m.accepting_new || inUse.has(m.id)));
   const blockers = payoutBlockers({ settings, partner, balances, method, profile: pick, hasLive: !!live, mfaEnabled, agreementOk, now });
-  return { settings, balances, payable, profiles, methods, payouts, live, mfaEnabled, mfaPending: !!mfa && !!mfa.pending, blockers, minMicro: minimumFor(settings, method), now: sqlTime(now.getTime()) };
+  return { settings, balances, payable, profiles, methods: offered, payouts, live, mfaEnabled, mfaPending: !!mfa && !!mfa.pending, blockers, minMicro: minimumFor(settings, method), now: sqlTime(now.getTime()) };
 }
 
 export async function requestPayout(env, db, partner, input, { requestId, now = new Date() }) {

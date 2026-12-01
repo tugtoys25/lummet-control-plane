@@ -36,3 +36,15 @@ applied to sign-in). The Payments page and the overview prompt a partner who has
 typed form controls and the earnings bar. The overview gains a "Pending, available and paid" bar.
 
 Tests: `test/adnet-payout-forms.test.js` (14).
+
+## Install and uninstall at any time
+A method is in one of three states:
+
+| State | Offered to new partners | Partners who already use it | How |
+|---|---|---|---|
+| Installed | yes | yes | Install / Install again |
+| Uninstalled | no | **keep it**: see it, add replacement details, request and receive payouts | Uninstall |
+| Retired ("Stop completely") | no | no: their details cannot be used until it is installed again | Stop completely |
+
+"Already use it" means the partner has an active payment-details record on the method. Uninstalling never touches stored details, open payouts or history. Installing a template that was uninstalled or retired restores the same method (same id and code) instead of creating a copy. The staff list shows how many partners use each method. Endpoints: `POST /platform/ads/payouts/methods/:id/install|uninstall` (permission `adnet_payouts` update, audited as `payout_method.availability`).
+

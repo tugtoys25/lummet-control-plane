@@ -4,7 +4,7 @@ import { spreadsheet } from "./xlsx.js";
 //   GET payouts[?status=&q=&from=&to=&page=]                 queue, report, reconciliation, settings     (adnet_payouts read)
 //   GET payouts/export?kind=payouts|ledger[&filters]          CSV (payouts: adnet_payouts read; ledger: adnet_finance read)
 //   GET payouts/reconcile                                     JSON/page check of ledger vs earnings, payouts, items  (adnet_finance read)
-//   GET|POST payouts/methods, POST payouts/methods/:id/update|retire|activate                  (adnet_payouts read / update)
+//   GET|POST payouts/methods, POST payouts/methods/:id/update|install|uninstall|retire|activate                  (adnet_payouts read / update)
 //   POST payouts/adjust                                       credit or debit a partner balance           (adnet_finance update)
 //   POST payouts/2fa-reset                                    reset a partner's two-factor                (adnet_payments update)
 //   GET payouts/:id  ·  GET payouts/:id/details (payer, logged)  ·  POST payouts/:id/approve|reject|processing|paid|fail
@@ -90,14 +90,19 @@ export async function handleAdnetPayoutRoute(ctx) {
     if (!(await can("adnet_payouts", "update"))) return deny();
     const body = await readBody(); const to = `${home}/methods`;
     if (ID.test(b || "") && (c === "retire" || c === "activate")) { const ok = await repo.setMethodStatus(db, b, c === "retire" ? "retired" : "active", a0); await audit("adnet_payout_method", b, c, ok, ok ? 200 : 409); return ok ? done(true, "Done", {}, to) : done(false, "nothing_to_change", { status: 409 }, to); }
+    // Install / uninstall at any time. Uninstalling keeps the method working for partners who already use it.
+    if (ID.test(b || "") && (c === "install" || c === "uninstall")) { const ok = await repo.setMethodAvailability(db, b, c, a0); await audit("adnet_payout_method", b, c, ok, ok ? 200 : 409); return ok ? done(true, c === "install" ? "Installed" : "Uninstalled. Partners who already use it keep it", {}, to) : done(false, "nothing_to_change", { status: 409 }, to); }
     // One click: add a ready-made method (or the recommended set). Existing codes are skipped, never overwritten.
     if (b === "from-template" && !c) {
       const ids = body.template === "recommended" ? RECOMMENDED : [String(body.template ?? "")];
-      const one = ids.length === 1; let added = 0, skipped = 0;
+      const one = ids.length === 1; let added = 0, skipped = 0, restored = 0;
       const minText0 = cleanText(body.min, 20); const min0 = one && minText0 ? parseMoney(minText0) : null;
       if (one && minText0 && min0 === null) return done(false, "minimum_must_be_dollars", {}, to);
       for (const tid of ids) {
         const t = getTemplate(tid); if (!t) return done(false, "unknown_template", {}, to);
+        // A template that was installed before and then uninstalled or retired comes back (with the staff's earlier wording) instead of failing on its code.
+        const earlier = one && body.code ? null : await repo.getMethodByCode(db, t.code);
+        if (earlier && (!earlier.accepting_new || earlier.status === "retired")) { const back = await repo.setMethodAvailability(db, earlier.id, "install", a0); await audit("adnet_payout_method", earlier.id, "install", back, back ? 200 : 409); if (back) { restored++; continue; } }
         const made = templateToMethod(t, one ? { code: cleanText(body.code, 30) || undefined, name: cleanText(body.name, 80) || undefined, feeNote: body.fee_note === undefined ? undefined : cleanText(body.fee_note, 200).slice(0, 200), instructions: body.instructions === undefined ? undefined : cleanText(body.instructions, 600).slice(0, 600) } : {});
         if (!made.ok) return done(false, made.error, {}, to);
         if (!/^[a-z][a-z0-9_]{2,29}$/.test(made.method.code) || made.method.name.length < 2 || made.method.name.length > 80) return done(false, "code_lowercase_3_to_30_and_a_kind_are_required", {}, to);
@@ -105,8 +110,9 @@ export async function handleAdnetPayoutRoute(ctx) {
         await audit("adnet_payout_method", id || "dup", "create_from_template", !!id, id ? 200 : 409);
         if (id) added++; else skipped++;
       }
-      if (!added) return done(false, one ? "that_code_is_already_used" : "those_methods_already_exist", { status: 409 }, to);
-      return done(true, `${added} method${added === 1 ? "" : "s"} added${skipped ? `, ${skipped} already existed` : ""}`, { added, skipped }, to);
+      if (!added && !restored) return done(false, one ? "that_code_is_already_used" : "those_methods_already_exist", { status: 409 }, to);
+      const n = added + restored;
+      return done(true, `${n} method${n === 1 ? "" : "s"} added${restored ? ` (${restored} installed again)` : ""}${skipped ? `, ${skipped} already existed` : ""}`, { added, restored, skipped }, to);
     }
     const minText = cleanText(body.min, 20); const minMicro = minText ? parseMoney(minText) : null;
     if (minText && minMicro === null) return done(false, "minimum_must_be_dollars", {}, to);

@@ -128,3 +128,65 @@ export function nextAction(page, c = {}) {
   }
   return { tone: "info", title: "Need a hand?", note: "Answers to common questions are in the Help center.", href: "/partner-ads/help", cta: "Open Help center" };
 }
+
+/**
+ * The next step for the pages that are not about traffic: notifications, terms, payments (request, methods, history),
+ * statements, security and account. Pure, like nextAction(). Money amounts only; no detection rules are named.
+ * page: "notifications" | "terms" | "payments" | "payout" | "statements" | "security" | "account".
+ */
+export function sectionAction(page, c = {}) {
+  const n = (k) => Number(c[k]) || 0, money = (m) => formatMoney(m);
+  if (page === "notifications") {
+    if (n("unread") > 0 && c.filter === "unread") return { tone: "info", title: `${plural(n("unread"), "new notice")} to read`, note: "Mark them as seen when you have read them. Seen notices stay on the All and Seen tabs." };
+    if (n("unread") > 0) return { tone: "go", title: `${plural(n("unread"), "notice")} you have not seen`, note: "New notices also show on your Overview until you mark them as seen.", href: "/partner-ads/notifications?filter=unread", cta: "Show new notices" };
+    return { tone: "ok", title: "You are up to date", note: "New notices appear here and on your Overview. You can also get them by email below.", href: "/partner-ads", cta: "Back to Overview" };
+  }
+  if (page === "terms") {
+    if (n("total") === 0) return { tone: "info", title: "No terms to accept right now", note: "When terms are published you will get a notice here.", href: "/partner-ads/help?topic=earnings", cta: "How earnings work" };
+    if (n("pending") > 0) return { tone: "go", title: "Accept the current terms", note: "You need to accept them before you can request a payout.", href: "#accept-terms", cta: "Go to the terms" };
+    return { tone: "ok", title: "You have accepted the current terms", note: "Nothing more to do here. Your payout settings are on the Payments page.", href: "/partner-ads/payments", cta: "Open Payments" };
+  }
+  if (page === "payments") {
+    const blockers = Array.isArray(c.blockers) ? c.blockers : [];
+    const has = (b) => blockers.includes(b), onTab = (t) => c.tab === t;
+    if (c.live || has("payout_already_open")) return { tone: "info", title: "A payout is in progress", note: "You can follow it in your payout history. A request can be cancelled while it is still only requested.", href: onTab("history") ? "" : "/partner-ads/payments?tab=history", cta: "See your payouts" };
+    if (has("account_not_approved")) return { tone: "info", title: "Your account must be approved first", note: "Payouts open once staff approve you.", href: "/partner-ads", cta: "See your status" };
+    if (has("payouts_not_open")) return { tone: "info", title: "Payouts are not open yet", note: "You will get a notice as soon as they open. You can add payment details in the meantime." };
+    if (has("two_factor_required")) return { tone: "warn", title: "Turn on two-factor first", note: "It is needed before you can add payment details or request a payout.", href: "/partner-ads/security", cta: "Turn on two-factor" };
+    if (has("terms_not_accepted")) return { tone: "go", title: "Accept the current terms", note: "You need to accept them before your first payout.", href: "/partner-ads/terms", cta: "Read the terms" };
+    if (has("no_payment_details")) return { tone: "go", title: "Add your payment details", note: "Tell us where to pay you. They are stored encrypted.", href: onTab("methods") ? "#add-details" : "/partner-ads/payments?tab=methods#add-details", cta: "Add payment details" };
+    if (has("payment_details_not_usable")) return { tone: "warn", title: "Choose payment details you can use", note: "The ones you had can no longer be used. Add new ones.", href: onTab("methods") ? "#add-details" : "/partner-ads/payments?tab=methods#add-details", cta: "Choose payment details" };
+    if (has("payment_details_waiting")) return { tone: "info", title: "Your new payment details are in their waiting period", note: "This short delay protects you if someone else gets into your account. You will be able to use them soon.", href: onTab("methods") ? "" : "/partner-ads/payments?tab=methods", cta: "See your details" };
+    if (has("below_minimum")) return { tone: "info", title: `${money(n("available"))} available, ${money(n("minMicro"))} needed for a payout`, note: "Keep sharing your links. Once your available balance reaches the minimum you can request a payout.", href: "/partner-ads/links", cta: "Open links & banners" };
+    if (n("available") > 0) return { tone: "ok", title: `${money(n("available"))} is ready to request`, note: "Nothing is blocking a payout. You confirm the request with your code or password.", href: onTab("request") ? "" : "/partner-ads/payments?tab=request", cta: "Request a payout" };
+    return { tone: "info", title: "Nothing to pay out yet", note: "Verified visits earn money, and it becomes available after the hold.", href: "/partner-ads/earnings", cta: "Open Earnings" };
+  }
+  if (page === "payout") {
+    const st = c.status, amount = n("amount");
+    if (st === "requested") return { tone: "info", title: "Waiting for review", note: "Our payments team will look at it soon. You can cancel it below while it is only requested." };
+    if (st === "approved" || st === "processing") return { tone: "info", title: "Your payout is being paid", note: "The reference appears here as soon as the payment is sent." };
+    if (st === "paid") return { tone: "ok", title: amount > 0 ? `${money(amount)} has been paid` : "This payout has been paid", note: "Keep the reference for your records. Your monthly statement shows it too.", href: "/partner-ads/statements", cta: "Open statements" };
+    if (st === "rejected" || st === "failed" || st === "cancelled") return { tone: "info", title: "This payout did not go through", note: "The money is back in your available balance. You can request it again when you are ready.", href: "/partner-ads/payments?tab=request", cta: "Request a payout" };
+    return { tone: "info", title: "Back to your payouts", note: "Your payout history shows every request and its status.", href: "/partner-ads/payments?tab=history", cta: "See your payouts" };
+  }
+  if (page === "statements") {
+    if (n("paid") > 0) return { tone: "ok", title: `You were paid ${money(n("paid"))} this month`, note: "Open your payout history for the status and reference of each one.", href: "/partner-ads/payments?tab=history", cta: "See payout history" };
+    if (n("payouts") > 0) return { tone: "ok", title: `${plural(n("payouts"), "payout")} this month`, note: "Open your payout history for the status and reference of each one.", href: "/partner-ads/payments?tab=history", cta: "See payout history" };
+    if (n("earned") > 0) return { tone: "info", title: `You earned ${money(n("earned"))} this month`, note: "No payout was requested in it. The Payments page shows what is available now.", href: "/partner-ads/payments", cta: "Open Payments" };
+    return { tone: "info", title: "Nothing earned or paid this month", note: "Try another month with the arrows below, or look at your Earnings.", href: "/partner-ads/earnings", cta: "Open Earnings" };
+  }
+  if (page === "security") {
+    if (c.enabled) return { tone: "ok", title: "Two-factor protection is on", note: "A code is asked for before payment details change or a payout is requested.", href: "/partner-ads/payments?tab=methods", cta: "Open payment methods" };
+    if (c.pending) return { tone: "info", title: "Finish turning it on", note: "Scan the QR code, then enter the first 6-digit code from your app to confirm." };
+    if (c.required) return { tone: "warn", title: "Two-factor is required before payouts", note: "Turn it on from this page. It takes about a minute." };
+    return { tone: "go", title: "Turn on two-factor protection", note: "It is recommended: it protects where your money goes." };
+  }
+  if (page === "account") {
+    const none = n("channels") === 0, tab = c.tab || "profile";
+    if (tab === "channels") return none ? { tone: "go", title: "Add your first channel", note: "Staff look at your channels when they review campaigns. Add where you promote below." } : { tone: "ok", title: "Your channels are on file", note: "Update them below if anything changes." };
+    if (tab === "security") return { tone: "info", title: "Review your sign-in security", note: "Use a long, unique password, and turn on two-factor to protect payouts.", href: "/partner-ads/security", cta: "Manage two-factor" };
+    if (tab === "application") return none ? { tone: "go", title: "Add your channels", note: "Applications with accurate channels are easier to review.", href: "/partner-ads/account?tab=channels", cta: "Add channels" } : { tone: "info", title: "Need to change something?", note: "Email and country are fixed. Contact us to change them, or edit your channels.", href: "/partner-ads/account?tab=channels", cta: "Edit channels" };
+    return none ? { tone: "go", title: "Add where you promote", note: "Staff look at your channels when they review campaigns.", href: "/partner-ads/account?tab=channels", cta: "Add channels" } : { tone: "ok", title: "Your profile is in good shape", note: "Check the details below are current. Next, protect your payouts.", href: "/partner-ads/account?tab=security", cta: "Security settings" };
+  }
+  return { tone: "info", title: "Need a hand?", note: "Answers to common questions are in the Help center.", href: "/partner-ads/help", cta: "Open Help center" };
+}

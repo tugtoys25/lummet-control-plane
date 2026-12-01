@@ -7,11 +7,15 @@ import { LINK_UI_CSS, copyScript, linkCell, qrBlock, sortHead } from "./adnet-pa
 const h = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const CSS = `<style>.tag{display:inline-block;padding:2px 10px;border-radius:999px;border:1px solid currentColor;font-size:12px;font-weight:700}.muted{color:var(--text-dim)}.pa{max-width:900px}.pa table{display:block;overflow-x:auto}.pa label{display:block;margin:12px 0 4px}.pa input:not([type=checkbox]):not([type=hidden]),.pa select,.pa textarea{max-width:100%;width:420px}.pa .btn{margin-top:12px}.pa code,.pa textarea.code{word-break:break-all}.pa textarea.code{width:100%}</style>`;
 const flash = (f) => (f ? `<div class="flash ${f.type === "success" ? "flash-success" : "flash-error"}">${h(f.message)}</div>` : "");
-const NAV = [{ id: "partner", section: "Partner Ads", icon: "money", items: [
-  { label: "Dashboard", href: "/partner-ads", key: "p-home" }, { label: "Campaigns", href: "/partner-ads/campaigns", key: "p-campaigns" }, { label: "Links & banners", href: "/partner-ads/links", key: "p-links" },
-  { label: "Reports", href: "/partner-ads/reports", key: "p-reports" }, { label: "Claims", href: "/partner-ads/claims", key: "p-claims" }, { label: "Earnings", href: "/partner-ads/earnings", key: "p-earnings" }, { label: "Payments", href: "/partner-ads/payments", key: "p-payments" }, { label: "Terms", href: "/partner-ads/terms", key: "p-terms" }, { label: "Account", href: "/partner-ads/account", key: "p-account" }] }];
+const NAV = [
+  { id: "partner-overview", section: "Overview", icon: "layout", items: [{ label: "Overview", href: "/partner-ads", key: "p-home" }, { label: "Notifications", href: "/partner-ads/notifications", key: "p-notifications" }] },
+  { id: "partner-promote", section: "Promote", icon: "bolt", items: [{ label: "Campaigns", href: "/partner-ads/campaigns", key: "p-campaigns" }, { label: "Links & banners", href: "/partner-ads/links", key: "p-links" }] },
+  { id: "partner-performance", section: "Performance", icon: "insights", items: [{ label: "Reports", href: "/partner-ads/reports", key: "p-reports" }, { label: "Claims", href: "/partner-ads/claims", key: "p-claims" }] },
+  { id: "partner-money", section: "Money", icon: "money", items: [{ label: "Earnings", href: "/partner-ads/earnings", key: "p-earnings" }, { label: "Payments", href: "/partner-ads/payments", key: "p-payments" }] },
+  { id: "partner-settings", section: "Settings", icon: "system", items: [{ label: "Account", href: "/partner-ads/account", key: "p-account" }, { label: "Terms", href: "/partner-ads/terms", key: "p-terms" }] }
+];
 const userMenu = `<details class="user-menu" id="user-menu"><summary aria-label="Account menu"><span class="avatar">P</span><span class="who-name">Partner</span></summary><div class="menu-pop"><a href="/partner-ads/account">Account</a><form method="post" action="/partner-ads/logout"><button type="submit">Log out</button></form></div></details>`;
-const KEYS = { Dashboard: "p-home", Links: "p-links", Reports: "p-reports", Claims: "p-claims", Earnings: "p-earnings", Payments: "p-payments", Payout: "p-payments", Security: "p-payments", Statement: "p-payments", Terms: "p-terms", Account: "p-account" };
+const KEYS = { Dashboard: "p-home", Overview: "p-home", Notifications: "p-notifications", Links: "p-links", Reports: "p-reports", Claims: "p-claims", Earnings: "p-earnings", Payments: "p-payments", Payout: "p-payments", Security: "p-payments", Statement: "p-payments", Terms: "p-terms", Account: "p-account" };
 /** The same dashboard shell as the customer portal, with the partner's menu. */
 export const wrap = (title, body) => renderCustomerShell({ title, activeKey: KEYS[title] || "p-campaigns", bodyHtml: `${CSS}<div class="pa">${body}</div>`, portal: { home: "/partner-ads", nav: NAV, userMenu } });
 export const tag = (s) => `<span class="tag">${h(s)}</span>`;

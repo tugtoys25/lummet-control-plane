@@ -64,6 +64,11 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
   if (path !== "/partner-ads" && !path.startsWith("/partner-ads/")) return null;
   const db = adsDb(env);
   if (!db) return null;
+  // Speed: the sign-in lookup does not depend on the settings, so a signed-in page asks for both at the same time (one round trip
+  // less before every partner page). Pages that are public never use it. A rejection here is still raised where it is awaited.
+  const PUBLIC_PATH = /^\/partner-ads\/(?:login|register|forgot-password|reset-password|partner-terms|banner-files\/)/;
+  const partnerLookup = PUBLIC_PATH.test(path) ? null : svc.currentPartner(request, db);
+  partnerLookup?.catch(() => {});
   const settings = await repo.getSettings(db, SETTING_DEFAULTS);
   if (settings.module_enabled !== "on") return null;
   const registrationOpen = settings.registration_open === "on";
@@ -152,9 +157,10 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
   // Public: a banner's picture, the address inside the embed code on a partner's own website.
   if (path.startsWith("/partner-ads/banner-files/")) return handlePublicBannerFile({ db, path, method });
 
-  const partner = await svc.currentPartner(request, db);
+  const partner = await (partnerLookup || svc.currentPartner(request, db));
   if (!partner) return redirect("/partner-ads/login");
-  const unreadCount = await repo.countUnreadNotifications(db, partner.id).catch(() => 0);
+  // Speed: the unread count is only needed by the Overview, Notifications and the sidebar badge, so it runs alongside the page's own queries.
+  const unreadLookup = repo.countUnreadNotifications(db, partner.id).catch(() => 0);
   const res = await (async () => {
 
   if (path === "/partner-ads" && method === "GET") {
@@ -168,7 +174,7 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
     } else data = { ...base, campaigns: [], report: { totals: { clicks: 0 } } };
     const hold = holdText(settings.hold_hours);
     const nextStep = partner.status === "approved" ? nextAction("overview", { status: partner.status, ...campaignStats(data.campaigns), available: data.balances.available, pending: data.balances.pending, minMicro: Math.max(Number(settings.payout_min_micro) || 0, 0), holdHours: Number(settings.hold_hours) || 0, clicks: data.report.totals.clicks, qualified: data.report.totals.qualified }) : null;
-    return page(renderPartnerOverview({ partner, channels, unreadItems: unread.rows, unreadTotal: unreadCount, data: partner.status === "approved" ? data : { ...data, balances: undefined }, nextStep, hold }));
+    return page(renderPartnerOverview({ partner, channels, unreadItems: unread.rows, unreadTotal: await unreadLookup, data: partner.status === "approved" ? data : { ...data, balances: undefined }, nextStep, hold }));
   }
   if (path === "/partner-ads/help" && method === "GET") {
     const topic = (url || new URL(request.url)).searchParams.get("topic");
@@ -183,7 +189,7 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
     const pg = Math.min(Math.max(parseInt(u.searchParams.get("page"), 10) || 0, 0), 400);
     const { rows, hasMore } = await repo.listNotificationsPage(db, partner.id, { filter, limit: NOTICE_PAGE, offset: pg * NOTICE_PAGE });
     const m = u.searchParams.get("flash");
-    return page(renderNotifications({ partner, items: rows, hasMore, filter, page: pg, unreadTotal: unreadCount, flashMessage: m ? { message: m.slice(0, 200), type: u.searchParams.get("flash_type") === "error" ? "error" : "success" } : null }));
+    return page(renderNotifications({ partner, items: rows, hasMore, filter, page: pg, unreadTotal: await unreadLookup, flashMessage: m ? { message: m.slice(0, 200), type: u.searchParams.get("flash_type") === "error" ? "error" : "success" } : null }));
   }
   if (path === "/partner-ads/links" || path.startsWith("/partner-ads/links/") || /^\/partner-ads\/campaigns\/[^/]+\/banners\//.test(path)) return handlePartnerAssetsRoute({ db, url: url || new URL(request.url), method, path, partner });
   if (path === "/partner-ads/account" || path === "/partner-ads/account/password") return handlePartnerAccountRoute({ env, db, request, url: url || new URL(request.url), method, path, partner, requestId });
@@ -211,5 +217,5 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
   }
   return null;
   })();
-  return withUnreadBadge(res, unreadCount);
+  return withUnreadBadge(res, await unreadLookup);
 }

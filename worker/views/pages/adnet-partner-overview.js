@@ -100,7 +100,7 @@ export function renderPartnerOverview({ partner, channels = [], unreadItems = []
   const application = `<details class="pcard"><summary><strong>Your application</strong> <span class="muted">(details and channels)</span></summary>
     <table><tbody><tr><th>Email</th><td>${h(partner.email)}</td></tr><tr><th>Country</th><td>${h(partner.country)}</td></tr>${partner.business_name ? `<tr><th>Business</th><td>${h(partner.business_name)}</td></tr>` : ""}<tr><th>Submitted</th><td>${h(partner.created_at)}</td></tr></tbody></table>
     <h3>Channels</h3>${channels.length ? `<table><tbody>${channels.map((c) => `<tr><td>${h(c.kind)}</td><td>${h(c.url)}</td><td>${c.audience_size == null ? "" : h(c.audience_size)}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">No channels added.</p>`}
-    <p><a href="/partner-ads/account">Edit your details or change your password</a></p></details>`;
+    <p><a href="/partner-ads/account">Edit your details</a> · <a href="/partner-ads/account?tab=channels">Channels</a> · <a href="/partner-ads/account?tab=security">Password &amp; security</a></p></details>`;
   const body = `${KIT_CSS}${OVERVIEW_CSS}${hero}${unseenCard(unreadItems, unreadTotal)}${allDone ? "" : list.html}${tiles(partner, data?.balances)}${money}${approved ? "" : HOW}${application}`;
   return wrap("Overview", body);
 }

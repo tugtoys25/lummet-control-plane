@@ -6,7 +6,7 @@ import * as repo from "../repositories/adnet-ads.js";
 
 export { MAX_BANNER_BYTES };
 export const BANNER_ERRORS = {
-  fetch_failed: "The banner could not be fetched right now. Try again later.",
+  fetch_failed: "The banner could not be fetched right now. Try again later. If it keeps happening, contact us and we will upload the picture again.",
   not_an_image: "That banner is not an image file we can download.",
   too_large: "That banner is too large to download here.",
   bad_address: "That banner cannot be downloaded from here.",
@@ -34,17 +34,30 @@ export async function prepareImage(bytes) {
   return { image: { type, b64: toBase64(bytes), size: bytes.length, sha: await sha256Hex(bytes), width: size?.width || null, height: size?.height || null } };
 }
 
-/** Downloads a banner from its public address. Manual redirects only (a redirect could lead anywhere). { bytes } or { error }. */
+/**
+ * Downloads a banner from its public address. Redirects are followed by hand, at most MAX_HOPS, and every hop must pass safeImageUrl()
+ * (a redirect could lead anywhere, so it is checked like the first address). { bytes } or { error }.
+ */
+const MAX_HOPS = 3;
 export async function fetchRemoteImage(address, fetcher = fetch) {
-  const u = safeImageUrl(address);
+  let u = safeImageUrl(address);
   if (!u) return { error: "bad_address" };
-  let res;
-  try { res = await fetcher(u.toString(), { redirect: "manual", headers: { accept: "image/*" }, signal: AbortSignal.timeout?.(8000) }); } catch (_) { return { error: "fetch_failed" }; }
-  if (!res || !res.ok) return { error: "fetch_failed" };
-  if (Number(res.headers.get("content-length") || 0) > MAX_BANNER_BYTES) return { error: "too_large" };
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  if (bytes.length > MAX_BANNER_BYTES) return { error: "too_large" };
-  return { bytes };
+  for (let hop = 0; hop <= MAX_HOPS; hop++) {
+    let res;
+    try { res = await fetcher(u.toString(), { redirect: "manual", headers: { accept: "image/*", "user-agent": "LummetBannerCopy/1.0 (+https://lummet.com)" }, signal: AbortSignal.timeout?.(8000) }); } catch (_) { return { error: "fetch_failed" }; }
+    if (!res) return { error: "fetch_failed" };
+    if ([301, 302, 303, 307, 308].includes(res.status)) {
+      const next = safeImageUrl(new URL(res.headers?.get?.("location") || "", u).toString());
+      if (!next) return { error: "bad_address" };
+      u = next; continue;
+    }
+    if (!res.ok) return { error: "fetch_failed" };
+    if (Number(res.headers.get("content-length") || 0) > MAX_BANNER_BYTES) return { error: "too_large" };
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.length > MAX_BANNER_BYTES) return { error: "too_large" };
+    return { bytes };
+  }
+  return { error: "fetch_failed" };
 }
 
 /** Where the picture's public address is when the copy is kept here (the address the embed code uses). */

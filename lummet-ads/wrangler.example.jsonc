@@ -13,6 +13,9 @@
   ]
   // Secret ADS_CREDENTIAL_KEK: encrypts the stored site keys; the SAME value must be set on the control plane. The deploy
   // workflow sets both (docs/ADNET_AUTOMATION.md). Without it, this Worker needs the control plane's CREDENTIAL_KEK.
+  // Optional secret IPINTEL_API_KEY: the IPQualityScore key for VPN / proxy detection (docs/ADNET_IPINTEL.md). Set it with
+  //   wrangler secret put IPINTEL_API_KEY
+  // Nothing is looked up until staff also set the setting ipintel_provider to ipqualityscore.
   // Optional: CREDENTIAL_ENCRYPTION_FORMAT must match the control plane's value (v1 or v2).
   // Routes: add each reserved redirect domain (for example go.example.net/*) as a route of this Worker. Never point one at the control plane.
 }

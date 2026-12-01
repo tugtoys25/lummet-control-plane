@@ -55,7 +55,7 @@ export async function setup() {
     const body = raw ?? JSON.stringify(payload);
     const headers = await signRequest({ integrationId, secret, path, body, now, nonce });
     const real = Date.now; if (elapsed) Date.now = () => real() + elapsed;
-    try { return { headers, body, res: await adsWorker.fetch(new Request(`${ADS}${path}`, { method: 'POST', body, headers: { 'content-type': 'application/json', ...headers } }), { ADS_DB: ads, CREDENTIAL_KEK: env.CREDENTIAL_KEK }) }; } finally { Date.now = real; }
+    try { return { headers, body, res: await adsWorker.fetch(new Request(`${ADS}${path}`, { method: 'POST', body, headers: { 'content-type': 'application/json', ...headers } }), { ADS_DB: ads, CREDENTIAL_KEK: env.CREDENTIAL_KEK, ...(t.adsEnv || {}) }) }; } finally { Date.now = real; }
   };
   t.click = async (code, o) => { const { res } = await t.call('/v1/clicks', { code, country: 'DE', continent: 'EU', ua: 'Mozilla/5.0 (iPhone)', referrer: 'https://news.example.org/post', ...o }); return res.json(); };
   return t;

@@ -50,6 +50,7 @@ export function hardRejectReason(v, s, { blockedNetwork, earlierRepeat, networkK
   if (min > 0 && v.bot_score != null && v.bot_score < min) return "bot_score";
   if (blockedNetwork) return "blocked_network";
   if (networkKind === "datacenter" && s.verify_reject_datacenter === "on") return "datacenter";
+  if ((sig.has("vpn") || sig.has("proxy")) && s.verify_reject_vpn_proxy === "on") return "vpn_proxy";
   if ((networkKind === "vpn" || networkKind === "proxy") && s.verify_reject_vpn_proxy === "on") return "vpn_proxy";
   if (s.verify_reject_unknown_country === "on" && (!v.country || v.country === "XX")) return "unknown_country";
   if (!String(s.verify_allowed_devices).split(",").includes(v.device || "unknown")) return "device_not_allowed";

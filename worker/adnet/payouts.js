@@ -1,5 +1,6 @@
 // Partner Ads phase 5: payout rules that need no database. Pure functions; every error is a stable code the pages turn into a sentence.
 import { formatMoney } from "./money.js";
+import { FIELD_TYPES, validateFieldList, checkValue } from "./payout-fields.js";
 
 export const PAYOUT_STATUSES = ["requested", "approved", "processing", "paid", "rejected", "failed", "cancelled"];
 export const LIVE_STATUSES = ["requested", "approved", "processing"];
@@ -23,33 +24,52 @@ const CTRL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 export const cleanText = (v, max) => String(v ?? "").replace(CTRL, "").trim().slice(0, max + 1);
 
 // ---------- method field lists. Staff write one line per field: key | Label | required (yes/no) | max length
+// Optional extra columns (older four-column lines keep working): | type | help text | choices
+//   type     text (default), textarea, email, phone, select, country, currency, iban, swift, aba, sort_code, ifsc, account_number,
+//            crypto_address (write crypto_address:network_key to tie it to the select field with that key)
+//   choices  for select: value=Label; value=Label   (or just Label; Label)
+// Ready-made methods (payout-templates.js) are the easier way; this text form is for anything they do not cover.
 const KEY = /^[a-z][a-z0-9_]{1,29}$/;
 export function parseFieldSpec(text) {
   const out = []; const seen = new Set();
   for (const raw of String(text ?? "").split(/\r?\n/)) {
     const line = raw.trim(); if (!line) continue;
-    const [key, label, req, max] = line.split("|").map((x) => x.trim());
+    const [key, label, req, max, typeCol, help, choices] = line.split("|").map((x) => x.trim());
     if (!KEY.test(key || "") || seen.has(key)) return { ok: false, error: "field_keys_must_be_lowercase_letters_digits_underscore_and_unique" };
     if (!label || label.length > 60) return { ok: false, error: "every_field_needs_a_label_of_60_characters_or_less" };
     const m = max === undefined || max === "" ? 120 : Number(max);
     if (!Number.isInteger(m) || m < 1 || m > 300) return { ok: false, error: "field_max_length_must_be_1_to_300" };
     if (req !== undefined && req !== "" && !["yes", "no"].includes(req.toLowerCase())) return { ok: false, error: "required_must_be_yes_or_no" };
-    seen.add(key); out.push({ key, label, required: (req || "yes").toLowerCase() !== "no", max: m });
+    const field = { key, label, required: (req || "yes").toLowerCase() !== "no", max: m };
+    if (typeCol) {
+      const [type, network] = typeCol.toLowerCase().split(":");
+      if (!FIELD_TYPES.includes(type)) return { ok: false, error: "unknown_field_type" };
+      field.type = type; if (network) field.network_field = network;
+      if (type === "select") field.options = String(choices || "").split(";").map((c) => c.trim()).filter(Boolean).map((c) => { const [v, ...l] = c.split("="); return l.length ? { value: v.trim(), label: l.join("=").trim() } : { value: c, label: c }; });
+    }
+    if (help) field.help = help;
+    seen.add(key); out.push(field);
   }
-  if (out.length < 1 || out.length > 8) return { ok: false, error: "a_method_needs_1_to_8_fields" };
-  return { ok: true, fields: out };
+  if (out.length < 1 || out.length > 16) return { ok: false, error: "a_method_needs_1_to_16_fields" };
+  const checked = validateFieldList(out);
+  return checked.ok ? { ok: true, fields: checked.fields.map((f, i) => (out[i].type ? f : { key: f.key, label: f.label, required: f.required, max: f.max })) } : { ok: false, error: checked.error };
 }
-export const fieldSpecText = (fields) => fields.map((f) => `${f.key} | ${f.label} | ${f.required ? "yes" : "no"} | ${f.max}`).join("\n");
+export const fieldSpecText = (fields) => fields.map((f) => {
+  const base = `${f.key} | ${f.label} | ${f.required ? "yes" : "no"} | ${f.max}`;
+  if (!f.type || (f.type === "text" && !f.help)) return base;
+  const type = f.type === "crypto_address" && f.network_field ? `crypto_address:${f.network_field}` : f.type;
+  return `${base} | ${type} | ${f.help || ""}${f.options ? ` | ${f.options.map((o) => (o.value === o.label ? o.value : `${o.value}=${o.label}`)).join("; ")}` : ""}`;
+}).join("\n");
 export function readFields(json) { try { const f = JSON.parse(json); return Array.isArray(f) ? f : []; } catch (_) { return []; } }
 
-/** The partner's answers for a method: every required field present, nothing longer than its limit, nothing extra. */
+/** The partner's answers for a method: every required field present, in the right shape, nothing longer than its limit, nothing extra. */
 export function validateDetails(fields, input) {
   const errors = {}; const values = {};
+  const raw = {}; for (const f of fields) raw[f.key] = String(input?.[`f_${f.key}`] ?? input?.[f.key] ?? "").replace(CTRL, "").trim();
   for (const f of fields) {
-    const v = cleanText(input?.[`f_${f.key}`] ?? input?.[f.key], f.max);
-    if (v.length > f.max) errors[f.key] = "too_long";
-    else if (f.required && !v) errors[f.key] = "required";
-    if (v) values[f.key] = v;
+    const r = checkValue(f, raw[f.key], raw);
+    if (r.error) errors[f.key] = r.error;
+    else if (r.value) values[f.key] = r.value;
   }
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true, values };
 }

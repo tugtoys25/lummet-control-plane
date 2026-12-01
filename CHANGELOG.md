@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.14.2 — Partner Ads payouts: ready-made payment methods, typed forms, clearer two-factor
+- Staff: 19 ready-made payment methods (bank wire, SEPA, US ACH, UK, India, mobile money, PIX, PayPal, Wise, Payoneer, Skrill, USDT, USDC, Bitcoin, multi-coin, cheque), one-click install, "Install the recommended set", customise, and a preview of the partner form. Methods may have up to 16 fields; the text format and the API accept optional type, help and choices. No migration.
+- Partners: grouped payment-details forms with typed, checked fields (IBAN check digits, routing number, sort code, IFSC, SWIFT, phone with country code, crypto address matched to its network) and a specific message per field.
+- Two-factor: QR code on the setup page, clearer wording and prompts on Payments and the overview. Rules unchanged.
+- Payments and overview: balance cards, pending / available / requested / paid bar, empty states, filterable and sortable tables. Existing methods, payouts and tests are unchanged. See `docs/ADNET_PAYOUT_FORMS.md`.
+
 ## 2.14.1 — Partner Ads sites: link add/remove, Connect, key explained
 - Sites: explicit **Add / Remove link** (re-linking after a removal works; "add" with no choice is refused instead of silently unlinking). A site typed in by address is linked automatically when exactly one Lummet site has that address.
 - **Connect automatically**: one button links by address if needed, makes the key and applies it to the site's Worker. Linking an approved site, or approving a linked one, does the same by itself. A key that cannot be applied is revoked again, so none is left unseen.

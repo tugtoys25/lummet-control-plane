@@ -48,13 +48,13 @@ export async function handlePartnerPayoutRoute({ env, db, request, url, method, 
     if (m[2] === "cancel" && method === "POST") { const r = await svc.cancelPayout(db, partner, m[1], { requestId }); return go(`/partner-ads/payments/${m[1]}`, r.ok ? "Payout cancelled" : sentence(r.error), r.ok ? "success" : "error"); }
   }
 
-  if (path === "/partner-ads/security" && method === "GET") { const mfa = await repo.getMfa(db, partner.id); return page(renderSecurity({ enabled: !!mfa && !mfa.pending, pending: !!mfa && !!mfa.pending, flashMessage })); }
+  if (path === "/partner-ads/security" && method === "GET") { const mfa = await repo.getMfa(db, partner.id); const required = (await svc.payoutOverview(db, partner)).settings.payout_require_mfa === "on"; return page(renderSecurity({ enabled: !!mfa && !mfa.pending, pending: !!mfa && !!mfa.pending, flashMessage, required })); }
   if (path === "/partner-ads/security/2fa/start" && method === "POST") {
     const r = await svc.startMfa(env, db, partner, { requestId });
     return r.ok ? page(renderSecurity({ enabled: false, pending: true, setup: r })) : go("/partner-ads/security", sentence(r.error), "error");
   }
-  if (path === "/partner-ads/security/2fa/confirm" && method === "POST") { const r = await svc.confirmMfa(env, db, partner, (await form()).code, { requestId }); return go("/partner-ads/security", r.ok ? "Two-factor sign-in is on" : sentence(r.error), r.ok ? "success" : "error"); }
-  if (path === "/partner-ads/security/2fa/disable" && method === "POST") { const r = await svc.disableMfa(env, db, partner, await form(), { requestId }); return go("/partner-ads/security", r.ok ? "Two-factor sign-in is off" : sentence(r.error), r.ok ? "success" : "error"); }
+  if (path === "/partner-ads/security/2fa/confirm" && method === "POST") { const r = await svc.confirmMfa(env, db, partner, (await form()).code, { requestId }); return go("/partner-ads/security", r.ok ? "Two-factor protection is on" : sentence(r.error), r.ok ? "success" : "error"); }
+  if (path === "/partner-ads/security/2fa/disable" && method === "POST") { const r = await svc.disableMfa(env, db, partner, await form(), { requestId }); return go("/partner-ads/security", r.ok ? "Two-factor protection is off" : sentence(r.error), r.ok ? "success" : "error"); }
 
   if ((path === "/partner-ads/statements" || path === "/partner-ads/statements.csv") && method === "GET") {
     const month = url.searchParams.get("month") || currentMonth();

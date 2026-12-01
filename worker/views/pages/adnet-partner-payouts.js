@@ -7,6 +7,7 @@ import { templatesByKind } from "../../adnet/payout-templates.js";
 import { qrSvg } from "../../adnet/qr.js";
 import { CHART_CSS, kpiCards } from "./adnet-partner-charts.js";
 import { KIT_CSS, chip, card, emptyState, dataTable, tableScript, fieldGroups, earningsBar } from "./adnet-ui-kit.js";
+import { OVERVIEW_CSS } from "./adnet-partner-overview.js";
 
 const h = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const flash = (f) => (f ? `<div class="flash ${f.type === "success" ? "flash-success" : "flash-error"}">${h(f.message)}</div>` : "");
@@ -20,9 +21,12 @@ export const PAYOUT_ERRORS = {
   nothing_to_confirm: "Start the setup first.", not_enabled: "Two-factor protection is not on.", only_a_new_request_can_be_cancelled: "Only a new request can be cancelled. Contact us if you need to change a payout in progress.", not_allowed: "That is not possible right now."
 };
 const money = (n) => h(formatMoney(n));
+export const PAY_TABS = [["summary", "Summary", "/partner-ads/payments"], ["request", "Request payout", "/partner-ads/payments?tab=request"], ["methods", "Payment methods", "/partner-ads/payments?tab=methods"], ["history", "Payout history", "/partner-ads/payments?tab=history"], ["statements", "Statements", "/partner-ads/statements"], ["security", "Security", "/partner-ads/security"]];
+/** The sub-tab bar shared by every payments page. */
+export const payTabs = (active) => `${OVERVIEW_CSS}<nav class="tabs" aria-label="Payments sections">${PAY_TABS.map(([id, label, href]) => `<a href="${h(href).replace(/&amp;/g, "&amp;")}"${id === active ? ' aria-current="page"' : ""}>${h(label)}</a>`).join("")}</nav>`;
 const STATUS_TEXT = { requested: "Requested", approved: "Approved", processing: "Being paid", paid: "Paid", rejected: "Rejected", failed: "Failed", cancelled: "Cancelled" };
 const confirmField = (o, suffix = "") => (o.mfaEnabled ? `<label for="code${suffix}">Code from your authenticator app</label><input id="code${suffix}" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" required />` : `<label for="pw${suffix}">Your password</label><input id="pw${suffix}" name="password" type="password" autocomplete="current-password" required />`);
-const BLOCKER_LINK = { two_factor_required: ["/partner-ads/security", "Set up two-factor"], terms_not_accepted: ["/partner-ads/terms", "Read and accept the terms"], no_payment_details: ["#add-details", "Add payment details"] };
+const BLOCKER_LINK = { two_factor_required: ["/partner-ads/security", "Set up two-factor"], terms_not_accepted: ["/partner-ads/terms", "Read and accept the terms"], no_payment_details: ["/partner-ads/payments?tab=methods#add-details", "Add payment details"] };
 
 /** The method list as cards grouped by kind: what a partner sees first when adding payment details. */
 function methodPicker(methods) {
@@ -38,7 +42,8 @@ function profileCard(p, o) {
   ${p.status === "active" ? `<details class="inline"><summary>Remove</summary><form method="post" action="/partner-ads/payments/profiles/${h(p.id)}/retire">${confirmField(o, `_${h(p.id)}`)}<button class="btn" type="submit">Remove these details</button></form></details>` : ""}</div></div>`;
 }
 
-export function renderPayments(o, { method, errors = {}, values = {}, flashMessage }) {
+export function renderPayments(o, { method, errors = {}, values = {}, flashMessage, tab }) {
+  tab = ["summary", "request", "methods", "history"].includes(tab) ? tab : method ? "methods" : "summary";
   const usable = o.profiles.filter((p) => p.status === "active" && p.method_status === "active" && String(p.usable_after) <= o.now);
   const block = o.blockers;
   const fields = method ? readFields(method.fields) : [];
@@ -71,14 +76,25 @@ export function renderPayments(o, { method, errors = {}, values = {}, flashMessa
     rows: o.payouts.map((p) => [{ html: `<a href="/partner-ads/payments/${h(p.id)}">${h(String(p.requested_at).slice(0, 10))}</a>`, v: p.requested_at }, { html: money(p.amount_micro), v: p.amount_micro }, `${h(p.method_name || "")} <span class="muted">${h(p.payee_hint || "")}</span>`, { html: tag(STATUS_TEXT[p.status] || p.status), v: STATUS_TEXT[p.status] || p.status }]),
     empty: emptyState({ title: "No payouts yet", body: "When you have an available balance and payment details, you can request your first payout above." }), filterLabel: "Filter payouts"
   });
-  return wrap("Payments", `${KIT_CSS}${CHART_CSS}<h1>Payments</h1>${flash(flashMessage)}${kpi}
-  ${card(`<h3>Where your earnings are</h3>${earningsBar(o.balances, formatMoney)}<p class="muted" style="margin:10px 0 0">A payout covers your oldest available earnings, up to your available balance. <a href="/partner-ads/statements">Monthly statements</a> · <a href="/partner-ads/earnings">Earnings details</a></p>`)}
-  ${twoFactor}${requestCard}${detailsHead}${saved}${addPart}
-  <h2>Your payouts</h2>${payoutsTable}${tableScript()}`);
+  const earnings = card(`<h3>Where your earnings are</h3>${earningsBar(o.balances, formatMoney)}<p class="muted" style="margin:10px 0 0">A payout covers your oldest available earnings, up to your available balance. <a href="/partner-ads/statements">Monthly statements</a> · <a href="/partner-ads/earnings">Earnings details</a></p>`);
+  const canRequest = !block.length && usable.length > 0;
+  const readiness = canRequest
+    ? card(`<div class="pcard-head"><h3>You can request a payout ${chip("Ready", "ok")}</h3><a class="btn" href="/partner-ads/payments?tab=request">Request ${money(o.balances.available)}</a></div><p class="muted" style="margin:6px 0 0">Your payment details are ready and nothing is blocking a payout.</p>`, "ok")
+    : card(`<div class="pcard-head"><h3>Before you can request a payout</h3></div>${block.length ? `<ul class="checks">${block.map((b) => { const l = BLOCKER_LINK[b]; return `<li><span>${h(BLOCKER_TEXT[b] || b)}${l ? ` <a href="${h(l[0])}">${h(l[1])}</a>` : ""}</span></li>`; }).join("")}</ul>` : `<p class="muted">Add payment details to get started.</p>`}`, "warn");
+  const how = card(`<h3>How payouts work</h3><ol class="muted" style="margin:6px 0 0;padding-left:20px;display:grid;gap:4px"><li>Verified visits are held for a while, then move to <strong>available</strong>.</li><li>Add payment details once. They can be used ${h(o.settings.payout_details_delay_hours)} hours after you save them.</li><li>Request a payout when your available balance reaches ${money(o.minMicro)}. You confirm with your two-factor code or password.</li><li>Our payments team pays you and adds the reference to <a href="/partner-ads/payments?tab=history">your payout history</a>.</li></ol>`);
+  const recent = o.payouts.slice(0, 3);
+  const recentCard = card(`<div class="pcard-head"><h3>Latest payouts</h3><a href="/partner-ads/payments?tab=history">All payouts</a></div>${recent.length ? `<table><tbody>${recent.map((p) => `<tr><td><a href="/partner-ads/payments/${h(p.id)}">${h(String(p.requested_at).slice(0, 10))}</a></td><td>${money(p.amount_micro)}</td><td>${tag(STATUS_TEXT[p.status] || p.status)}</td></tr>`).join("")}</tbody></table>` : `<p class="muted" style="margin:6px 0 0">No payouts yet. Your first one will show here.</p>`}`);
+  const intro = (t, d) => `<h1>Payments</h1><p class="muted">${d}</p>${flash(flashMessage)}${payTabs(tab)}`;
+  let inner;
+  if (tab === "request") inner = `${intro("request", "Ask for your available balance to be paid out. You confirm the request with your two-factor code or password.")}${kpi}${requestCard}${canRequest ? "" : `<p class="muted">Not ready yet? The <a href="/partner-ads/payments">Summary</a> shows what is left to do.</p>`}`;
+  else if (tab === "methods") inner = `${intro("methods", "Choose where you want to be paid. Details are stored encrypted, and a short waiting period protects you if someone else gets into your account.")}${twoFactor}${detailsHead}${saved}${addPart}`;
+  else if (tab === "history") inner = `${intro("history", "Every payout you have asked for, with its status. Open one to see the reference and which earnings it covered.")}<h2>Your payouts</h2>${payoutsTable}${tableScript()}<p class="muted">Statuses: <strong>Requested</strong> (you can still cancel), <strong>Approved</strong>, <strong>Being paid</strong>, <strong>Paid</strong>. Rejected, failed or cancelled payouts go back to your available balance. <a href="/partner-ads/statements">Monthly statements</a></p>`;
+  else inner = `${intro("summary", "Your balances, what is stopping a payout, and where to go next.")}${kpi}${readiness}${earnings}${twoFactor}${recentCard}${how}`;
+  return wrap("Payments", `${KIT_CSS}${CHART_CSS}${inner}`);
 }
 
 export function renderPayout(p, { flashMessage }) {
-  return wrap("Payout", `<p><a href="/partner-ads/payments">&larr; Payments</a></p><h1>Payout of ${money(p.amount_micro)}</h1>${flash(flashMessage)}
+  return wrap("Payout", `${payTabs("history")}<p><a href="/partner-ads/payments">&larr; Payments</a></p><h1>Payout of ${money(p.amount_micro)}</h1>${flash(flashMessage)}
   <table><tbody><tr><th>Status</th><td>${tag(STATUS_TEXT[p.status] || p.status)}</td></tr><tr><th>Requested</th><td>${h(p.requested_at)} UTC</td></tr><tr><th>Pay to</th><td>${h(p.method_name)} ${h(p.payee_hint)}</td></tr><tr><th>Earnings covered</th><td>${h(p.item_count)}</td></tr>
   ${p.status === "paid" ? `<tr><th>Paid on</th><td>${h(p.paid_date)}</td></tr><tr><th>Reference</th><td><code>${h(p.txn_ref)}</code></td></tr>` : ""}
   ${p.closed_reason && ["rejected", "failed"].includes(p.status) ? `<tr><th>Why</th><td>${h(String(p.closed_reason).replace(/^(staff|system|partner):[^ ]*$/, ""))}</td></tr>` : ""}</tbody></table>
@@ -89,7 +105,7 @@ export function renderPayout(p, { flashMessage }) {
 export function renderSecurity({ enabled, pending, setup, flashMessage, required = false }) {
   const covers = `<ul class="checks"><li><span>Adding or removing payment details</span></li><li><span>Requesting a payout</span></li><li><span>Turning two-factor off</span></li></ul>`;
   const qr = setup ? qrSvg(setup.url, { size: 176, label: "QR code for your authenticator app" }) : null;
-  return wrap("Security", `${KIT_CSS}<h1>Security</h1>${flash(flashMessage)}<p><a href="/partner-ads/payments">&larr; Payments</a></p>
+  return wrap("Security", `${KIT_CSS}<h1>Security</h1>${flash(flashMessage)}${payTabs("security")}<p><a href="/partner-ads/payments">&larr; Payments</a></p>
   ${card(`<div class="pcard-head"><h2>Two-factor protection</h2>${enabled ? chip("On", "ok") : chip(required ? "Required for payouts" : "Off", "warn")}</div>
   <p class="muted" style="margin-top:6px">A code from an authenticator app is asked for before anything that could redirect your money:</p>${covers}
   ${enabled ? `<details class="inline"><summary>Turn off two-factor</summary><form method="post" action="/partner-ads/security/2fa/disable"><label for="pw">Password</label><input id="pw" name="password" type="password" autocomplete="current-password" required /><label for="code">Current code</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required /><button class="btn" type="submit">Turn off</button></form></details>
@@ -103,7 +119,7 @@ export function renderSecurity({ enabled, pending, setup, flashMessage, required
 
 export function renderStatement(st, { month, prev, next, flashMessage }) {
   const line = (k, v) => `<tr><th>${h(k)}</th><td>${money(v)}</td></tr>`;
-  return wrap("Statement", `<p><a href="/partner-ads/payments">&larr; Payments</a></p><h1>Statement ${h(month)}</h1>${flash(flashMessage)}
+  return wrap("Statement", `<p><a href="/partner-ads/payments">&larr; Payments</a></p><h1>Statement ${h(month)}</h1>${flash(flashMessage)}${payTabs("statements")}
   <p class="muted"><a href="/partner-ads/statements?month=${h(prev)}">&larr; ${h(prev)}</a> · <a href="/partner-ads/statements?month=${h(next)}">${h(next)} &rarr;</a> · <a href="/partner-ads/statements.csv?month=${h(month)}">Download CSV</a> · <a href="/partner-ads/statements.csv?month=${h(month)}&amp;format=xlsx">Download Excel</a> (all amounts USD, UTC months)</p>
   <table><tbody>${line("Opening balance owed to you", st.opening)}${line("Earned", st.earned)}${line("Reversals", st.reversals)}${line("Adjustments", st.adjustments)}${line("Paid out", -st.paid)}<tr><th>Closing balance owed to you</th><td><strong>${money(st.closing)}</strong></td></tr></tbody></table>
   <p class="muted">Balance owed is pending, available and requested-for-payment money together.</p>

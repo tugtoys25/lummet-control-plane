@@ -99,7 +99,7 @@ describe('payment profiles', () => {
     const pr = await t.profile();
     assert.ok(pr && !pr.details_enc.includes('GB82') && !pr.details_enc.includes('Ada'), 'ciphertext');
     assert.equal(pr.hint, '••••' + ACCOUNT.replace(/\s/g, '').slice(-4));
-    const page = await (await t.p('GET', '/partner-ads/payments')).text();
+    const page = await (await t.p('GET', '/partner-ads/payments?tab=methods')).text();
     assert.ok(!page.includes(ACCOUNT) && page.includes(pr.hint));
     const req = await t.request(); assert.match(decodeURIComponent(req.headers.get('location')), /waiting period/i);
     assert.equal(await t.payout(), null);

@@ -7,6 +7,7 @@ import { resolveRate } from "./rates.js";
 import * as money from "../repositories/adnet-money.js";
 import { sweepMoney } from "./earnings.js";
 import { verifyVisit, sweepVerification, clickSignals, geoReason, ENGAGEMENT_WINDOW_MS } from "./verification.js";
+import { ipSignals, pruneIpintelCache } from "./ipintel.js";
 import { parseSql, sqlTime } from "./time.js";
 import { verifyRequest, readToken, makeToken, integrationSecret, hmacHex, sha256Hex, dayHashInput, prevDayHashInput, DEVICES, referrerHost, CODE_RE } from "./protocol.js";
 
@@ -51,7 +52,9 @@ async function registerVisit(db, ctx, x) {
   const id = crypto.randomUUID();
   const country = cc(x.country), cont = continent(x.continent);
   const geo = geoReason(country, cont, await repo.geoRulesFor(db, ctx.site_id, ctx.campaign_id));
-  const signals = clickSignals({ ua: x.ua, country, prefetch: !!x.prefetch, verifiedBot: !!x.verifiedBot });
+  // The paid lookup runs only for a click that is not already refused by geography.
+  const intel = !geo && x.intel ? (await x.intel()).signals : [];
+  const signals = [...clickSignals({ ua: x.ua, country, prefetch: !!x.prefetch, verifiedBot: !!x.verifiedBot }), ...intel];
   // The rate is locked now, at click time, and stored on the visit: later rate edits never change history. A rejected visit earns nothing.
   const rate = geo ? { amountMicro: 0, ruleId: "none", reason: geo } : await resolveRate(db, { partnerId: ctx.partner_id, campaignId: ctx.campaign_id, country });
   await repo.insertVisit(db, { id, rateMicro: rate.amountMicro, rateRule: rate.ruleId, rateReason: rate.reason, linkId: ctx.link_id, partnerId: ctx.partner_id, campaignId: ctx.campaign_id, siteId: ctx.site_id, destinationPath: ctx.page_path, country, continent: cont,
@@ -68,7 +71,7 @@ export async function handleClick(env, db, ver, body) {
   const ctx = CODE_RE.test(code) ? await repo.getClickContext(db, code) : null;
   const reason = !(await moduleOn(db)) ? "module_off" : !ctx || ctx.site_id !== ver.integration.site_id ? "unknown_link" : ineligibleReason(ctx, { via: "site" }) || (await agreementReason(db, ctx.partner_id));
   if (reason) return json({ success: true, eligible: false, reason, destination: "/" });
-  const v = await registerVisit(db, ctx, { country: body.country, continent: body.continent, ipHash: body.ip_hash, ipHashPrev: body.ip_hash_prev, ua: body.ua, referrer: body.referrer, asn: body.asn, botScore: body.bot_score, verifiedBot: body.verified_bot === true, prefetch: body.prefetch === true });
+  const v = await registerVisit(db, ctx, { country: body.country, continent: body.continent, ipHash: body.ip_hash, ipHashPrev: body.ip_hash_prev, ua: body.ua, referrer: body.referrer, asn: body.asn, botScore: body.bot_score, verifiedBot: body.verified_bot === true, prefetch: body.prefetch === true, intel: () => ipSignals(env, db, { ip: body.ip, ipHash: body.ip_hash }) });
   if (v.geo) return json({ success: true, eligible: false, reason: v.geo, destination: "/" });
   return json({ success: true, eligible: true, destination: ctx.page_path, token: await makeToken({ visitId: v.id, integrationId: ver.integration.id, secret: ver.secret }) });
 }
@@ -150,7 +153,7 @@ export async function handleReservedRedirect(env, db, request, host, code) {
   const ipHash = ip ? await hmacHex(secret, dayHashInput(ip)) : null, ipHashPrev = ip ? await hmacHex(secret, prevDayHashInput(ip)) : null;
   const cf = request.cf || {};
   const hd = (n) => request.headers.get(n) || "";
-  const v = await registerVisit(db, ctx, { country: cf.country, continent: cf.continent, ipHash, ipHashPrev, ua: hd("User-Agent"), referrer: hd("Referer"), asn: cf.asn, botScore: cf.botManagement?.score, verifiedBot: cf.botManagement?.verifiedBot === true,
+  const v = await registerVisit(db, ctx, { country: cf.country, continent: cf.continent, ipHash, ipHashPrev, ua: hd("User-Agent"), referrer: hd("Referer"), asn: cf.asn, botScore: cf.botManagement?.score, verifiedBot: cf.botManagement?.verifiedBot === true, intel: () => ipSignals(env, db, { ip, ipHash }),
     prefetch: /prefetch|prerender/i.test(`${hd("Sec-Purpose")} ${hd("Purpose")} ${hd("X-Purpose")}`) || hd("X-Moz") === "prefetch" });
   if (v.geo) return new Response(null, { status: 302, headers: { Location: siteRoot, "cache-control": "no-store" } });
   const token = await makeToken({ visitId: v.id, integrationId: integration.id, secret });
@@ -163,6 +166,7 @@ export async function sweepAll(db, opts = {}) {
   const money_ = await sweepMoney(db, { now: opts.now ? new Date(opts.now) : new Date(), limit: opts.limit });
   // Retention runs in every sweep, a batch at a time, so a backlog clears over a few runs and never holds one run for long.
   const days = Number((await base.getSettings(db, SETTING_DEFAULTS)).retention_days) || 180;
+  await pruneIpintelCache(db);
   const anonymised = await repo.anonymiseOldVisits(db, sqlTime((opts.now ? new Date(opts.now).getTime() : Date.now()) - days * 86400000), 500).catch(() => 0);
   return { ...verification, ...money_, anonymised };
 }

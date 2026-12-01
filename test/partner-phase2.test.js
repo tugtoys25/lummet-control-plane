@@ -141,7 +141,7 @@ describe('links, banners, cuts and the overview, through the real Worker', () =>
     const { t, id } = await ready();
     const html = await (await get(t, '/partner-ads/links')).text();
     assert.match(html, new RegExp(`/partner-ads/campaigns/${id}/banners/[\\w-]+/image`)); assert.match(html, /Copy embed code/); assert.match(html, /Leaderboard/);
-    const detail = await (await get(t, `/partner-ads/campaigns/${id}`)).text();
+    const detail = await (await get(t, `/partner-ads/campaigns/${id}?tab=links`)).text() + await (await get(t, `/partner-ads/campaigns/${id}?tab=banners`)).text();
     assert.match(detail, /class="lk-url"/); assert.match(detail, /Download image/); assert.doesNotMatch(detail, /<code>https:\/\/level\.casino\/~/);
   });
   test('report cuts: tier, continent, campaign, link, source, device; junk falls back to country', async () => {

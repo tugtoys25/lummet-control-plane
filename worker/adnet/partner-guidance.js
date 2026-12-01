@@ -36,7 +36,7 @@ function gate(status) {
 const START = { tone: "go", title: "Start your first campaign", note: "Choose a website and a page to promote. Staff approve it, then you can make tracking links.", href: "/partner-ads/campaigns/new", cta: "Start a campaign" };
 
 /**
- * page: "campaigns" | "reports" | "claims" | "links".
+ * page: "campaigns" | "campaign" | "reports" | "claims" | "links".
  * c: { status, total, active, pending, paused, firstActiveId, clicks, qualified, notCounted, from, to, links, open, appealable }.
  * Returns { tone: "info"|"go"|"ok"|"warn", title, note, href?, cta? }.
  */
@@ -73,6 +73,21 @@ export function nextAction(page, c = {}) {
     if (n("notCounted") > 0 && n("notCounted") * 4 >= n("clicks") && DAY.test(c.from || "") && DAY.test(c.to || "")) return { tone: "warn", title: "A lot of visits were not counted", note: "The table below says why. If you believe they were genuine visitors, tell staff.", href: `/partner-ads/claims?from=${c.from}&to=${c.to}`, cta: "Send a claim" };
     if (n("qualified") > 0) return { tone: "ok", title: `${plural(n("qualified"), "verified visit")} in this period`, note: "Verified visits earn money. See what they earned and when it becomes available.", href: "/partner-ads/earnings", cta: "See earnings" };
     return { tone: "info", title: "Your visits are being checked", note: "Verified visits appear here once they pass our checks.", href: "/partner-ads/help?topic=faq", cta: "How visits are counted" };
+  }
+
+  if (page === "campaign") {
+    const id = /^[A-Za-z0-9-]{8,64}$/.test(String(c.id || "")) ? encodeURIComponent(c.id) : "";
+    const at = (tab) => (id ? `/partner-ads/campaigns/${id}${tab ? `?tab=${tab}` : ""}` : "/partner-ads/campaigns");
+    const cs = String(c.cstatus || "");
+    if (cs === "pending_approval") return { tone: "info", title: "Waiting for staff approval", note: "Staff review every campaign. You will get a notice as soon as it is decided, and links unlock then.", href: "/partner-ads/notifications", cta: "See notifications" };
+    if (cs === "rejected") return { tone: "warn", title: "This campaign was not approved", note: "The message from staff is in Settings. You can start a new campaign with changes.", href: at("settings"), cta: "Read the message" };
+    if (cs === "completed") return { tone: "info", title: "This campaign has finished", note: "Its results stay here. Open the report for the full picture.", href: id ? `/partner-ads/reports?campaign=${id}` : "/partner-ads/reports", cta: "See the report" };
+    if (cs === "paused") return c.canResume ? { tone: "warn", title: "You paused this campaign", note: "Visits are not counted while it is paused. Resume it in Settings when you are ready.", href: at("settings"), cta: "Open settings" } : { tone: "warn", title: "This campaign is paused", note: "It was paused by staff or by a budget limit, so you cannot resume it yourself. See Settings for the reason.", href: at("settings"), cta: "See the reason" };
+    if (cs !== "active") return { tone: "info", title: "Need a hand?", note: "Answers to common questions are in the Help center.", href: "/partner-ads/help", cta: "Open Help center" };
+    if (n("links") === 0) return { tone: "go", title: "Make your first tracking link", note: "Choose a link type on the Links tab. Every visit through it counts for this campaign.", href: at("links"), cta: "Make a link" };
+    if (n("clicks") === 0) return { tone: "go", title: "Share your link to get your first visit", note: "Copy a link or paste a banner where your audience will see it.", href: at("links"), cta: "Copy your link" };
+    if (n("qualified") > 0) return { tone: "ok", title: `${plural(n("qualified"), "verified visit")} on this campaign`, note: "Verified visits earn money. See which countries and sources bring them.", href: id ? `/partner-ads/reports?campaign=${id}` : "/partner-ads/reports", cta: "See the report" };
+    return { tone: "info", title: "Your visits are being checked", note: "Visits appear as verified once they pass our checks. This can take a little while.", href: "/partner-ads/help?topic=faq", cta: "How visits are counted" };
   }
 
   if (page === "claims") {

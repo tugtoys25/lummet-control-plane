@@ -1,8 +1,6 @@
 // Partner Ads phase 2: partner-facing campaign pages. Plain forms. Everything from data goes through h().
 import { renderCustomerShell } from "../customer-layout.js";
-import { linkUrl, LINK_KIND_LABEL } from "../../adnet/links.js";
-import { formatMoney } from "../../adnet/money.js";
-import { LINK_UI_CSS, copyScript, linkCell, qrBlock, sortHead } from "./adnet-partner-link-ui.js";
+import { LINK_UI_CSS, sortHead } from "./adnet-partner-link-ui.js";
 import { nbaStrip } from "./adnet-partner-nba.js";
 
 const h = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -52,25 +50,6 @@ export function renderNewCampaign({ sites, site, pages, values = {}, error = nul
     <label for="start_at">Start date (optional, UTC)</label><input type="date" id="start_at" name="start_at" value="${h(values.start_at)}" />
     <label for="end_at">End date (optional, UTC)</label><input type="date" id="end_at" name="end_at" value="${h(values.end_at)}" />
     <button class="btn" type="submit">Send for approval</button></form>`);
-}
-
-export function renderCampaignDetail({ c, links, domains, creatives, counts, canResume, flashMessage, rates = [], earned = { pending: 0, approved: 0 } }) {
-  const rows = links.map((l) => ({ l, url: linkUrl(l, { siteHost: c.site_host, pagePath: c.page_path, domainHost: l.domain_host }) }));
-  const have = new Set(links.map((l) => `${l.kind}:${l.domain_id}`));
-  const makers = c.status === "active" ? [{ kind: "site_long", domain_id: "" }, { kind: "site_short", domain_id: "" }, ...domains.map((d) => ({ kind: "reserved", domain_id: d.id, host: d.hostname }))].filter((o) => !have.has(`${o.kind}:${o.domain_id}`)) : [];
-  const preferred = rows.find((r) => r.l.kind === "site_short") || rows[0];
-  const embed = (cr) => `<a href="${h(preferred.url)}" rel="sponsored noopener" target="_blank"><img src="${h(cr.image_url)}" width="${cr.width}" height="${cr.height}" alt="${h(cr.alt)}"></a>`;
-  const msg = { pending_approval: "Waiting for staff approval.", active: "Active. Your links count visits.", paused: "Paused.", completed: "Completed.", rejected: "Not approved." }[c.status] || "";
-  const status = c.status === "active" ? `<form method="post" action="/partner-ads/campaigns/${h(c.id)}/status"><input type="hidden" name="to" value="paused" /><button class="btn" type="submit">Pause</button></form>` : c.status === "paused" && canResume ? `<form method="post" action="/partner-ads/campaigns/${h(c.id)}/status"><input type="hidden" name="to" value="active" /><button class="btn" type="submit">Resume</button></form>` : "";
-  return wrap(c.name, `${LINK_UI_CSS}${copyScript()}<h1>${h(c.name)} ${tag(c.status)}</h1>${flash(flashMessage)}<p>${h(msg)}</p>
-  ${c.status_reason && ["rejected", "paused"].includes(c.status) ? `<p><strong>Message from staff:</strong> ${h(c.status_reason)}</p>` : ""}${status}
-  <table><tbody><tr><th>Site</th><td>${h(c.site_name)} (${h(c.site_host)})</td></tr><tr><th>Page</th><td>${h(c.page_title)} <code>${h(c.page_path)}</code></td></tr><tr><th>Dates</th><td>${h(c.start_at || "any")} to ${h(c.end_at || "open")} (UTC)</td></tr></tbody></table>
-  <h2>Results</h2><p>Clicks: <strong>${counts.clicks}</strong> · Reached the page: <strong>${counts.landed}</strong> · Verified visits: <strong>${counts.qualified}</strong> · Under review: <strong>${counts.in_review}</strong> · Not counted: <strong>${counts.rejected}</strong></p><p>Earned on this campaign: <strong>${h(formatMoney(earned.pending + earned.approved))}</strong> <span style="color:var(--text-dim)">(${h(formatMoney(earned.pending))} pending, ${h(formatMoney(earned.approved))} available) · <a href="/partner-ads/earnings">Earnings</a> · <a href="/partner-ads/reports">Full report</a></span></p>
-  ${rates.length ? `<details><summary>What a verified visit earns, by country</summary><table><tbody>${rates.map((r) => `<tr><th>${h(r.country)}</th><td>${h(formatMoney(r.amountMicro))}</td></tr>`).join("")}</tbody></table></details>` : `<p class="muted">No rates are set for this campaign yet.</p>`}
-  <h2>Tracking links</h2>
-  ${rows.length ? `<table><tbody>${rows.map((r) => `<tr><th>${h(LINK_KIND_LABEL[r.l.kind])}</th><td>${linkCell(r.url)}${qrBlock(r.url, r.l.id)}</td></tr>`).join("")}</tbody></table><p class="muted"><a href="/partner-ads/links">All links, QR codes and results</a></p>` : `<p class="muted">${c.status === "active" ? "No links yet." : "Links become available when the campaign is active."}</p>`}
-  ${makers.map((o) => `<form method="post" action="/partner-ads/campaigns/${h(c.id)}/links" style="display:inline"><input type="hidden" name="kind" value="${h(o.kind)}" /><input type="hidden" name="domain_id" value="${h(o.domain_id)}" /><button class="btn" type="submit">Make ${h(o.kind === "reserved" ? `link on ${o.host}` : LINK_KIND_LABEL[o.kind].toLowerCase())}</button></form>`).join(" ")}
-  <h2>Banners</h2>${creatives.length && preferred ? creatives.map((cr) => `<div style="margin:12px 0"><strong>${h(cr.name)}</strong> <span style="color:var(--text-dim)">${cr.width}×${cr.height}</span><div><img src="${h(cr.image_url)}" alt="${h(cr.alt)}" style="max-width:100%;height:auto" /></div><div class="b-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><a class="btn-small" href="/partner-ads/campaigns/${h(c.id)}/banners/${h(cr.id)}/image">Download image</a><a class="btn-small" href="/partner-ads/campaigns/${h(c.id)}/banners/${h(cr.id)}/embed.html">Download embed code (.html)</a><button type="button" class="btn-copy" data-copy="${h(embed(cr))}">Copy embed code</button></div><label>Embed code</label><textarea class="code" readonly rows="3">${h(embed(cr))}</textarea></div>`).join("") : `<p class="muted">${creatives.length ? "Make a link first; the embed code uses it." : "No banners for this site yet."}</p>`}`);
 }
 
 // Partner-safe wording: detection rules are not spelled out, so they cannot be tuned against.

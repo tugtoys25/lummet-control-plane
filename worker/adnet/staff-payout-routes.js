@@ -13,6 +13,8 @@ import { hasPermission } from "../rbac.js";
 import { adsDb, SETTING_DEFAULTS } from "./config.js";
 import { parseMoney } from "./money.js";
 import { METHOD_KINDS, TRANSITIONS, parseFieldSpec, cleanText, validDay, needsDualControl } from "./payouts.js";
+import { validateFieldList } from "./payout-fields.js";
+import { RECOMMENDED, getTemplate, templateToMethod } from "./payout-templates.js";
 import * as base from "../repositories/adnet.js";
 import * as repo from "../repositories/adnet-payouts.js";
 import * as svc from "./payout-service.js";
@@ -83,11 +85,29 @@ export async function handleAdnetPayoutRoute(ctx) {
 
   // ---------- methods
   if (a === "methods") {
-    if (!b && method === "GET") { if (!(await can("adnet_payouts", "read"))) return deny(); const methods = await repo.listMethods(db); return isApi ? json({ success: true, data: methods }) : html(await renderMethods(env, admin, { methods, canEdit: await can("adnet_payouts", "update"), flash })); }
+    if (!b && method === "GET") { if (!(await can("adnet_payouts", "read"))) return deny(); const methods = await repo.listMethods(db); return isApi ? json({ success: true, data: methods }) : html(await renderMethods(env, admin, { methods, canEdit: await can("adnet_payouts", "update"), flash, template: getTemplate(url.searchParams.get("template") || "") })); }
     if (method !== "POST") return null;
     if (!(await can("adnet_payouts", "update"))) return deny();
     const body = await readBody(); const to = `${home}/methods`;
     if (ID.test(b || "") && (c === "retire" || c === "activate")) { const ok = await repo.setMethodStatus(db, b, c === "retire" ? "retired" : "active", a0); await audit("adnet_payout_method", b, c, ok, ok ? 200 : 409); return ok ? done(true, "Done", {}, to) : done(false, "nothing_to_change", { status: 409 }, to); }
+    // One click: add a ready-made method (or the recommended set). Existing codes are skipped, never overwritten.
+    if (b === "from-template" && !c) {
+      const ids = body.template === "recommended" ? RECOMMENDED : [String(body.template ?? "")];
+      const one = ids.length === 1; let added = 0, skipped = 0;
+      const minText0 = cleanText(body.min, 20); const min0 = one && minText0 ? parseMoney(minText0) : null;
+      if (one && minText0 && min0 === null) return done(false, "minimum_must_be_dollars", {}, to);
+      for (const tid of ids) {
+        const t = getTemplate(tid); if (!t) return done(false, "unknown_template", {}, to);
+        const made = templateToMethod(t, one ? { code: cleanText(body.code, 30) || undefined, name: cleanText(body.name, 80) || undefined, feeNote: body.fee_note === undefined ? undefined : cleanText(body.fee_note, 200).slice(0, 200), instructions: body.instructions === undefined ? undefined : cleanText(body.instructions, 600).slice(0, 600) } : {});
+        if (!made.ok) return done(false, made.error, {}, to);
+        if (!/^[a-z][a-z0-9_]{2,29}$/.test(made.method.code) || made.method.name.length < 2 || made.method.name.length > 80) return done(false, "code_lowercase_3_to_30_and_a_kind_are_required", {}, to);
+        const id = await repo.createMethod(db, { ...made.method, minMicro: min0, sort: one ? Math.max(0, Math.min(1000, Number.parseInt(body.sort, 10) || 0)) : (added + skipped + 1) * 10 }, a0);
+        await audit("adnet_payout_method", id || "dup", "create_from_template", !!id, id ? 200 : 409);
+        if (id) added++; else skipped++;
+      }
+      if (!added) return done(false, one ? "that_code_is_already_used" : "those_methods_already_exist", { status: 409 }, to);
+      return done(true, `${added} method${added === 1 ? "" : "s"} added${skipped ? `, ${skipped} already existed` : ""}`, { added, skipped }, to);
+    }
     const minText = cleanText(body.min, 20); const minMicro = minText ? parseMoney(minText) : null;
     if (minText && minMicro === null) return done(false, "minimum_must_be_dollars", {}, to);
     const name = cleanText(body.name, 80);
@@ -96,7 +116,7 @@ export async function handleAdnetPayoutRoute(ctx) {
     if (!b) {
       const code = cleanText(body.code, 30); const kind = METHOD_KINDS.includes(body.kind) ? body.kind : null;
       if (!/^[a-z][a-z0-9_]{2,29}$/.test(code) || !kind) return done(false, "code_lowercase_3_to_30_and_a_kind_are_required", {}, to);
-      const spec = parseFieldSpec(body.fields); if (!spec.ok) return done(false, spec.error, {}, to);
+      const spec = Array.isArray(body.fields) ? validateFieldList(body.fields) : parseFieldSpec(body.fields); if (!spec.ok) return done(false, spec.error, {}, to);
       const id = await repo.createMethod(db, { ...common, code, kind, fields: spec.fields }, a0); await audit("adnet_payout_method", id || "dup", "create", !!id, id ? 200 : 409);
       return id ? done(true, "Method added", { id }, to) : done(false, "that_code_is_already_used", { status: 409 }, to);
     }

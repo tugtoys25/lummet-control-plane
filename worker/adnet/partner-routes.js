@@ -26,6 +26,7 @@ import { resolveRange } from "./date-range.js";
 import { renderOverview } from "../views/pages/adnet-partner-home.js";
 import * as adsRepo from "../repositories/adnet-ads.js";
 import * as moneyRepo from "../repositories/adnet-money.js";
+import * as payoutRepo from "../repositories/adnet-payouts.js";
 import { currentStandardVersion } from "../repositories/adnet-money.js";
 import { PRIVACY_URL } from "./legal-links.js";
 import { TURNSTILE_HEADER } from "../csp.js";
@@ -106,7 +107,8 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
     let overview = null;
     if (partner.status === "approved") {
       const [balances, report, byCampaign, campaigns] = await Promise.all([moneyRepo.balances(db, partner.id), loadPartnerReport(db, partner.id, resolveRange({ range: "30d" })), moneyRepo.partnerEarnedByCampaign(db, partner.id), adsRepo.listPartnerCampaigns(db, partner.id)]);
-      overview = renderOverview({ balances, report, byCampaign, campaigns, unread: notifications.filter((n) => !n.read_at).length });
+      const mfa = await payoutRepo.getMfa(db, partner.id).catch(() => null);
+      overview = renderOverview({ balances, report, byCampaign, campaigns, unread: notifications.filter((n) => !n.read_at).length, mfaEnabled: !!mfa && !mfa.pending });
     }
     return page(renderDashboard({ partner, channels, notifications, overview }));
   }

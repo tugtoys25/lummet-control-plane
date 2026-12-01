@@ -105,3 +105,31 @@ describe('through the real Worker', () => {
     if (html.includes('Add payment details')) assert.ok(html.includes('/partner-ads/payments?tab=methods#add-details'));
   });
 });
+
+describe('link audit through the real Worker', () => {
+  test('every in-portal link on the partner pages leads somewhere that exists, and nothing links to the bare Payments page for details', async () => {
+    const t = await setup(); await t.activeCampaign();
+    for (const [k, v] of [['payouts_go_live_ack', 'on'], ['payouts_enabled', 'on'], ['payout_require_mfa', 'off']]) assert.equal((await t.staff('PUT', '/api/platform/ads/settings', { json: { key: k, value: v } })).status, 200, k);
+    assert.equal((await t.staff('POST', '/platform/ads/payouts/methods/from-template', { form: { template: 'bank_sepa' } })).status, 302);
+    const pages = ['/partner-ads', '/partner-ads/notifications', '/partner-ads/terms', '/partner-ads/account', '/partner-ads/account?tab=channels', '/partner-ads/account?tab=security', '/partner-ads/account?tab=application',
+      '/partner-ads/payments', '/partner-ads/payments?tab=request', '/partner-ads/payments?tab=methods', '/partner-ads/payments?tab=history', '/partner-ads/statements', '/partner-ads/security',
+      '/partner-ads/campaigns', '/partner-ads/links', '/partner-ads/reports', '/partner-ads/earnings', '/partner-ads/claims', '/partner-ads/help'];
+    const seen = new Set(), bad = []; let sawMethod = false;
+    const hrefs = (html) => [...html.matchAll(/href="(\/partner-ads[^"#]*)(#[^"]*)?"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
+    const queue = [];
+    for (const p of pages) { const res = await get(t, p); assert.equal(res.status, 200, p); const html = await res.text(); assert.ok(!html.includes('href="/partner-ads/payments#add-details"'), `${p}: details link must name the methods tab`); queue.push(...hrefs(html)); }
+    // The payment-method cards open the details form; follow them too.
+    const methods = await (await get(t, '/partner-ads/payments?tab=methods')).text();
+    queue.push(...[...methods.matchAll(/href="(\/partner-ads\/payments\?method=[^"#]+)#add-details"/g)].map((m) => m[1]));
+    for (const l of queue) {
+      if (seen.has(l) || /logout|\.csv|\/cancel|\/read$/.test(l)) continue;
+      seen.add(l);
+      const res = await get(t, l);
+      if (res.status >= 400) bad.push(`${l} -> ${res.status}`);
+      else if (l.includes('method=')) { const html = await res.text(); if (html.includes('href="/partner-ads/payments#add-details"')) bad.push(`${l}: Choose a different method goes to Summary`); sawMethod = true; }
+    }
+    assert.deepEqual(bad, []);
+    assert.ok(sawMethod, 'at least one payment-method form was opened');
+  });
+});
+

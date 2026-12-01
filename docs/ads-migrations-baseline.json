@@ -10,6 +10,7 @@
   "0007_adnet_browser_match.sql": "d59e427cd89269508f6df7e386b21ab3617bb42a1427feb1e4552c117c168ddf",
   "0008_adnet_retention.sql": "d58f3b5baaaf7944d3460eca428baf9538d658d584019625f6fca08335086a22",
   "0009_adnet_contact.sql": "141cb43ac78363f8bd9d592620d1c3dbe38860beba1b197d51b006d054e6f3b0",
-  "0010_adnet_claims_networks.sql": "908b8d5788cdb295ff144c2780f6ea61e6ba716bdfd4daa11fe1dccb1e94a070"
+  "0010_adnet_claims_networks.sql": "908b8d5788cdb295ff144c2780f6ea61e6ba716bdfd4daa11fe1dccb1e94a070",
+  "0011_adnet_claims_banners_alerts.sql": "c133ce8dd40ad768f0c8d6d880948cc4b018bba64e48a1dee23150296c64f868"
  }
 }

@@ -42,7 +42,7 @@ export async function handlePartnerCampaignRoute({ db, request, url, method, pat
     }
     const asked = url.searchParams.get("cut");
     const cut = BREAKDOWN_IDS.includes(asked) ? asked : "country";
-    return page(renderPartnerReports({ range, ...data, cut, cutRows: cut === "country" ? data.byCountry : await loadBreakdown(db, partner.id, range, cut) }));
+    return page(renderPartnerReports({ range, ...data, cut, cutRows: cut === "country" ? data.byCountry : await loadBreakdown(db, partner.id, range, cut), params: url.searchParams, filter: String(url.searchParams.get("q") || "").slice(0, 60) }));
   }
   const m = /^\/partner-ads\/campaigns(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(path);
   if (!m) return null;

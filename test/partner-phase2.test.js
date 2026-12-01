@@ -113,6 +113,15 @@ describe('links, banners, cuts and the overview, through the real Worker', () =>
       assert.equal(res.status, 200); assert.equal(res.headers.get('content-type'), 'image/png');
       assert.match(res.headers.get('content-disposition'), /attachment; filename="leaderboard-728x90\.png"/); assert.match(res.headers.get('content-security-policy'), /sandbox/); assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
       assert.deepEqual([...new Uint8Array(await res.arrayBuffer())], [...png]); assert.equal(asked.u, 'https://cdn.example.com/b.png'); assert.equal(asked.o.redirect, 'manual');
+      // The first good download stored a copy: from now on the other site being down or wrong changes nothing.
+      const kept = await t.ads.prepare('SELECT image_bytes, image_type FROM adnet_creatives WHERE id = ?').bind(creative.id).first();
+      assert.equal(kept.image_bytes, png.length); assert.equal(kept.image_type, 'image/png');
+      globalThis.fetch = async () => { throw new Error('network'); };
+      const again = await get(t, `/partner-ads/campaigns/${id}/banners/${creative.id}/image`);
+      assert.equal(again.status, 200, 'served from the stored copy while the other site is down'); assert.deepEqual([...new Uint8Array(await again.arrayBuffer())], [...png]);
+      // Without a stored copy a bad fetch is still a message, not a crash.
+      const forget = () => t.ads.prepare('UPDATE adnet_creatives SET image_data = NULL, image_type = NULL, image_bytes = NULL, image_sha = NULL WHERE id = ?').bind(creative.id).run();
+      await forget();
       globalThis.fetch = async () => new Response('<html>nope</html>', { headers: { 'content-type': 'text/html' } });
       assert.equal((await get(t, `/partner-ads/campaigns/${id}/banners/${creative.id}/image`)).status, 502, 'a page is not an image');
       globalThis.fetch = async () => new Response(png, { headers: { 'content-type': 'image/png', 'content-length': String(MAX_BANNER_BYTES + 1) } });

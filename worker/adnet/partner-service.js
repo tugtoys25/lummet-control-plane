@@ -4,7 +4,7 @@ import { currentStandardVersion } from "../repositories/adnet-money.js";
 import { hashPasswordForEnv, verifyPasswordHash } from "../password-hash.js";
 import { constantTimeEqual } from "../auth.js";
 import * as repo from "../repositories/adnet.js";
-import { validateApplication, normalizeEmail } from "./validate.js";
+import { validateApplication, validateProfile, validateNewPassword, normalizeEmail } from "./validate.js";
 
 export const COOKIE = "lummet_partner_session";
 const enc = new TextEncoder();
@@ -75,4 +75,32 @@ export async function currentPartner(request, db) {
 export async function logout(request, db) {
   const token = readCookie(request);
   if (token) await repo.deleteSession(db, await sha256Hex(token));
+}
+
+const CHANGED_FIELDS = [["display_name", (p, v) => p.display_name !== v.displayName], ["business_name", (p, v) => (p.business_name || "") !== v.businessName], ["phone", (p, v) => p.phone !== v.phone], ["contact", (p, v) => p.contact_channel !== v.contactChannel || p.contact_value !== v.contactValue], ["traffic_sources", (p, v) => (p.traffic_sources || "") !== v.trafficSources]];
+
+/** A partner edits their own details. Approved partners keep earning while they edit; a disabled one cannot get here. */
+export async function updateProfile(db, partner, input, { requestId }) {
+  if (await overLimit(db, `profile:${partner.id}`, 20, 3600)) return { ok: false, status: 429, error: "too_many_attempts" };
+  const checked = validateProfile(input, partner.country);
+  if (!checked.ok) return { ok: false, status: 422, errors: checked.errors };
+  const v = checked.value;
+  const before = await repo.listChannels(db, partner.id);
+  const norm = (list) => JSON.stringify(list.map((c) => [c.kind, c.url, c.audienceSize ?? c.audience_size ?? null]));
+  const changed = CHANGED_FIELDS.filter(([, differs]) => differs(partner, v)).map(([name]) => name);
+  if (norm(before) !== norm(v.channels)) changed.push("channels");
+  if (!changed.length) return { ok: true, changed: [] };
+  await repo.updatePartnerProfile(db, partner.id, { ...v, channels: v.channels.map((c) => ({ ...c, id: crypto.randomUUID() })) }, { changed, requestId });
+  return { ok: true, changed };
+}
+
+export async function changePassword(env, db, request, partner, input, { requestId }) {
+  if (await overLimit(db, `pw-change:${partner.id}`, 6, 3600)) return { ok: false, status: 429, error: "too_many_attempts" };
+  const checked = validateNewPassword(input, partner.email);
+  if (!checked.ok) return { ok: false, status: 422, errors: checked.errors };
+  const row = await repo.getPartner(db, partner.id);
+  if (!row || !(await verifyPasswordHash(String(input.current).slice(0, 200), row.password_hash, constantTimeEqual))) return { ok: false, status: 403, errors: { current: "invalid_credentials" } };
+  const token = readCookie(request);
+  await repo.setPartnerPassword(db, partner.id, await hashPasswordForEnv(String(input.next), env), token ? await sha256Hex(token) : "", { requestId });
+  return { ok: true };
 }

@@ -17,6 +17,7 @@ import { normalizeChannelUrl } from "./validate.js";
 import * as base from "../repositories/adnet.js";
 import * as repo from "../repositories/adnet-ads.js";
 import * as moneyRepo from "../repositories/adnet-money.js";
+import { prepareImage, fetchRemoteImage, publicBannerUrl, MAX_BANNER_BYTES } from "./banners.js";
 import { renderSites, renderSite, renderNewKey, renderDomains, renderCampaigns, renderCampaign } from "../views/pages/adnet-staff-ads.js";
 
 const PAGE = 25;
@@ -45,11 +46,14 @@ export async function handleAdnetSitesRoute(ctx) {
   if (!db) return isApi ? json({ success: false, error: "ads_db_not_configured" }, 409) : html(`<!DOCTYPE html><html><body style="font-family:sans-serif;padding:40px"><p>The ADS_DB database is not bound to this Worker. See docs/ADNET_PHASE1.md.</p><a href="/platform/ads">Partner Ads</a></body></html>`);
   const flash = (() => { const f = url.searchParams.get("flash"); return f ? { message: f.slice(0, 300), type: url.searchParams.get("flash_type") === "error" ? "error" : "success" } : null; })();
   const back = (to, message, type = "success") => new Response(null, { status: 302, headers: { Location: `${to}${to.includes("?") ? "&" : "?"}flash=${encodeURIComponent(message)}&flash_type=${type}` } });
+  let upload = null; // the banner picture in a multipart form, when there is one
   const readBody = async () => {
     const ct = request.headers.get("content-type") || "";
     try {
       if (ct.includes("application/json")) { const t = await request.text(); return t.length <= 20000 ? JSON.parse(t) : {}; }
-      return Object.fromEntries([...(await request.formData()).entries()].map(([k, v]) => [k, typeof v === "string" ? v : ""]));
+      const entries = [...(await request.formData()).entries()];
+      for (const [k, v] of entries) if (k === "image_file" && v && typeof v === "object" && v.size) upload = v;
+      return Object.fromEntries(entries.map(([k, v]) => [k, typeof v === "string" ? v : ""]));
     } catch (_) { return {}; }
   };
   const pageNo = Math.min(10000, Math.max(1, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1));
@@ -180,10 +184,47 @@ export async function handleAdnetSitesRoute(ctx) {
       return done(home, true, "Saved");
     }
     if (b === "creatives" && !c) {
-      const width = Number(body.width), height = Number(body.height); const imageUrl = normalizeChannelUrl(clean(body.image_url, 300)); const name = clean(body.name, 80);
-      if (!name || !imageUrl || !Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > 4000 || height > 4000) return done(home, false, "name_size_and_https_image_required");
-      const id = await repo.addCreative(db, { siteId: a, name, width, height, imageUrl, alt: clean(body.alt, 120) }, a0);
-      return done(home, true, "Banner added", { id });
+      const name = clean(body.name, 80);
+      let width = Number(body.width), height = Number(body.height);
+      let image = null, imageUrl = null, source = "url", storedError = null;
+      if (upload) {
+        // An uploaded picture: the type is decided from its bytes, and the size can be read from it when the form leaves it empty.
+        if (upload.size > MAX_BANNER_BYTES) return done(home, false, "picture_over_1_mb");
+        const got = await prepareImage(new Uint8Array(await upload.arrayBuffer()));
+        if (got.error) return done(home, false, got.error === "too_large" ? "picture_over_1_mb" : "picture_must_be_png_jpeg_gif_or_webp");
+        image = got.image; source = "upload";
+        if (!Number.isInteger(width) || width < 1) width = image.width;
+        if (!Number.isInteger(height) || height < 1) height = image.height;
+      } else {
+        imageUrl = normalizeChannelUrl(clean(body.image_url, 300));
+        if (imageUrl) {
+          // Copy the picture now, so a partner's download does not depend on that website being up later.
+          const fetched = await fetchRemoteImage(imageUrl);
+          const prepared = fetched.bytes ? await prepareImage(fetched.bytes) : { error: fetched.error };
+          if (prepared.image) { image = prepared.image; if (!Number.isInteger(width) || width < 1) width = image.width; if (!Number.isInteger(height) || height < 1) height = image.height; }
+          else storedError = prepared.error || "fetch_failed";
+        }
+      }
+      if (!name || !(upload || imageUrl) || !Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > 4000 || height > 4000) return done(home, false, "name_size_and_picture_or_https_address_required");
+      const id = crypto.randomUUID();
+      // An uploaded picture is served from the partner portal itself; the embed code points there.
+      if (upload) imageUrl = publicBannerUrl(env.PORTAL_BASE_URL || url.origin, id);
+      await repo.addCreative(db, { id, siteId: a, name, width, height, imageUrl, alt: clean(body.alt, 120), image, source, storedError }, a0);
+      await audit("adnet_creative", id, upload ? "upload" : "add", true, 200);
+      return done(home, true, storedError ? `Banner added, but its picture could not be copied (${storedError.replace(/_/g, " ")}). Partners cannot download it until you re-upload it.` : "Banner added", { id, stored: !!image, warning: storedError });
+    }
+    if (b === "creatives" && ID.test(c || "") && d === "image") {
+      // Replace the picture (upload) or copy it again from the address (no file).
+      const cr = await repo.getCreative(db, c);
+      if (!cr || cr.site_id !== a) return done(home, false, "not_found", { status: 404 });
+      let bytes = null;
+      if (upload) { if (upload.size > MAX_BANNER_BYTES) return done(home, false, "picture_over_1_mb"); bytes = new Uint8Array(await upload.arrayBuffer()); }
+      else { const fetched = await fetchRemoteImage(cr.image_url); if (fetched.error) { await repo.setCreativeError(db, { id: c, siteId: a, error: fetched.error }); return done(home, false, `could not copy the picture: ${fetched.error.replace(/_/g, " ")}`); } bytes = fetched.bytes; }
+      const got = await prepareImage(bytes);
+      if (got.error) return done(home, false, got.error === "too_large" ? "picture_over_1_mb" : "picture_must_be_png_jpeg_gif_or_webp");
+      await repo.storeCreativeImage(db, { id: c, siteId: a, image: got.image });
+      await audit("adnet_creative", c, "image_stored", true, 200);
+      return done(home, true, "Picture saved. Partners can download it.", { stored: true });
     }
     if (b === "creatives" && ID.test(c || "") && d === "status") {
       if (!["active", "hidden"].includes(body.status)) return done(home, false, "bad_status");

@@ -17,9 +17,11 @@ export async function getSettings(db, defaults) {
 }
 
 /** Writes one setting and its audit row together; the audit row records the value it replaced. */
-export async function setSetting(db, key, value, { actorId, requestId }) {
+export async function setSetting(db, key, value, { actorId, requestId, secret = false }) {
+  // A secret (a webhook address) is never copied into the history: only whether it was set.
+  const shown = secret ? (value ? "(set)" : "(cleared)") : value;
   await db.batch([
-    db.prepare(`${AUDIT_SQL} VALUES ('staff', ?, 'setting.update', 'setting', ?, (SELECT value FROM adnet_settings WHERE key = ?), ?, NULL, ?)`).bind(String(actorId), key, key, value, requestId || null),
+    db.prepare(`${AUDIT_SQL} VALUES ('staff', ?, 'setting.update', 'setting', ?, ${secret ? `CASE WHEN COALESCE((SELECT value FROM adnet_settings WHERE key = ?), '') = '' THEN '(empty)' ELSE '(set)' END` : `(SELECT value FROM adnet_settings WHERE key = ?)`}, ?, NULL, ?)`).bind(String(actorId), key, key, shown, requestId || null),
     db.prepare(`INSERT INTO adnet_settings (key, value, updated_by) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP, updated_by = excluded.updated_by`).bind(key, value, String(actorId))
   ]);
 }
@@ -51,12 +53,39 @@ export async function createPartner(db, p, { requestId }) {
     db.prepare(`INSERT INTO adnet_partners (id, email, password_hash, display_name, business_name, country, strategy, traffic_sources, declared_accurate_at, phone, contact_channel, contact_value, terms_accepted_at, terms_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?, CURRENT_TIMESTAMP, ?)`)
       .bind(p.id, p.email, p.passwordHash, p.displayName, p.businessName || null, p.country, p.strategy, p.trafficSources || null, p.phone, p.contactChannel, p.contactValue, p.termsVersion),
     ...p.channels.map((c) => db.prepare(`INSERT INTO adnet_channels (id, partner_id, kind, url, audience_size) VALUES (?, ?, ?, ?, ?)`).bind(c.id, p.id, c.kind, c.url, c.audienceSize ?? null)),
-    db.prepare(`${AUDIT_SQL} VALUES ('partner', ?, 'partner.apply', 'partner', ?, NULL, 'pending', NULL, ?)`).bind(p.id, p.id, requestId || null)
+    db.prepare(`${AUDIT_SQL} VALUES ('partner', ?, 'partner.apply', 'partner', ?, NULL, 'pending', NULL, ?)`).bind(p.id, p.id, requestId || null),
+    db.prepare(`INSERT INTO adnet_notifications (id, partner_id, kind, title, body) VALUES (?, ?, 'partner.application_received', 'Application received', 'Staff review every application. You will get a notice here when there is a decision.')`).bind(crypto.randomUUID(), p.id)
   ];
   try { await db.batch(stmts); return true; } catch (e) {
     if (/unique|constraint/i.test(String(e && e.message))) return false;
     throw e;
   }
+}
+
+/**
+ * Saves a partner's own edits with the new channel list, an audit row (which fields changed, not their values) and a notice, in
+ * one batch. `changed` is a list of field names; nothing is written when it is empty.
+ */
+export async function updatePartnerProfile(db, partnerId, p, { changed, requestId }) {
+  if (!changed.length) return false;
+  await db.batch([
+    db.prepare(`UPDATE adnet_partners SET display_name = ?, business_name = ?, phone = ?, contact_channel = ?, contact_value = ?, traffic_sources = ?, profile_updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(p.displayName, p.businessName || null, p.phone, p.contactChannel, p.contactValue, p.trafficSources || null, partnerId),
+    db.prepare(`DELETE FROM adnet_channels WHERE partner_id = ?`).bind(partnerId),
+    ...p.channels.map((c) => db.prepare(`INSERT INTO adnet_channels (id, partner_id, kind, url, audience_size) VALUES (?, ?, ?, ?, ?)`).bind(c.id, partnerId, c.kind, c.url, c.audienceSize ?? null)),
+    db.prepare(`${AUDIT_SQL} VALUES ('partner', ?, 'partner.profile_update', 'partner', ?, NULL, ?, NULL, ?)`).bind(partnerId, partnerId, changed.join(",").slice(0, 200), requestId || null),
+    db.prepare(`INSERT INTO adnet_notifications (id, partner_id, kind, title, body) VALUES (?, ?, 'partner.profile_updated', 'Your account details were updated', ?)`).bind(crypto.randomUUID(), partnerId, `Changed: ${changed.join(", ").replace(/_/g, " ")}. If this was not you, change your password and contact us.`)
+  ]);
+  return true;
+}
+
+/** New password hash, every other session ended (the current one stays), history row and a notice. */
+export async function setPartnerPassword(db, partnerId, passwordHash, keepTokenHash, { requestId }) {
+  await db.batch([
+    db.prepare(`UPDATE adnet_partners SET password_hash = ?, profile_updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(passwordHash, partnerId),
+    db.prepare(`DELETE FROM adnet_sessions WHERE partner_id = ? AND token_hash <> ?`).bind(partnerId, keepTokenHash),
+    db.prepare(`${AUDIT_SQL} VALUES ('partner', ?, 'partner.password_change', 'partner', ?, NULL, NULL, NULL, ?)`).bind(partnerId, partnerId, requestId || null),
+    db.prepare(`INSERT INTO adnet_notifications (id, partner_id, kind, title, body) VALUES (?, ?, 'partner.password_changed', 'Your password was changed', 'You were signed out on your other devices. If this was not you, contact us.')`).bind(crypto.randomUUID(), partnerId)
+  ]);
 }
 
 export async function createSession(db, { tokenHash, partnerId, expiresAt, ipHash }) {

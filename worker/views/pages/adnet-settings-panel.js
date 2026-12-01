@@ -16,7 +16,8 @@ export function currentLabel(def, value) {
   const v = String(value ?? "");
   if (def.type === "flag") return v === "on" ? "ON" : "OFF";
   if (def.type === "money") return formatMoney(Number(v) || 0);
-  if (v === "") return def.type === "url" ? "not set" : "empty";
+  if (v === "") return def.type === "url" || def.type === "webhook" ? "not set" : "empty";
+  if (def.type === "webhook") { try { return `set (${new URL(v).hostname})`; } catch (_) { return "set"; } } // the address itself is a secret
   return v;
 }
 
@@ -28,6 +29,7 @@ export function kindHint(def) {
     case "int": return `A whole number from ${def.min} to ${def.max}. Default: ${def.default}.`;
     case "money": return `An amount in dollars, for example 5 or 7.25. Default: ${formatMoney(Number(def.default))}.`;
     case "url": return "The public https address, with no trailing slash and no path. Leave empty for not set.";
+    case "webhook": return "A public https address. Leave empty to turn this channel off. Anyone with the address can post to it, so keep it private.";
     case "list": return def.allowed ? `Comma-separated, from: ${def.allowed.join(", ")}. Default: ${def.default}.` : def.items === "email" ? "Comma-separated email addresses. Empty means nobody." : "Comma-separated hostnames. Empty means none.";
     default: return "";
   }
@@ -43,6 +45,7 @@ export function controlHtml(key, def, value, id) {
   }
   if (def.type === "int") return `<input ${common} type="number" inputmode="numeric" min="${def.min}" max="${def.max}" step="1" required value="${h(v)}" />`;
   if (def.type === "money") return `<input ${common} type="text" inputmode="decimal" autocomplete="off" required value="${h(formatMoney(Number(v) || 0).replace(/[$,]/g, ""))}" />`;
+  if (def.type === "webhook") return `<input ${common} type="url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://hooks.slack.com/services/…" value="${h(v)}" />`;
   if (def.type === "url") return `<input ${common} type="url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://ads.example.com" value="${h(v)}" />`;
   return `<input ${common} type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="${h(def.allowed ? def.allowed.join(",") : "example.com,other.net")}" value="${h(v)}" />`;
 }

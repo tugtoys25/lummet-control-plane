@@ -3,6 +3,7 @@ import { pickers } from "./adnet-pickers.js";
 import { renderShell, escapeHtml as h } from "../layout.js";
 import { HOSTING_NETWORKS, NETWORK_KINDS } from "../../adnet/network-intel.js";
 import { settingsPanel } from "./adnet-settings-panel.js";
+import { integrationHealth, HEALTH_LABEL } from "../../adnet/integration-health.js";
 
 const dim = (t) => `<span style="color:var(--text-dim);font-size:12px">${h(t)}</span>`;
 const flashBox = (f) => (f ? `<div class="flash ${f.type === "error" ? "flash-error" : "flash-success"}">${h(f.message)}</div>` : "");
@@ -68,13 +69,34 @@ export function renderReports(env, admin, { days, filters, reports, flash, pick 
 }
 
 const CLAIM_KIND = { automated_flagged: "Flagged as automated", not_counted: "Not counted", other: "Other" };
+const evidenceLinks = (r) => (r.evidence?.length ? `<div>Evidence: ${r.evidence.map((e) => `<a href="/platform/ads/claims/${h(r.id)}/evidence/${h(e.id)}">${h(e.name)}</a>`).join(", ")}</div>` : "");
 export function renderClaimsQueue(env, admin, { rows, total, status, page, pageSize, canEdit, flash }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const filter = ["", "open", "upheld", "declined"].map((x) => `<a href="/platform/ads/claims${x ? `?status=${x}` : ""}"${x === status ? ' style="font-weight:700"' : ""}>${x || "all"}</a>`).join(" · ");
-  const act = (r) => r.status !== "open" ? dim(`${r.decided_at || ""}`) : canEdit ? `<form method="post" action="/platform/ads/claims/${h(r.id)}/decision" style="display:grid;gap:4px;min-width:240px"><textarea name="note" required minlength="5" maxlength="1000" rows="2" placeholder="Answer for the partner (5 to 1000 characters)"></textarea><span><button class="btn" name="decision" value="upheld" type="submit">Uphold</button> <button class="btn" name="decision" value="declined" type="submit">Answer, no change</button></span></form>` : "";
+  const act = (r) => r.status !== "open" ? dim(`${r.decided_at || ""}`) : canEdit ? `<form method="post" action="/platform/ads/claims/${h(r.id)}/decision" style="display:grid;gap:4px;min-width:260px"><textarea name="note" required minlength="5" maxlength="1000" rows="2" placeholder="Answer for the partner (5 to 1000 characters)"></textarea><label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="hidden" name="reinstate_form" value="1" /><input type="checkbox" name="reinstate" value="on" checked /> If upheld, count the flagged visits again</label><span><button class="btn" name="decision" value="upheld" type="submit">Uphold</button> <button class="btn" name="decision" value="declined" type="submit">${r.appeal_of ? "Final answer, no change" : "Answer, no change"}</button></span></form>` : "";
   return shell(env, admin, "ads-claims", "Claims · Partner Ads", `<h1>Traffic claims</h1>${flashBox(flash)}
-    <p style="color:var(--text-dim);max-width:760px">Partners who think genuine visits were flagged as automated or not counted. Look at the traffic (Reports, Review) and answer once; the partner gets your answer as a notice. <em>Uphold</em> means you agree and will correct the visits; correct them yourself in the review queue, since a claim never changes a visit by itself.</p>
+    <p style="color:var(--text-dim);max-width:760px">Partners who think genuine visits were flagged as automated or not counted. Look at the traffic (Reports, Review) and the evidence, and answer once; the partner gets your answer as a notice. <em>Uphold</em> counts again the visits that the automatic checks rejected (low engagement, bot score, automation, prefetch, datacenter, VPN or proxy) inside the claim's dates and campaign, and starts their earnings under the partner's current terms. Policy rejections (repeat visits, Tor, verified crawlers, blocked countries, sources or networks, your own rejections) are never changed by a claim. A declined claim can be appealed once; an appeal's answer is final.</p>
     <p>${filter}</p>
-    ${table(["Sent (UTC)", "Partner", "About", "Dates", "Not counted in scope", "Message", "Status / answer"], rows.map((r) => [h(r.created_at), `<a href="/platform/ads/partners/${h(r.partner_id)}">${h(r.partner_name)}</a>`, `${h(CLAIM_KIND[r.kind])}${r.campaign_name ? `<div>${dim(r.campaign_name)}</div>` : ""}`, `${h(r.from_day)} to ${h(r.to_day)}<div><a href="/platform/ads/reports?partner=${h(r.partner_id)}">Traffic report</a></div>`, h(r.visits_in_scope), `<div style="max-width:320px;white-space:pre-wrap;overflow-wrap:anywhere">${h(r.message)}</div>`, r.status === "open" ? act(r) : `${badge(r.status)}<div>${h(r.staff_note || "")}</div>`]), "No claims.")}
+    ${table(["Sent (UTC)", "Partner", "About", "Dates", "Not counted in scope", "Message", "Status / answer"], rows.map((r) => [h(r.created_at), `<a href="/platform/ads/partners/${h(r.partner_id)}">${h(r.partner_name)}</a>`, `${r.appeal_of ? `${badge("appeal")} ` : ""}${h(CLAIM_KIND[r.kind])}${r.campaign_name ? `<div>${dim(r.campaign_name)}</div>` : ""}`, `${h(r.from_day)} to ${h(r.to_day)}<div><a href="/platform/ads/reports?partner=${h(r.partner_id)}">Traffic report</a></div>`, h(r.visits_in_scope), `<div style="max-width:320px;white-space:pre-wrap;overflow-wrap:anywhere">${h(r.message)}</div>${evidenceLinks(r)}`, r.status === "open" ? act(r) : `${badge(r.status)}<div>${h(r.staff_note || "")}</div>${r.status === "upheld" ? `<div>${dim(`${Number(r.reinstated || 0)} visit(s) counted again`)}</div>` : ""}`]), "No claims.")}
     <p>${total} claim(s) · page ${page} of ${pages} ${page > 1 ? `<a href="?page=${page - 1}">Previous</a>` : ""} ${page < pages ? `<a href="?page=${page + 1}">Next</a>` : ""}</p>`);
+}
+
+const HEALTH_HINT = { active: "Reported recently, no failed calls.", erroring: "The site says calls to lummet-ads failed.", disconnected: "Has not reported within the window. Visits cannot qualify.", inactive: "No active key has reported yet." };
+export function renderHealth(env, admin, { sites, alerts, channels, stale, now, canTest, flash }) {
+  const counts = { erroring: 0, disconnected: 0, active: 0, inactive: 0 };
+  for (const s of sites) counts[s.health]++;
+  const cards = ["erroring", "disconnected", "active", "inactive"].map((k) => `<div class="card" style="padding:12px 16px;min-width:130px"><div style="font-size:26px;font-weight:700">${counts[k]}</div><div>${h(HEALTH_LABEL[k])}</div></div>`).join("");
+  const siteRows = sites.map((s) => [`<a id="${h(s.id)}" href="/platform/ads/sites/${h(s.id)}"><strong>${h(s.name)}</strong></a><div>${dim(s.host)}</div>`, `${badge(HEALTH_LABEL[s.health])}<div>${dim(HEALTH_HINT[s.health])}</div>`,
+    s.keys.length ? s.keys.map((k) => `v${h(k.key_version)} · ${badge(HEALTH_LABEL[integrationHealth(k, now, stale)])} · template ${h(k.template_version || "—")} · seen ${h(k.last_seen_at || "never")}${k.last_error ? `<div>${dim(`Last error: ${k.last_error}`)}</div>` : ""}`).join("<br>") : dim("No active key")]);
+  const chan = (on, label) => `${badge(on ? "on" : "off")} ${h(label)}`;
+  const alertRows = alerts.map((a) => [h(a.created_at), badge(a.channel), h(a.kind), a.site_id ? `<a href="/platform/ads/sites/${h(a.site_id)}">${h(a.site_name || a.site_id)}</a>` : "—", dim(a.detail || "")]);
+  return shell(env, admin, "ads-health", "Integration health · Partner Ads", `<h1>Integration health</h1>${flashBox(flash)}
+    <p style="color:var(--text-dim);max-width:720px">One row per approved site. A site is disconnected when no key has reported for ${h(stale)} hours (change this under Overview). Staff alerts go out once per site, state, channel and day.</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0">${cards}</div>
+    <h2>Sites</h2>${table(["Site", "State", "Keys"], siteRows, "No approved sites yet.")}
+    <h2>Alert channels</h2>
+    <p>${chan(channels.slack, "Slack")} · ${chan(channels.webhook, "Webhook")} · ${chan(channels.email > 0, `Email${channels.email ? ` (${channels.email} address${channels.email === 1 ? "" : "es"})` : ""}`)}</p>
+    <p style="color:var(--text-dim);max-width:720px">Staff alerts do not depend on the partner email switch. Set the Slack and webhook addresses and the staff email list under Partner Ads > Overview.</p>
+    ${canTest ? `<form method="post" action="/platform/ads/health/test"><button class="btn" type="submit">Send a test alert</button></form>` : ""}
+    <h2>Recent alerts</h2>${table(["When (UTC)", "Channel", "Kind", "Site", "Detail"], alertRows, "No alerts sent yet.")}`);
 }

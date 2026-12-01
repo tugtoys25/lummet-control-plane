@@ -35,6 +35,9 @@ import { TURNSTILE_HEADER } from "../csp.js";
 import { renderPublicTerms, renderRegister, renderRegistered, renderLogin, renderForgotPassword, renderResetPassword } from "../views/pages/adnet-partner.js";
 import { renderPartnerOverview, renderNotifications } from "../views/pages/adnet-partner-overview.js";
 import { renderHelp } from "../views/pages/adnet-partner-help.js";
+import { helpFacts, blockerList } from "./partner-help-facts.js";
+import { payoutOverview } from "./payout-service.js";
+import { APPEAL_DAYS } from "../repositories/adnet-claims.js";
 
 const NO_STORE = { "cache-control": "no-store" };
 const page = (html, status = 200, extra = {}) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...(hasChromeMarkers(html) ? { [CHROME_HEADER]: "1" } : {}), ...(html.includes('class="cf-turnstile') ? { [TURNSTILE_HEADER]: "1" } : {}), ...NO_STORE, ...extra } });
@@ -164,7 +167,13 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
     } else data = { ...base, campaigns: [], report: { totals: { clicks: 0 } } };
     return page(renderPartnerOverview({ partner, channels, unreadItems: unread.rows, unreadTotal: unreadCount, data: partner.status === "approved" ? data : { ...data, balances: undefined } }));
   }
-  if (path === "/partner-ads/help" && method === "GET") return page(renderHelp({ topic: (url || new URL(request.url)).searchParams.get("topic") }));
+  if (path === "/partner-ads/help" && method === "GET") {
+    const topic = (url || new URL(request.url)).searchParams.get("topic");
+    // Live answers: the program's current hold time and minimum, and (for an approved partner) what is left before their next payout.
+    const o = partner.status === "approved" ? await payoutOverview(db, partner).catch(() => null) : null;
+    const payout = o ? { blockers: blockerList(o.blockers), available: o.balances.available, minimum: o.minMicro } : null;
+    return page(renderHelp({ topic, facts: helpFacts(settings, { appealDays: APPEAL_DAYS }), payout }));
+  }
   if (path === "/partner-ads/notifications" && method === "GET") {
     const u = url || new URL(request.url);
     const f = u.searchParams.get("filter"); const filter = ["unread", "read"].includes(f) ? f : "all";

@@ -87,12 +87,12 @@ describe('rates: the order of precedence', () => {
     const t = await ready();
     const at = (d) => new Date(`${d}T12:00:00Z`);
     const us = (d) => resolveRate(t.ads, { partnerId: t.partner.id, campaignId: t.id, country: 'US', at: at(d) }).then((r) => r.amountMicro);
-    assert.equal(await us('2026-11-28'), 10000);
-    const newer = (await (await t.rule({ scope: 'global', kind: 'tier', value: 'tier1', amount: '0.02', from: '2026-12-01' })).json()).id;
-    assert.equal(await us('2026-11-30'), 10000, 'not in force yet'); assert.equal(await us('2026-12-01'), 20000);
-    await t.rule({ scope: 'global', kind: 'country', value: 'US', amount: '0.5', from: '2026-12-10', to: '2026-12-12' });
-    assert.deepEqual([await us('2026-12-09'), await us('2026-12-11'), await us('2026-12-13')], [20000, 500000, 20000]);
-    assert.equal((await t.rule({ scope: 'global', kind: 'tier', value: 'tier1', amount: '0.03', from: '2026-12-01' })).status, 409, 'same start date: retire first');
+    assert.equal(await us('2031-11-28'), 10000);
+    const newer = (await (await t.rule({ scope: 'global', kind: 'tier', value: 'tier1', amount: '0.02', from: '2031-12-01' })).json()).id;
+    assert.equal(await us('2031-11-30'), 10000, 'not in force yet'); assert.equal(await us('2031-12-01'), 20000);
+    await t.rule({ scope: 'global', kind: 'country', value: 'US', amount: '0.5', from: '2031-12-10', to: '2031-12-12' });
+    assert.deepEqual([await us('2031-12-09'), await us('2031-12-11'), await us('2031-12-13')], [20000, 500000, 20000]);
+    assert.equal((await t.rule({ scope: 'global', kind: 'tier', value: 'tier1', amount: '0.03', from: '2031-12-01' })).status, 409, 'same start date: retire first');
     const before = await t.visit(); assert.equal(before.row.rate_micro, 10000);
     assert.equal((await t.staff('POST', `/api/platform/ads/rates/rules/${newer}/retire`, { json: {} })).status, 200);
     const first = (await t.ads.prepare(`SELECT id FROM adnet_rate_rules WHERE amount_micro = 10000`).first()).id;

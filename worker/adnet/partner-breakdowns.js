@@ -15,8 +15,8 @@ const SUM = (a, r) => ({ clicks: a.clicks + r.clicks, landed: a.landed + r.lande
 const ZERO = () => ({ clicks: 0, landed: 0, qualified: 0, in_review: 0, rejected: 0, abandoned: 0 });
 
 /** Rows of { k, clicks, landed, qualified, in_review, rejected, abandoned }, biggest first. `k` is the label shown to the partner. */
-export async function loadBreakdown(db, partnerId, range, by) {
-  const q = { partnerId, since: range.since, until: range.until, limit: 500 };
+export async function loadBreakdown(db, partnerId, range, by, { campaignId = "" } = {}) {
+  const q = { partnerId, since: range.since, until: range.until, limit: 500, ...(campaignId ? { campaignId } : {}) };
   if (by === "tier") {
     const [byCountry, tiers] = await Promise.all([repo.report(db, { ...q, by: "country" }), moneyRepo.listCountryTiers(db)]);
     const tierOf = new Map(tiers.map((t) => [t.country, t.tier_id]));

@@ -19,6 +19,7 @@ import { loadPartnerReport, reportCsv, breakdownCsv, EXPORT_GROUPS } from "./par
 import { loadBreakdown, BREAKDOWN_IDS } from "./partner-breakdowns.js";
 import { spreadsheet } from "./xlsx.js";
 import { sortRows, readSort } from "../views/pages/adnet-partner-link-ui.js";
+import { nextAction, campaignStats } from "./partner-guidance.js";
 
 const NO_STORE = { "cache-control": "no-store" };
 const page = (html, status = 200) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...(hasChromeMarkers(html) ? { [CHROME_HEADER]: "1" } : {}), ...NO_STORE } });
@@ -32,17 +33,23 @@ const flashOf = (url) => { const m = url.searchParams.get("flash"); return m ? {
 export async function handlePartnerCampaignRoute({ db, request, url, method, path, partner, requestId }) {
   if ((path === "/partner-ads/reports" || path === "/partner-ads/reports.csv") && method === "GET") {
     const range = resolveRange(url.searchParams);
-    const data = await loadPartnerReport(db, partner.id, range);
+    // The campaign picker: only one of this partner's own campaigns counts; anything else means "all campaigns".
+    const mine = await repo.listPartnerCampaigns(db, partner.id);
+    const askedCampaign = url.searchParams.get("campaign") || "";
+    const campaignId = ID.test(askedCampaign) && mine.some((c) => c.id === askedCampaign) ? askedCampaign : "";
+    const scope = { campaignId };
+    const data = await loadPartnerReport(db, partner.id, range, scope);
     if (path === "/partner-ads/reports.csv") {
       const asked = url.searchParams.get("by");
       const by = EXPORT_GROUPS.includes(asked) || BREAKDOWN_IDS.includes(asked) ? asked : "day";
-      const body = BREAKDOWN_IDS.includes(by) && by !== "country" ? breakdownCsv(by, await loadBreakdown(db, partner.id, range, by)) : reportCsv(by, data);
+      const body = BREAKDOWN_IDS.includes(by) && by !== "country" ? breakdownCsv(by, await loadBreakdown(db, partner.id, range, by, scope)) : reportCsv(by, data);
       const csv = new Response(body, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="partner-report-${by}-${range.from}_${range.to}.csv"`, ...NO_STORE } });
       return spreadsheet(url, csv);
     }
     const asked = url.searchParams.get("cut");
     const cut = BREAKDOWN_IDS.includes(asked) ? asked : "country";
-    return page(renderPartnerReports({ range, ...data, cut, cutRows: cut === "country" ? data.byCountry : await loadBreakdown(db, partner.id, range, cut), params: url.searchParams, filter: String(url.searchParams.get("q") || "").slice(0, 60) }));
+    const nextStep = nextAction("reports", { status: partner.status, ...campaignStats(mine), clicks: data.totals.clicks, qualified: data.totals.qualified, notCounted: data.totals.rejected + data.totals.abandoned, from: range.from, to: range.to });
+    return page(renderPartnerReports({ range, ...data, cut, cutRows: cut === "country" ? data.byCountry : await loadBreakdown(db, partner.id, range, cut, scope), params: url.searchParams, filter: String(url.searchParams.get("q") || "").slice(0, 60), pick: String(url.searchParams.get("pick") || "").slice(0, 120), campaigns: mine, campaignId, nextStep }));
   }
   const m = /^\/partner-ads\/campaigns(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(path);
   if (!m) return null;
@@ -57,7 +64,9 @@ export async function handlePartnerCampaignRoute({ db, request, url, method, pat
     const results = new Map((await repo.report(db, { partnerId: partner.id, since: month.since, until: month.until, by: "campaign", limit: 200 })).map((r) => [r.k, { clicks: r.clicks, qualified: r.qualified }]));
     const state = readSort(url.searchParams, ["name", "status", "clicks", "qualified", "created"], { sort: "created", dir: "desc" });
     const rows = sortRows(all.filter((c) => !status || c.status === status), state, { name: (c) => c.name.toLowerCase(), status: (c) => c.status, clicks: (c) => results.get(c.id)?.clicks || 0, qualified: (c) => results.get(c.id)?.qualified || 0, created: (c) => String(c.created_at) }, "created");
-    return page(renderCampaignList({ campaigns: rows, canCreate: approved, flashMessage: flashOf(url), state, status, results, total: all.length }));
+    const sum = (k) => [...results.values()].reduce((n, r) => n + (Number(r[k]) || 0), 0);
+    const nextStep = nextAction("campaigns", { status: partner.status, ...campaignStats(all), clicks: sum("clicks"), qualified: sum("qualified") });
+    return page(renderCampaignList({ campaigns: rows, canCreate: approved, flashMessage: flashOf(url), state, status, results, total: all.length, nextStep }));
   }
 
   if (a === "new" && !b && method === "GET") {

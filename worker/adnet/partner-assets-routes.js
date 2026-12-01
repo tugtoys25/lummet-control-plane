@@ -64,7 +64,7 @@ export async function handlePartnerAssetsRoute({ db, url, method, path, partner 
     if (!creative || creative.site_id !== c.site_id || creative.status !== "active") return notFound();
     if (m[3] === "image") {
       const got = await bannerBytes(db, creative);
-      if (got.error) return new Response(BANNER_ERRORS[got.error] || BANNER_ERRORS.fetch_failed, { status: 502, headers: { "content-type": "text/plain; charset=utf-8", ...NO_STORE } });
+      if (got.error) return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Banner</title><body style="font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:2rem auto;padding:0 1rem"><p>${BANNER_ERRORS[got.error] || BANNER_ERRORS.fetch_failed}</p><p><a href="/partner-ads/links">&larr; Back to Links &amp; banners</a></p></body>`, { status: 502, headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'", "x-content-type-options": "nosniff", ...NO_STORE } });
       // Always a download, in a sandbox, and never sniffed as anything else.
       return new Response(got.bytes, { headers: { ...fileHeaders(got.type, `${slug(creative.name)}-${creative.width}x${creative.height}.${IMAGE_EXT[got.type]}`), "content-length": String(got.bytes.length), ...NO_STORE } });
     }

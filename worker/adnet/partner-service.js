@@ -4,7 +4,8 @@ import { currentStandardVersion } from "../repositories/adnet-money.js";
 import { hashPasswordForEnv, verifyPasswordHash } from "../password-hash.js";
 import { constantTimeEqual } from "../auth.js";
 import * as repo from "../repositories/adnet.js";
-import { validateApplication, validateProfile, validateNewPassword, normalizeEmail } from "./validate.js";
+import { validateApplication, validateProfile, validateNewPassword, validateResetPassword, normalizeEmail } from "./validate.js";
+import { queueEmail, portalLink } from "../email.js";
 
 export const COOKIE = "lummet_partner_session";
 const enc = new TextEncoder();
@@ -102,5 +103,48 @@ export async function changePassword(env, db, request, partner, input, { request
   if (!row || !(await verifyPasswordHash(String(input.current).slice(0, 200), row.password_hash, constantTimeEqual))) return { ok: false, status: 403, errors: { current: "invalid_credentials" } };
   const token = readCookie(request);
   await repo.setPartnerPassword(db, partner.id, await hashPasswordForEnv(String(input.next), env), token ? await sha256Hex(token) : "", { requestId });
+  return { ok: true };
+}
+
+// ---- forgot / reset password
+export const RESET_MINUTES = 60;
+const TOKEN_SHAPE = /^[A-Za-z0-9_-]{43}$/;
+
+/**
+ * "Send me a reset link". The answer is the same for a known, an unknown and a closed account, so the form cannot be used to find out
+ * who has an account. The link goes only to the address on file, is valid for RESET_MINUTES and works once. Email is queued in the
+ * control plane's outbox; if email is not set up the link is simply not sent (nothing is shown to the asker either way).
+ */
+export async function requestPasswordReset(env, db, { email }, { ipHash, requestId }) {
+  const e = normalizeEmail(email);
+  const emailKey = e ? await sha256Hex(e) : "invalid";
+  if (await overLimit(db, `reset-ip:${ipHash || "none"}`, 10, 3600) || await overLimit(db, `reset-email:${emailKey}`, 3, 3600)) return { ok: false, status: 429, error: "too_many_attempts" };
+  const partner = e ? await repo.findPartnerByEmail(db, e) : null;
+  if (!partner || partner.status === "disabled") { await dummy(env); return { ok: true }; }
+  const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const link = portalLink(env, "/partner-ads/reset-password", { token });
+  if (!link) return { ok: true, sent: false }; // PORTAL_BASE_URL is never taken from the request Host header (host-header poisoning)
+  await repo.createPasswordReset(db, { tokenHash: await sha256Hex(token), partnerId: partner.id, expiresAt: isoSeconds(Date.now() + RESET_MINUTES * 60000), ipHash }, { requestId });
+  const queued = await queueEmail(env, { to: partner.email, template: "password_reset", vars: { link } }).catch(() => ({ ok: false }));
+  return { ok: true, sent: !!queued.ok };
+}
+
+/** Is this link still good? Used to show the form or the "link no longer works" page without using the link up. */
+export async function checkResetToken(db, token) {
+  const t = String(token ?? "");
+  if (!TOKEN_SHAPE.test(t)) return null;
+  return repo.getPasswordReset(db, await sha256Hex(t));
+}
+
+/** Chooses the new password. The link is used up first, so two requests with the same link cannot both win. */
+export async function resetPassword(env, db, { token, next, confirm }, { ipHash, requestId }) {
+  if (await overLimit(db, `reset-use:${ipHash || "none"}`, 20, 900)) return { ok: false, status: 429, error: "too_many_attempts" };
+  const row = await checkResetToken(db, token);
+  if (!row || row.status === "disabled") return { ok: false, status: 400, error: "invalid_link" };
+  const checked = validateResetPassword({ next, confirm }, row.email);
+  if (!checked.ok) return { ok: false, status: 422, errors: checked.errors };
+  const passwordHash = await hashPasswordForEnv(String(next), env);
+  if (!(await repo.claimPasswordReset(db, row.token_hash))) return { ok: false, status: 400, error: "invalid_link" };
+  await repo.finishPasswordReset(db, row.partner_id, passwordHash, { requestId, throttleBucket: `login-email:${await sha256Hex(row.email)}` });
   return { ok: true };
 }

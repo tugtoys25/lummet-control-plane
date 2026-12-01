@@ -5,6 +5,8 @@
 //   GET  /partner-ads                 dashboard (signed in) or redirect to sign-in
 //   GET/POST /partner-ads/register    application form (needs registration_open = on)
 //   GET/POST /partner-ads/login       sign-in
+//   GET/POST /partner-ads/forgot-password   ask for a reset link by email
+//   GET/POST /partner-ads/reset-password    choose a new password from the emailed link (?token=...)
 //   POST /partner-ads/logout
 //   /partner-ads/campaigns...      campaigns, links, banners (partner-campaign-routes.js)
 //   /partner-ads/payments, /security, /statements   payments, two-factor, statements (partner-payout-routes.js)
@@ -30,7 +32,7 @@ import * as payoutRepo from "../repositories/adnet-payouts.js";
 import { currentStandardVersion } from "../repositories/adnet-money.js";
 import { PRIVACY_URL } from "./legal-links.js";
 import { TURNSTILE_HEADER } from "../csp.js";
-import { renderPublicTerms, renderRegister, renderRegistered, renderLogin, renderDashboard } from "../views/pages/adnet-partner.js";
+import { renderPublicTerms, renderRegister, renderRegistered, renderLogin, renderForgotPassword, renderResetPassword, renderDashboard } from "../views/pages/adnet-partner.js";
 
 const NO_STORE = { "cache-control": "no-store" };
 const page = (html, status = 200, extra = {}) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...(hasChromeMarkers(html) ? { [CHROME_HEADER]: "1" } : {}), ...(html.includes('class="cf-turnstile') ? { [TURNSTILE_HEADER]: "1" } : {}), ...NO_STORE, ...extra } });
@@ -79,7 +81,7 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
   if (path === "/partner-ads/login") {
     const check = partnerTurnstile(env, settings, "login");
     const signIn = (options) => renderLogin({ ...options, registrationOpen, turnstileSiteKey: check.siteKey });
-    if (method === "GET") return (await svc.currentPartner(request, db)) ? redirect("/partner-ads") : page(signIn({}));
+    if (method === "GET") return (await svc.currentPartner(request, db)) ? redirect("/partner-ads") : page(signIn((url || new URL(request.url)).searchParams.get("reset") === "1" ? { flashMessage: "Your password was changed. Sign in with the new one." } : {}));
     if (method !== "POST") return null;
     const form = await readForm();
     const email = String(form?.get("email") ?? "");
@@ -89,6 +91,41 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
     if (!res.ok) return page(signIn({ error: res.error, email }), res.status || 400);
     await repo.pruneExpired(db, Math.floor(Date.now() / 1000)).catch(() => {});
     return redirect("/partner-ads", { "Set-Cookie": svc.sessionCookie(res.token, days) });
+  }
+
+  // Forgot / reset password. The reset page carries a secret in its address, so it is never cached and never sends a Referer.
+  if (path === "/partner-ads/forgot-password") {
+    const check = partnerTurnstile(env, settings, "reset");
+    const ask = (options) => renderForgotPassword({ ...options, turnstileSiteKey: check.siteKey });
+    if (method === "GET") return page(ask({}));
+    if (method !== "POST") return null;
+    const form = await readForm();
+    const email = String(form?.get("email") ?? "");
+    const human = await check.verify(request, form);
+    if (!human.ok) return page(ask({ error: human.error, email }), human.status);
+    const res = await svc.requestPasswordReset(env, db, { email }, { ipHash, requestId });
+    if (!res.ok) return page(ask({ error: res.error, email }), res.status || 400);
+    return page(ask({ sent: true }));
+  }
+
+  if (path === "/partner-ads/reset-password") {
+    const noReferrer = { "referrer-policy": "no-referrer" };
+    const check = partnerTurnstile(env, settings, "reset");
+    const choose = (options) => renderResetPassword({ ...options, turnstileSiteKey: check.siteKey });
+    if (method === "GET") {
+      const token = String((url || new URL(request.url)).searchParams.get("token") ?? "");
+      const ok = !!(await svc.checkResetToken(db, token));
+      return page(choose({ token, valid: ok }), ok ? 200 : 400, noReferrer);
+    }
+    if (method !== "POST") return null;
+    const form = await readForm();
+    const token = String(form?.get("token") ?? "");
+    const human = await check.verify(request, form); // before the link is looked at or used up
+    if (!human.ok) return page(choose({ token, errors: { form: human.error } }), human.status, noReferrer);
+    const res = await svc.resetPassword(env, db, { token, next: form?.get("next"), confirm: form?.get("confirm") }, { ipHash, requestId });
+    if (res.ok) return redirect("/partner-ads/login?reset=1", { "Set-Cookie": svc.clearCookie(), ...noReferrer });
+    if (res.error === "invalid_link") return page(choose({ valid: false }), 400, noReferrer);
+    return page(choose({ token, errors: res.errors || { form: res.error } }), res.status || 400, noReferrer);
   }
 
   if (path === "/partner-ads/logout" && method === "POST") {

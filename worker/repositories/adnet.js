@@ -41,6 +41,7 @@ export async function throttleHit(db, bucket, windowSec, nowSec) {
 export async function pruneExpired(db, nowSec) {
   await db.prepare(`DELETE FROM adnet_sessions WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`).run();
   await db.prepare(`DELETE FROM adnet_throttle WHERE window_start < ?`).bind(nowSec - 86400).run();
+  await db.prepare(`DELETE FROM adnet_password_resets WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')`).run();
 }
 
 export const findPartnerByEmail = (db, email) => db.prepare(`SELECT * FROM adnet_partners WHERE email = ?`).bind(email).first();
@@ -85,6 +86,39 @@ export async function setPartnerPassword(db, partnerId, passwordHash, keepTokenH
     db.prepare(`DELETE FROM adnet_sessions WHERE partner_id = ? AND token_hash <> ?`).bind(partnerId, keepTokenHash),
     db.prepare(`${AUDIT_SQL} VALUES ('partner', ?, 'partner.password_change', 'partner', ?, NULL, NULL, NULL, ?)`).bind(partnerId, partnerId, requestId || null),
     db.prepare(`INSERT INTO adnet_notifications (id, partner_id, kind, title, body) VALUES (?, ?, 'partner.password_changed', 'Your password was changed', 'You were signed out on your other devices. If this was not you, contact us.')`).bind(crypto.randomUUID(), partnerId)
+  ]);
+}
+
+// ---- password reset. Only the hash of the emailed token is stored. A new request replaces the partner's earlier links.
+export async function createPasswordReset(db, { tokenHash, partnerId, expiresAt, ipHash }, { requestId }) {
+  await db.batch([
+    db.prepare(`DELETE FROM adnet_password_resets WHERE partner_id = ?`).bind(partnerId),
+    db.prepare(`INSERT INTO adnet_password_resets (token_hash, partner_id, expires_at, ip_hash) VALUES (?, ?, ?, ?)`).bind(tokenHash, partnerId, expiresAt, ipHash || null),
+    db.prepare(`${AUDIT_SQL} VALUES ('partner', ?, 'partner.password_reset_requested', 'partner', ?, NULL, NULL, NULL, ?)`).bind(partnerId, partnerId, requestId || null)
+  ]);
+}
+/** The partner a live (unused, unexpired) link belongs to, or null. Does not use the link up. */
+export const getPasswordReset = (db, tokenHash) => db.prepare(
+  `SELECT r.token_hash, r.partner_id, p.email, p.status FROM adnet_password_resets r JOIN adnet_partners p ON p.id = r.partner_id
+   WHERE r.token_hash = ? AND r.used_at IS NULL AND r.expires_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`
+).bind(tokenHash).first();
+/** Uses the link up. True for exactly one caller, even when two requests arrive together. */
+export async function claimPasswordReset(db, tokenHash) {
+  const r = await db.prepare(
+    `UPDATE adnet_password_resets SET used_at = CURRENT_TIMESTAMP
+     WHERE token_hash = ? AND used_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`
+  ).bind(tokenHash).run();
+  return Number(r.meta?.changes || 0) === 1;
+}
+/** Sets the new password and signs the partner out everywhere (the person asking may not be the owner of any open session). */
+export async function finishPasswordReset(db, partnerId, passwordHash, { requestId, throttleBucket }) {
+  await db.batch([
+    db.prepare(`UPDATE adnet_partners SET password_hash = ?, profile_updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(passwordHash, partnerId),
+    db.prepare(`DELETE FROM adnet_sessions WHERE partner_id = ?`).bind(partnerId),
+    db.prepare(`DELETE FROM adnet_password_resets WHERE partner_id = ?`).bind(partnerId),
+    db.prepare(`DELETE FROM adnet_throttle WHERE bucket = ?`).bind(throttleBucket),
+    db.prepare(`${AUDIT_SQL} VALUES ('partner', ?, 'partner.password_reset', 'partner', ?, NULL, NULL, NULL, ?)`).bind(partnerId, partnerId, requestId || null),
+    db.prepare(`INSERT INTO adnet_notifications (id, partner_id, kind, title, body) VALUES (?, ?, 'partner.password_changed', 'Your password was reset', 'You used a reset link and were signed out everywhere. If this was not you, contact us.')`).bind(crypto.randomUUID(), partnerId)
   ]);
 }
 

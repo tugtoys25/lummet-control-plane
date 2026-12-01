@@ -4,7 +4,7 @@
 //   GET  /partner-ads/campaigns                       list
 //   GET  /partner-ads/campaigns/new[?site=ID]         choose a site, then a page
 //   POST /partner-ads/campaigns                       create (goes to staff for approval)
-//   GET  /partner-ads/campaigns/:id                   detail: results, links, banners
+//   GET  /partner-ads/campaigns/:id[?tab=results|links|banners|settings]   detail, one tab at a time
 //   POST /partner-ads/campaigns/:id/links             make a link { kind, domain_id }
 //   POST /partner-ads/campaigns/:id/status            { to: paused | active } (resume only a pause the partner made)
 import { hasChromeMarkers, CHROME_HEADER } from "../site-chrome.js";
@@ -12,7 +12,9 @@ import * as repo from "../repositories/adnet-ads.js";
 import * as moneyRepo from "../repositories/adnet-money.js";
 import { ratePreviewList } from "./rates.js";
 import { newLinkCode } from "./protocol.js";
-import { renderCampaignList, renderNewCampaign, renderCampaignDetail, CAMPAIGN_ERRORS, CAMPAIGN_STATUSES } from "../views/pages/adnet-partner-campaigns.js";
+import { renderCampaignList, renderNewCampaign, CAMPAIGN_ERRORS, CAMPAIGN_STATUSES } from "../views/pages/adnet-partner-campaigns.js";
+import { renderCampaignDetail, CAMPAIGN_TABS } from "../views/pages/adnet-partner-campaign-detail.js";
+import { perLinkResults } from "./partner-breakdowns.js";
 import { renderPartnerReports } from "../views/pages/adnet-partner-reports.js";
 import { resolveRange } from "./date-range.js";
 import { loadPartnerReport, reportCsv, breakdownCsv, EXPORT_GROUPS } from "./partner-reports.js";
@@ -23,7 +25,7 @@ import { nextAction, campaignStats } from "./partner-guidance.js";
 
 const NO_STORE = { "cache-control": "no-store" };
 const page = (html, status = 200) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...(hasChromeMarkers(html) ? { [CHROME_HEADER]: "1" } : {}), ...NO_STORE } });
-const go = (to, message, type = "success") => new Response(null, { status: 302, headers: { Location: message ? `${to}?flash=${encodeURIComponent(message)}&flash_type=${type}` : to, ...NO_STORE } });
+const go = (to, message, type = "success") => new Response(null, { status: 302, headers: { Location: message ? `${to}${to.includes("?") ? "&" : "?"}flash=${encodeURIComponent(message)}&flash_type=${type}` : to, ...NO_STORE } });
 const ID = /^[A-Za-z0-9-]{8,64}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const validDate = (s) => DATE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s);
@@ -106,31 +108,45 @@ export async function handlePartnerCampaignRoute({ db, request, url, method, pat
   const home = `/partner-ads/campaigns/${a}`;
 
   if (!b && method === "GET") {
-    const [links, counts, creatives, domains] = await Promise.all([repo.listLinks(db, a), repo.visitCounts(db, { campaignId: a }), c.status === "active" || c.status === "paused" ? repo.listCreatives(db, c.site_id, true) : [], c.status === "active" ? repo.listDomains(db, true) : []]);
-    const [rates, earned] = await Promise.all([c.status === "active" || c.status === "paused" ? ratePreviewList(db, { partnerId: partner.id, campaignId: c.id }) : [], moneyRepo.campaignEarned(db, c.id)]);
-    return page(renderCampaignDetail({ c, links, domains, creatives, counts, rates, earned, canResume: String(c.decided_by || "").startsWith("partner:"), flashMessage: flashOf(url) }));
+    const asked = url.searchParams.get("tab");
+    const tab = CAMPAIGN_TABS.includes(asked) ? asked : "results";
+    const live = c.status === "active" || c.status === "paused";
+    const month = resolveRange({ range: "30d" });
+    // Every tab needs the links (the tab bar counts them) and the counts; the rest is loaded only by the tab that shows it.
+    const [links, counts] = await Promise.all([repo.listLinks(db, a), repo.visitCounts(db, { campaignId: a })]);
+    const [creatives, domains, rates, earned, linkResults, report] = await Promise.all([
+      live ? repo.listCreatives(db, c.site_id, true) : [],
+      tab === "links" && c.status === "active" ? repo.listDomains(db, true) : [],
+      tab === "results" && live ? ratePreviewList(db, { partnerId: partner.id, campaignId: c.id }) : [],
+      moneyRepo.campaignEarned(db, c.id),
+      tab === "links" ? perLinkResults(db, partner.id, month) : new Map(),
+      tab === "results" ? loadPartnerReport(db, partner.id, month, { campaignId: c.id }) : null
+    ]);
+    const canResume = String(c.decided_by || "").startsWith("partner:");
+    const nextStep = tab === "results" ? nextAction("campaign", { status: partner.status, id: c.id, cstatus: c.status, canResume, links: links.length, clicks: counts.clicks, qualified: counts.qualified }) : null;
+    return page(renderCampaignDetail({ c, tab, links, domains, creatives, counts, rates, earned, canResume, flashMessage: flashOf(url), days: report ? report.daysFilled : null, linkResults, nextStep }));
   }
 
   if (b === "links" && method === "POST") {
     const f = await form();
-    if (c.status !== "active" || !approved || c.site_status !== "approved") return go(home, CAMPAIGN_ERRORS.campaign_not_active, "error");
-    if (!["site_long", "site_short", "reserved"].includes(f.kind)) return go(home, CAMPAIGN_ERRORS.bad_link_type, "error");
+    if (c.status !== "active" || !approved || c.site_status !== "approved") return go(`${home}?tab=links`, CAMPAIGN_ERRORS.campaign_not_active, "error");
+    if (!["site_long", "site_short", "reserved"].includes(f.kind)) return go(`${home}?tab=links`, CAMPAIGN_ERRORS.bad_link_type, "error");
     let domainId = "";
     if (f.kind === "reserved") {
       const dom = (await repo.listDomains(db, true)).find((d) => d.id === f.domain_id);
-      if (!dom) return go(home, CAMPAIGN_ERRORS.domain_not_available, "error");
+      if (!dom) return go(`${home}?tab=links`, CAMPAIGN_ERRORS.domain_not_available, "error");
       domainId = dom.id;
     }
     await repo.getOrCreateLink(db, { partnerId: partner.id, campaignId: c.id, siteId: c.site_id, pageId: c.page_id, kind: f.kind, domainId, newCode: () => newLinkCode(8) }, { requestId });
-    return go(home, "Link ready");
+    return go(`${home}?tab=links`, "Link ready");
   }
 
   if (b === "status" && method === "POST") {
     const to = (await form()).to;
     const move = to === "paused" && c.status === "active" ? { from: "active", to: "paused", action: "campaign.pause" } : to === "active" && c.status === "paused" && String(c.decided_by || "").startsWith("partner:") ? { from: "paused", to: "active", action: "campaign.resume" } : null;
-    if (!move) return go(home, "That change is not available.", "error");
+    if (!move) return go(`${home}?tab=settings`, "That change is not available.", "error");
     await repo.changeCampaignStatus(db, { id: c.id, partnerId: partner.id, ...move, reason: null, actor: { type: "partner", id: partner.id }, requestId, notice: null });
-    return go(home, `Campaign ${move.to === "paused" ? "paused" : "resumed"}`);
+    return go(`${home}?tab=settings`, `Campaign ${move.to === "paused" ? "paused" : "resumed"}`);
   }
   return null;
 }

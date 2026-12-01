@@ -81,7 +81,8 @@ describe('campaigns (partner and staff)', () => {
     assert.equal(short.code, again.code); assert.match(short.code, /^[0-9A-Za-z]{8}$/);
     const long = await t.link(id, 'site_long'), res = await t.link(id, 'reserved', t.domainId);
     assert.equal((await t.ads.prepare('SELECT COUNT(*) AS n FROM adnet_links').first()).n, 3);
-    const page = await (await t.send('GET', `/partner-ads/campaigns/${id}`, { cookie: t.cookie })).text();
+    const tabText = async (tab) => (await (await t.send('GET', `/partner-ads/campaigns/${id}?tab=${tab}`, { cookie: t.cookie })).text());
+    const page = await tabText('links') + await tabText('banners');
     assert.ok(page.includes(`https://level.casino/~${short.code}`)); assert.ok(page.includes(`https://level.casino/en/news/big-story/~${long.code}`)); assert.ok(page.includes(`https://supui.com/${res.code}`));
     assert.match(page, /Embed code/); assert.match(page, /rel=&quot;sponsored noopener&quot;/);
     const bad = await t.send('POST', `/partner-ads/campaigns/${id}/links`, { cookie: t.cookie, form: { kind: 'reserved', domain_id: 'not-a-domain' } });
@@ -133,7 +134,7 @@ describe('the signed protocol: clicks and page loads', () => {
     const counts = await (await t.staff('GET', `/api/platform/ads/campaigns/${id}`)).json();
     assert.equal(counts.data.counts.clicks, 1); assert.equal(counts.data.counts.landed, 1);
     assert.equal((await t.ads.prepare('SELECT reason FROM adnet_visits').first()).reason, 'replay', 'the second load report on one token is a replay (phase 3 rule)');
-    assert.match(await (await t.send('GET', `/partner-ads/campaigns/${id}`, { cookie: t.cookie })).text(), /Clicks: <strong>1<\/strong>/);
+    assert.match(await (await t.send('GET', `/partner-ads/campaigns/${id}`, { cookie: t.cookie })).text(), /k-label">Clicks<\/div><div class="k-value">1</);
   });
   test('forged, tampered, stale and replayed calls fail and change nothing', async () => {
     const { t, link } = await ready();

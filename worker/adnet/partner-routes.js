@@ -36,6 +36,7 @@ import { renderPublicTerms, renderRegister, renderRegistered, renderLogin, rende
 import { renderPartnerOverview, renderNotifications } from "../views/pages/adnet-partner-overview.js";
 import { renderHelp } from "../views/pages/adnet-partner-help.js";
 import { helpFacts, blockerList } from "./partner-help-facts.js";
+import { nextAction, campaignStats, holdText } from "./partner-guidance.js";
 import { payoutOverview } from "./payout-service.js";
 import { APPEAL_DAYS } from "../repositories/adnet-claims.js";
 
@@ -165,7 +166,9 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
       const [balances, report, byCampaign, campaigns] = await Promise.all([moneyRepo.balances(db, partner.id), loadPartnerReport(db, partner.id, resolveRange({ range: "30d" })), moneyRepo.partnerEarnedByCampaign(db, partner.id), adsRepo.listPartnerCampaigns(db, partner.id)]);
       data = { ...base, balances, report, byCampaign, campaigns };
     } else data = { ...base, campaigns: [], report: { totals: { clicks: 0 } } };
-    return page(renderPartnerOverview({ partner, channels, unreadItems: unread.rows, unreadTotal: unreadCount, data: partner.status === "approved" ? data : { ...data, balances: undefined } }));
+    const hold = holdText(settings.hold_hours);
+    const nextStep = partner.status === "approved" ? nextAction("overview", { status: partner.status, ...campaignStats(data.campaigns), available: data.balances.available, pending: data.balances.pending, minMicro: Math.max(Number(settings.payout_min_micro) || 0, 0), holdHours: Number(settings.hold_hours) || 0, clicks: data.report.totals.clicks, qualified: data.report.totals.qualified }) : null;
+    return page(renderPartnerOverview({ partner, channels, unreadItems: unread.rows, unreadTotal: unreadCount, data: partner.status === "approved" ? data : { ...data, balances: undefined }, nextStep, hold }));
   }
   if (path === "/partner-ads/help" && method === "GET") {
     const topic = (url || new URL(request.url)).searchParams.get("topic");

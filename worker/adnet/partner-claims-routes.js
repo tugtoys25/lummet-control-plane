@@ -7,6 +7,7 @@ import { hasChromeMarkers, CHROME_HEADER } from "../site-chrome.js";
 import * as claims from "../repositories/adnet-claims.js";
 import * as repo from "../repositories/adnet-ads.js";
 import { resolveRange } from "./date-range.js";
+import { nextAction, claimStats } from "./partner-guidance.js";
 import { fromBase64, readUploads, EVIDENCE_EXT, MAX_EVIDENCE_BYTES, MAX_EVIDENCE_FILES, toBase64, fileHeaders } from "./files.js";
 import { renderClaims, CLAIM_KINDS, CLAIM_ERRORS as CLAIM_ERRORS_TEXT } from "../views/pages/adnet-partner-claims.js";
 
@@ -27,7 +28,8 @@ export async function handlePartnerClaimsRoute({ db, request, url, method, path,
   const view = async (values, error = null, status = 200) => {
     const f = url.searchParams.get("flash");
     const [list, campaigns, notCounted] = await Promise.all([claims.listPartnerClaims(db, partner.id), repo.listPartnerCampaigns(db, partner.id), claims.notCountedIn(db, partner.id, values.from, values.to)]);
-    return page(renderClaims({ claims: list, campaigns, values, notCounted, error, appealDays: claims.APPEAL_DAYS, flashMessage: f ? { message: f.slice(0, 200), type: url.searchParams.get("flash_type") === "error" ? "error" : "success" } : null }), status);
+    const nextStep = nextAction("claims", { status: partner.status, ...claimStats(list, claims.APPEAL_DAYS), notCounted, from: values.from, to: values.to });
+    return page(renderClaims({ claims: list, campaigns, values, notCounted, error, nextStep, appealDays: claims.APPEAL_DAYS, flashMessage: f ? { message: f.slice(0, 200), type: url.searchParams.get("flash_type") === "error" ? "error" : "success" } : null }), status);
   };
   const readForm = async () => { try { return await request.formData(); } catch (_) { return new FormData(); } };
 

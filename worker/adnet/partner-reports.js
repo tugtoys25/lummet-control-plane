@@ -8,11 +8,11 @@ import { breakdownLabel } from "./partner-breakdowns.js";
 
 export const EXPORT_GROUPS = ["day", "country", "reason"];
 
-export async function loadPartnerReport(db, partnerId, range) {
-  const q = { partnerId, since: range.since, until: range.until };
+export async function loadPartnerReport(db, partnerId, range, { campaignId = "" } = {}) {
+  const q = { partnerId, since: range.since, until: range.until, ...(campaignId ? { campaignId } : {}) };
   const [byDay, byCountry, byReason, prevByDay] = await Promise.all([
     repo.report(db, { ...q, by: "day", limit: 400 }), repo.report(db, { ...q, by: "country", limit: 300 }), repo.report(db, { ...q, by: "reason", limit: 100 }),
-    repo.report(db, { partnerId, since: range.prev.since, until: range.prev.until, by: "day", limit: 400 })
+    repo.report(db, { partnerId, since: range.prev.since, until: range.prev.until, by: "day", limit: 400, ...(campaignId ? { campaignId } : {}) })
   ]);
   const reasons = new Map();
   for (const r of byReason) { const n = r.rejected + r.abandoned; if (n > 0 && r.k !== "—") reasons.set(partnerReason(r.k), (reasons.get(partnerReason(r.k)) || 0) + n); }

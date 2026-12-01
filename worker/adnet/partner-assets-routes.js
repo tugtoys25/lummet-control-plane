@@ -13,6 +13,7 @@ import { fromBase64, IMAGE_EXT, fileHeaders } from "./files.js";
 import { LINK_KIND_LABEL } from "./links.js";
 import { renderPartnerLinks, bannerEmbed } from "../views/pages/adnet-partner-links.js";
 import { sortRows, readSort } from "../views/pages/adnet-partner-link-ui.js";
+import { nextAction, campaignStats } from "./partner-guidance.js";
 
 const NO_STORE = { "cache-control": "no-store" };
 const page = (html, status = 200) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...(hasChromeMarkers(html) ? { [CHROME_HEADER]: "1" } : {}), ...NO_STORE } });
@@ -44,7 +45,8 @@ export async function handlePartnerAssetsRoute({ db, url, method, path, partner 
       const creatives = await repo.listCreatives(db, c.site_id, true);
       if (creatives.length) banners.push({ campaign_id: campaignId, campaign_name: l.campaign_name, site_name: l.site_name, link_url: l.url, creatives });
     }
-    return page(renderPartnerLinks({ range, rows, state, filters, campaigns: campaigns.filter((c) => links.some((l) => l.campaign_id === c.id)), banners, total: all.length }));
+    const nextStep = nextAction("links", { status: partner.status, ...campaignStats(campaigns), links: all.length, clicks: all.reduce((n, l) => n + (Number(l.res.clicks) || 0), 0) });
+    return page(renderPartnerLinks({ range, rows, state, filters, campaigns: campaigns.filter((c) => links.some((l) => l.campaign_id === c.id)), banners, total: all.length, nextStep }));
   }
   let m = /^\/partner-ads\/links\/([A-Za-z0-9-]{8,64})\/qr\.svg$/.exec(path);
   if (m) {

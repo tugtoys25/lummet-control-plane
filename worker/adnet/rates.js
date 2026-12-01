@@ -44,7 +44,7 @@ export async function resolveRate(db, { partnerId, campaignId, country, at = new
  * works each country out in memory. The answer is exactly what resolveRate gives for each country.
  */
 export async function ratePreviewList(db, { partnerId, campaignId = "", limit = 80 }) {
-  const [tiers, active, version] = await Promise.all([money.listCountryTiers(db), money.listRateRules(db, { activeOnly: true }), money.acceptedVersionForRates(db, partnerId)]);
+  const [tiers, active, version, tierNames] = await Promise.all([money.listCountryTiers(db), money.listRateRules(db, { activeOnly: true }), money.acceptedVersionForRates(db, partnerId), money.listTiers(db)]);
   const countries = new Set(tiers.map((c) => c.country));
   for (const r of active) if (r.target_kind === "country" && (r.scope === "global" || r.scope_id === campaignId)) countries.add(r.target_value);
   const list = [...countries].sort().slice(0, limit).filter((c) => !UNKNOWN.has(String(c || "")));
@@ -55,10 +55,25 @@ export async function ratePreviewList(db, { partnerId, campaignId = "", limit = 
   ]);
   const globalTierOf = new Map(tiers.map((t) => [t.country, t.tier_id]));
   const agreementTierOf = new Map(agreementTiers.map((t) => [t.country, t.tier_id]));
+  const tierInfo = new Map(tierNames.map((t, i) => [t.id, { tierName: t.name, tierSort: Number.isFinite(Number(t.sort)) ? Number(t.sort) : i }]));
   const out = [];
   for (const country of list) {
-    const r = pickRate({ country, rules, globalTier: globalTierOf.get(country) || null, agreementTier: agreementTierOf.get(country) || null });
-    if (r.amountMicro > 0) out.push({ country, amountMicro: r.amountMicro });
+    const globalTier = globalTierOf.get(country) || null, agreementTier = agreementTierOf.get(country) || null;
+    const r = pickRate({ country, rules, globalTier, agreementTier });
+    // The tier shown is the one that applies to this partner: the accepted agreement's own placement first, else the global one.
+    const tierId = agreementTier || globalTier || null, info = tierId ? tierInfo.get(tierId) : null;
+    if (r.amountMicro > 0) out.push({ country, amountMicro: r.amountMicro, tierId, tierName: info?.tierName || tierId, tierSort: info ? info.tierSort : 9999 });
   }
   return out;
+}
+
+/** For display: the preview list grouped by tier, in tier order; countries with a rate of their own and no tier come last. */
+export function groupRatesByTier(rates) {
+  const groups = new Map();
+  for (const r of rates) {
+    const key = r.tierId || "";
+    if (!groups.has(key)) groups.set(key, { tierId: key, name: key ? r.tierName : "Custom rate", sort: key ? r.tierSort : 10000, rows: [] });
+    groups.get(key).rows.push(r);
+  }
+  return [...groups.values()].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
 }

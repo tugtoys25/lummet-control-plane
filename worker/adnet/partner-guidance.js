@@ -1,7 +1,16 @@
 // Partner Ads: the "next best action" shown at the top of the partner pages. Pure: plain numbers in, plain text and an
 // internal address out, so it is easy to test and never touches the database. Detection rules are never named here.
+import { formatMoney } from "./money.js";
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** "no hold", "6 hours", "3 days": how long new earnings are held, from the hold_hours setting. */
+export function holdText(hours) {
+  const n = Math.max(0, Number(hours) || 0);
+  if (n === 0) return "no hold";
+  if (n < 48) return plural(n, "hour");
+  return n % 24 === 0 ? plural(n / 24, "day") : plural(Math.round(n / 24), "day");
+}
 
 /** Counts a partner's campaigns by what matters for guidance. */
 export function campaignStats(list = []) {
@@ -36,7 +45,7 @@ function gate(status) {
 const START = { tone: "go", title: "Start your first campaign", note: "Choose a website and a page to promote. Staff approve it, then you can make tracking links.", href: "/partner-ads/campaigns/new", cta: "Start a campaign" };
 
 /**
- * page: "campaigns" | "campaign" | "reports" | "claims" | "links".
+ * page: "campaigns" | "campaign" | "earnings" | "reports" | "claims" | "links".
  * c: { status, total, active, pending, paused, firstActiveId, clicks, qualified, notCounted, from, to, links, open, appealable }.
  * Returns { tone: "info"|"go"|"ok"|"warn", title, note, href?, cta? }.
  */
@@ -88,6 +97,17 @@ export function nextAction(page, c = {}) {
     if (n("clicks") === 0) return { tone: "go", title: "Share your link to get your first visit", note: "Copy a link or paste a banner where your audience will see it.", href: at("links"), cta: "Copy your link" };
     if (n("qualified") > 0) return { tone: "ok", title: `${plural(n("qualified"), "verified visit")} on this campaign`, note: "Verified visits earn money. See which countries and sources bring them.", href: id ? `/partner-ads/reports?campaign=${id}` : "/partner-ads/reports", cta: "See the report" };
     return { tone: "info", title: "Your visits are being checked", note: "Visits appear as verified once they pass our checks. This can take a little while.", href: "/partner-ads/help?topic=faq", cta: "How visits are counted" };
+  }
+
+  if (page === "earnings") {
+    const avail = n("available"), pend = n("pending"), min = n("minMicro"), money = (m) => formatMoney(m);
+    const scopedId = /^[A-Za-z0-9-]{8,64}$/.test(String(c.id || "")) ? encodeURIComponent(c.id) : "";
+    if (avail > 0 && avail >= Math.max(min, 1)) return { tone: "ok", title: `${money(avail)} is available to pay out`, note: "You can ask for a payout now. You will confirm with your code or password.", href: "/partner-ads/payments?tab=request", cta: "Request a payout" };
+    if (avail > 0) return { tone: "info", title: `${money(avail)} available, ${money(min)} needed for a payout`, note: "Keep sharing your links. Once your available balance reaches the minimum you can request a payout.", href: "/partner-ads/links", cta: "Open links & banners" };
+    if (pend > 0) return { tone: "info", title: `${money(pend)} is being held`, note: `New earnings are held for ${holdText(c.holdHours)} before they become available, in case a visit turns out not to be genuine.`, href: "/partner-ads/help?topic=earnings", cta: "How the hold works" };
+    if (c.scoped && n("earned") === 0) return { tone: "info", title: "This campaign earned nothing in these dates", note: "Pick a longer period, or open the report to see how its visits were counted.", href: scopedId ? `/partner-ads/reports?campaign=${scopedId}` : "/partner-ads/reports", cta: "See the report" };
+    if (n("active") === 0) return noCampaignYet ? START : startOrWait();
+    return { tone: "go", title: "Nothing earned yet", note: "Verified visits earn money. Share a tracking link or banner to get your first one.", href: "/partner-ads/links", cta: "Open links & banners" };
   }
 
   if (page === "claims") {

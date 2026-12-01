@@ -14,8 +14,8 @@ const REVERSAL = { superseded_by_later_click: "Credited to another partner", par
 const reverseText = (r) => (r ? REVERSAL[r] || "Reversed by staff" : "");
 
 /** Rows for one export kind: { headers, rows }. */
-export async function earningsExport(db, partnerId, range, kind) {
-  const q = { partnerId, since: range.since, until: range.until };
+export async function earningsExport(db, partnerId, range, kind, campaignId = "") {
+  const q = { partnerId, since: range.since, until: range.until, campaignId };
   if (kind === "ledger") {
     const list = await money.exportLedger(db, q);
     return { headers: ["Date (UTC)", "What happened", "Balance", "Amount (USD)", "Campaign", "Visit", "Note"], rows: list.map((r) => [r.at, KIND[r.kind] || r.kind, BUCKET[r.bucket] || r.bucket, dollars(r.amount_micro), r.campaign_name || "", r.visit_id || "", r.kind === "reversal" ? reverseText(r.reason) : ""]) };
@@ -23,4 +23,4 @@ export async function earningsExport(db, partnerId, range, kind) {
   const list = await money.exportEarnings(db, q);
   return { headers: ["Decided (UTC)", "Visit time (UTC)", "Campaign", "Country", "Status", "Amount (USD)", "Held until (UTC)", "Why nothing was earned", "Visit"], rows: list.map((r) => [r.created_at, r.clicked_at || "", r.campaign_name || "", r.country || "", STATE[r.state] || r.state, dollars(r.amount_micro), r.hold_until || "", r.state === "none" ? whyText(r.reason) : r.state === "reversed" ? reverseText(r.reason) : "", r.visit_id]) };
 }
-export async function earningsCsv(db, partnerId, range, kind) { const { headers, rows } = await earningsExport(db, partnerId, range, kind); return csvRow(headers) + rows.map(csvRow).join(""); }
+export async function earningsCsv(db, partnerId, range, kind, campaignId = "") { const { headers, rows } = await earningsExport(db, partnerId, range, kind, campaignId); return csvRow(headers) + rows.map(csvRow).join(""); }

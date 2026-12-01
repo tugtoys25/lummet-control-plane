@@ -35,7 +35,7 @@ New: `adnet_review`, `adnet_rules`, `adnet_reports`. Verification settings need 
 - The address hash changes at midnight UTC, so `repeat_visit` and cluster checks work within a UTC day, not across days. There is no cookie or browser fingerprint.
 - Visible time is the longest on any single page, not the sum across pages.
 - Reports are computed from the visits table on demand. Daily totals, queues for batched writes and archiving come with the load test (Phase 6); expect slow reports at large volumes until then.
-- Consent: the script runs without asking. Whether a visit without consent may qualify is still decision 6 in the blueprint; today nothing checks the site's consent banner.
+- Consent: the script runs without asking. Whether a visit without consent may qualify is still open decision 5 (consent handling, `docs/PLACEHOLDERS.md`); decision 6 is the IP-intelligence service; today nothing checks the site's consent banner.
 
 ## Files
 New: `migrations-ads/0003_adnet_verification.sql`, `worker/adnet/{verification,staff-verify-routes}.js`, `worker/views/pages/adnet-staff-verify.js`, `test/adnet-verification.test.js`.

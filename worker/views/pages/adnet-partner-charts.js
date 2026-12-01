@@ -40,8 +40,8 @@ const px = (i, n) => (n <= 1 ? L + (W - L - R) / 2 : L + (i * (W - L - R)) / (n 
 const bx = (i, n) => L + (i * (W - L - R)) / n;
 const py = (v, top) => T + (H - T - B) * (1 - v / top);
 
-function axes(scale, labels, slot) {
-  const grid = scale.ticks.map((t) => `<line class="gl" x1="${L}" x2="${W - R}" y1="${py(t, scale.top).toFixed(1)}" y2="${py(t, scale.top).toFixed(1)}"/><text class="tx" x="${L - 6}" y="${(py(t, scale.top) + 4).toFixed(1)}" text-anchor="end">${h(fmt(t))}</text>`).join("");
+function axes(scale, labels, slot, fmtTick = fmt) {
+  const grid = scale.ticks.map((t) => `<line class="gl" x1="${L}" x2="${W - R}" y1="${py(t, scale.top).toFixed(1)}" y2="${py(t, scale.top).toFixed(1)}"/><text class="tx" x="${L - 6}" y="${(py(t, scale.top) + 4).toFixed(1)}" text-anchor="end">${h(fmtTick(t))}</text>`).join("");
   const n = labels.length, step = Math.max(1, Math.ceil(n / 6));
   const xs = labels.map((l, i) => { if (i % step !== 0 && i !== n - 1) return ""; const x = slot(i, n); return `<text class="tx" x="${x.toFixed(1)}" y="${H - 8}" text-anchor="${x > W - 24 ? "end" : "middle"}">${h(l.slice(5))}</text>`; }).join("");
   return `${grid}<line class="ax" x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}"/>${xs}`;
@@ -75,6 +75,21 @@ export function outcomeChart(days, { title = "Verified, under review and not cou
   const desc = `${title} per day, ${rows.length} days.`;
   return `<div class="chart"><h3>${h(title)}</h3><div class="legend"><span><i class="s-ok"></i>Verified</span><span><i class="s-review"></i>Under review</span><span><i class="s-bad"></i>Not counted</span></div>
   <div class="chart-scroll"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${h(desc)}">${axes(scale, rows.map((d) => d.k), (i, n) => bx(i, n) + (W - L - R) / n / 2)}${bars}</svg></div></div>`;
+}
+
+/** Dollars earned per day, as bars. `days` is [{ k: "YYYY-MM-DD", micro, visits }], one row per calendar day (empty days are zero). */
+export function earningsChart(days, { title = "Earned per day" } = {}) {
+  const usd = (micro) => `$${(micro / 1e6).toFixed(micro / 1e6 >= 10 ? 0 : 2)}`;
+  if (!days.length || days.every((d) => !d.micro)) return `<div class="empty">Nothing earned in this period yet. Your daily earnings chart appears here once verified visits start earning.</div>`;
+  const scale = niceScale(Math.max(...days.map((d) => d.micro)) / 1e6);
+  const slot = (W - L - R) / days.length, bw = Math.max(1, Math.min(28, slot * 0.7));
+  const bars = days.map((d, i) => {
+    const hh = Math.max(d.micro > 0 ? 1 : 0, (d.micro / 1e6 / scale.top) * (H - T - B)), x = (bx(i, days.length) + (slot - bw) / 2).toFixed(1);
+    return `<g>${d.micro > 0 ? `<rect class="b-ok" x="${x}" y="${(H - B - hh).toFixed(1)}" width="${bw.toFixed(1)}" height="${hh.toFixed(1)}"/>` : ""}<rect class="hit" x="${bx(i, days.length).toFixed(1)}" y="${T}" width="${slot.toFixed(1)}" height="${H - T - B}"><title>${h(d.k)}: ${h(usd(d.micro))} from ${fmt(d.visits)} visit${d.visits === 1 ? "" : "s"}</title></rect></g>`;
+  }).join("");
+  const total = days.reduce((a, d) => a + d.micro, 0);
+  return `<div class="chart"><h3>${h(title)}</h3><div class="legend"><span><i class="s-ok"></i>Earned (USD)</span></div>
+  <div class="chart-scroll"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${h(`${title}. ${days.length} days, $${(total / 1e6).toFixed(2)} in total.`)}">${axes(scale, days.map((d) => d.k), (i, n) => bx(i, n) + (W - L - R) / n / 2, (t) => usd(t * 1e6))}${bars}</svg></div></div>`;
 }
 
 const arrow = (d, goodWhenUp) => {

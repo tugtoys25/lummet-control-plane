@@ -70,7 +70,7 @@ export async function handleAdnetStaffRoute(ctx) {
       if (!norm.ok) return isApi ? json({ success: false, error: norm.error }, 422) : back(home, `Could not save: ${String(norm.error).replace(SAFE_CODE, "")}`, "error");
       // Payouts cannot be switched on until staff confirm that open decisions 1 to 5 are answered (docs/PLACEHOLDERS.md).
       if (key === "payouts_enabled" && norm.value === "on" && (await repo.getSettings(db, SETTING_DEFAULTS)).payouts_go_live_ack !== "on") return isApi ? json({ success: false, error: "confirm_open_decisions_first" }, 422) : back(home, "Could not save: confirm the open decisions first (payouts_go_live_ack)", "error");
-      await repo.setSetting(db, key, norm.value, { actorId: admin.id, requestId });
+      await repo.setSetting(db, key, norm.value, { actorId: admin.id, requestId, secret: ADNET_SETTINGS[key]?.type === "webhook" });
       await audit("adnet_setting", key, "update", true, 200);
       return isApi ? json({ success: true, key, value: norm.value }) : back(home, `Saved ${key}`);
     }

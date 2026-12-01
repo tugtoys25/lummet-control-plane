@@ -123,6 +123,7 @@ const PREVIOUS_HREFS = [
   "/platform/ads/rates",
   "/platform/ads/agreements",
   "/platform/ads/claims",
+  "/platform/ads/health",
   "/platform/ads/finance",
   "/platform/ads/payouts",
   "/platform/ads/audit"

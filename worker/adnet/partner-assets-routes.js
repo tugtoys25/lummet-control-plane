@@ -8,6 +8,8 @@ import * as repo from "../repositories/adnet-ads.js";
 import { resolveRange } from "./date-range.js";
 import { perLinkResults, linkAddress } from "./partner-breakdowns.js";
 import { qrSvg } from "./qr.js";
+import { safeImageUrl, bannerBytes, BANNER_ERRORS, MAX_BANNER_BYTES } from "./banners.js";
+import { fromBase64, IMAGE_EXT, fileHeaders } from "./files.js";
 import { LINK_KIND_LABEL } from "./links.js";
 import { renderPartnerLinks, bannerEmbed } from "../views/pages/adnet-partner-links.js";
 import { sortRows, readSort } from "../views/pages/adnet-partner-link-ui.js";
@@ -16,33 +18,9 @@ const NO_STORE = { "cache-control": "no-store" };
 const page = (html, status = 200) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...(hasChromeMarkers(html) ? { [CHROME_HEADER]: "1" } : {}), ...NO_STORE } });
 const notFound = () => new Response("Not found", { status: 404, headers: NO_STORE });
 const ID = /^[A-Za-z0-9-]{8,64}$/;
-export const MAX_BANNER_BYTES = 5 * 1024 * 1024;
+export { safeImageUrl, MAX_BANNER_BYTES };
 const SORTS = ["campaign", "kind", "clicks", "qualified", "in_review", "not_counted", "created"];
 const slug = (s) => String(s || "banner").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "banner";
-const EXT = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg", "image/avif": "avif" };
-
-/** Only a plain https address on a real hostname: no credentials, no ports, no IP numbers, nothing local. */
-export function safeImageUrl(raw) {
-  let u; try { u = new URL(String(raw)); } catch (_) { return null; }
-  if (u.protocol !== "https:" || u.username || u.password || u.port) return null;
-  const host = u.hostname.toLowerCase();
-  if (!host.includes(".") || /^\d+(\.\d+){3}$/.test(host) || host.startsWith("[") || host === "localhost" || /\.(local|internal|localhost|lan|home|corp)$/.test(host)) return null;
-  return u;
-}
-
-async function fetchBanner(creative) {
-  const u = safeImageUrl(creative.image_url);
-  if (!u) return { error: "That banner cannot be downloaded from here." };
-  let res;
-  try { res = await fetch(u.toString(), { redirect: "manual", headers: { accept: "image/*" }, signal: AbortSignal.timeout?.(8000) }); } catch (_) { return { error: "The banner could not be fetched right now. Try again later." }; }
-  if (!res.ok) return { error: "The banner could not be fetched right now. Try again later." };
-  const type = String(res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-  if (!EXT[type]) return { error: "That banner is not an image file we can download." };
-  if (Number(res.headers.get("content-length") || 0) > MAX_BANNER_BYTES) return { error: "That banner is too large to download here." };
-  const body = await res.arrayBuffer();
-  if (body.byteLength > MAX_BANNER_BYTES) return { error: "That banner is too large to download here." };
-  return { body, type };
-}
 
 export async function handlePartnerAssetsRoute({ db, url, method, path, partner }) {
   if (method !== "GET") return null;
@@ -83,10 +61,10 @@ export async function handlePartnerAssetsRoute({ db, url, method, path, partner 
     const creative = await repo.getCreative(db, m[2]);
     if (!creative || creative.site_id !== c.site_id || creative.status !== "active") return notFound();
     if (m[3] === "image") {
-      const got = await fetchBanner(creative);
-      if (got.error) return new Response(got.error, { status: 502, headers: { "content-type": "text/plain; charset=utf-8", ...NO_STORE } });
-      // An SVG could carry script, so it is only ever a download, in a sandbox, and never sniffed as anything else.
-      return new Response(got.body, { headers: { "content-type": got.type, "content-disposition": `attachment; filename="${slug(creative.name)}-${creative.width}x${creative.height}.${EXT[got.type]}"`, "content-security-policy": "sandbox; default-src 'none'", "x-content-type-options": "nosniff", ...NO_STORE } });
+      const got = await bannerBytes(db, creative);
+      if (got.error) return new Response(BANNER_ERRORS[got.error] || BANNER_ERRORS.fetch_failed, { status: 502, headers: { "content-type": "text/plain; charset=utf-8", ...NO_STORE } });
+      // Always a download, in a sandbox, and never sniffed as anything else.
+      return new Response(got.bytes, { headers: { ...fileHeaders(got.type, `${slug(creative.name)}-${creative.width}x${creative.height}.${IMAGE_EXT[got.type]}`), "content-length": String(got.bytes.length), ...NO_STORE } });
     }
     const link = (await repo.listPartnerLinks(db, partner.id)).filter((l) => l.campaign_id === c.id).sort((a, b) => (a.kind === "site_short" ? -1 : 0) - (b.kind === "site_short" ? -1 : 0))[0];
     if (!link) return new Response("Make a link for this campaign first; the embed code uses it.", { status: 409, headers: { "content-type": "text/plain; charset=utf-8", ...NO_STORE } });
@@ -94,4 +72,17 @@ export async function handlePartnerAssetsRoute({ db, url, method, path, partner 
     return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "content-disposition": `attachment; filename="${slug(creative.name)}-embed.html"`, "content-security-policy": "sandbox; default-src 'none'; img-src https:", "x-content-type-options": "nosniff", ...NO_STORE } });
   }
   return null;
+}
+
+/**
+ * GET /partner-ads/banner-files/:id : the picture of an active banner whose copy is kept here. Public on purpose: it is the address in
+ * the embed code on a partner's own website. Only images, only active banners, never run as a page.
+ */
+export async function handlePublicBannerFile({ db, path, method }) {
+  const m = /^\/partner-ads\/banner-files\/([A-Za-z0-9-]{8,64})$/.exec(path);
+  if (!m || (method !== "GET" && method !== "HEAD")) return null;
+  const row = await repo.getCreativeImage(db, m[1]);
+  if (!row || row.status !== "active" || !row.image_data || !IMAGE_EXT[row.image_type]) return notFound();
+  const bytes = fromBase64(row.image_data);
+  return new Response(method === "HEAD" ? null : bytes, { headers: { ...fileHeaders(row.image_type, `${slug(row.name)}.${IMAGE_EXT[row.image_type]}`, { inline: true }), "content-length": String(bytes.length), "cache-control": "public, max-age=86400", "cross-origin-resource-policy": "cross-origin" } });
 }

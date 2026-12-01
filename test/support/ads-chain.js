@@ -18,10 +18,10 @@ export async function setup() {
   const ads = createAdsDb();
   const env = { LUMMET_DB: db, db, ASSETS: createAssets(), CONTACT_EMAIL: 'hello@example.test', CREDENTIAL_KEK: btoa('k'.repeat(32)), ADS_DB: ads };
   const sid = (await authenticateAdmin(env, 'superAdmin@example.com', FIXTURE_PASSWORDS.superAdmin, 'ip-1')).sessionId;
-  const send = (method, path, { json, form, cookie, ip = '1.1.1.1' } = {}) => worker.fetch(new Request(`${ORIGIN}${path}`, {
+  const send = (method, path, { json, form, multipart, cookie, ip = '1.1.1.1' } = {}) => worker.fetch(new Request(`${ORIGIN}${path}`, {
     method, redirect: 'manual',
     headers: { 'CF-Connecting-IP': ip, Origin: ORIGIN, ...(cookie ? { Cookie: cookie } : {}), ...(json ? { 'content-type': 'application/json' } : form ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
-    body: json ? JSON.stringify(json) : form ? new URLSearchParams(form).toString() : undefined
+    body: json ? JSON.stringify(json) : multipart ? multipart : form ? new URLSearchParams(form).toString() : undefined
   }), env, { waitUntil() {} });
   const staff = (method, path, opts = {}) => send(method, path, { ...opts, cookie: `lummet_session=${opts.sid || sid}` });
   const t = { env, db, ads, send, staff, sid };

@@ -264,6 +264,7 @@ const NAV = [
     items: [
       { label: "Review", href: "/platform/ads/review", key: "ads-review", area: "platform", resource: "adnet_review" },
       { label: "Claims", href: "/platform/ads/claims", key: "ads-claims", area: "platform", resource: "adnet_review" },
+      { label: "Health", href: "/platform/ads/health", key: "ads-health", area: "platform", resource: "adnet_sites" },
       { label: "Rules", href: "/platform/ads/rules", key: "ads-rules", area: "platform", resource: "adnet_rules" },
       { label: "Reports", href: "/platform/ads/reports", key: "ads-reports", area: "platform", resource: "adnet_reports" }
     ]

@@ -4,7 +4,10 @@ import { adsDb, SETTING_DEFAULTS } from "./config.js";
 import { getSettings } from "../repositories/adnet.js";
 import * as repo from "../repositories/adnet-reach.js";
 import { queueEmail } from "../email.js";
-import { activeKeyHealth } from "../repositories/adnet-ads.js";
+import { activeKeyHealth, pruneAlerts } from "../repositories/adnet-ads.js";
+import { countOpenClaims } from "../repositories/adnet-claims.js";
+import { currentStandardVersion } from "../repositories/adnet-money.js";
+import { deliverAlert, configuredChannels } from "./alerts.js";
 import { siteHealth } from "./integration-health.js";
 
 const BATCH = 40;
@@ -18,34 +21,77 @@ function message(subject, body, link) {
   };
 }
 
-/** Emails staff about approved sites whose integration is erroring or disconnected. At most one email per site, state and day. */
-async function integrationAlerts(env, db, settings, staff, { now, today, origin }) {
+/** The notification catalogue: every event Partner Ads can tell someone about. Kept here so the list, the code and docs/ADNET_NOTIFICATIONS.md cannot drift apart (a test checks it). */
+export const NOTIFICATION_EVENTS = [
+  { id: "partner.application_received", audience: "partner", channel: "in-app + email", when: "A partner sends an application." },
+  { id: "partner.approved", audience: "partner", channel: "in-app + email", when: "Staff approve the application." },
+  { id: "partner.rejected", audience: "partner", channel: "in-app + email", when: "Staff reject the application." },
+  { id: "partner.suspended", audience: "partner", channel: "in-app + email", when: "Staff suspend the account." },
+  { id: "partner.disabled", audience: "partner", channel: "in-app + email", when: "Staff close the account." },
+  { id: "partner.profile_updated", audience: "partner", channel: "in-app + email", when: "The partner changes their details." },
+  { id: "partner.password_changed", audience: "partner", channel: "in-app + email", when: "The partner changes their password." },
+  { id: "campaign.decision", audience: "partner", channel: "in-app + email", when: "Staff approve, reject, pause, resume or complete a campaign." },
+  { id: "agreement.published", audience: "partner", channel: "in-app + email", when: "New standard partner terms are published and the partner has not accepted them." },
+  { id: "earnings.digest", audience: "partner", channel: "in-app + email", when: "Daily, when visits earned money the day before." },
+  { id: "traffic.not_counted", audience: "partner", channel: "in-app + email", when: "Daily, when visits were not counted the day before." },
+  { id: "claim.answered", audience: "partner", channel: "in-app + email", when: "Staff answer a claim or an appeal." },
+  { id: "payout.threshold", audience: "partner", channel: "in-app + email", when: "The available balance reaches the payout minimum." },
+  { id: "payout.decision", audience: "partner", channel: "in-app + email", when: "A payout is approved, paid or declined." },
+  { id: "staff.integration_health", audience: "staff", channel: "Slack, webhook, email", when: "A site integration is erroring or disconnected (once per site, state and day)." },
+  { id: "staff.suspicious_traffic", audience: "staff", channel: "Slack, webhook, email", when: "Visits from the last 24 hours wait in the review queue (daily)." },
+  { id: "staff.applications_waiting", audience: "staff", channel: "Slack, webhook, email", when: "Partner applications wait for a decision (daily)." },
+  { id: "staff.claims_waiting", audience: "staff", channel: "Slack, webhook, email", when: "Claims wait for an answer (daily)." }
+];
+
+const siteLink = (origin, id) => origin && `${origin}/platform/ads/health${id ? `#${id}` : ""}`;
+
+/** Staff alerts about approved sites whose integration is erroring or disconnected: once per site, state, channel and day. */
+async function integrationAlerts(env, db, settings, { now, today, origin }) {
   const stale = Number(settings.integration_stale_hours) || 24;
   const keys = await activeKeyHealth(db);
-  const bad = [];
+  let bad = 0;
   for (const site of new Set(keys.map((k) => k.site_id))) {
     const mine = keys.filter((k) => k.site_id === site);
     const state = siteHealth(mine, now, stale);
-    if (state === "erroring" || state === "disconnected") bad.push({ site: mine[0].site_name, host: mine[0].site_host, id: site, state, error: mine.find((k) => k.last_error)?.last_error });
+    if (state !== "erroring" && state !== "disconnected") continue;
+    bad++;
+    const name = mine[0].site_name, host = mine[0].site_host, error = mine.find((k) => k.last_error)?.last_error;
+    const text = state === "erroring" ? `The integration on ${name} (${host}) is erroring: ${error || "calls to lummet-ads are failing"}.` : `The integration on ${name} (${host}) has not reported for over ${stale} hours. Visits to it cannot qualify until it reconnects.`;
+    await deliverAlert(env, db, settings, { key: `health:${site}:${state}:${today}`, kind: `integration_${state}`, siteId: site, title: `Integration ${state}: ${name}`, text, link: siteLink(origin, site) });
   }
-  for (const b of bad) {
-    const text = b.state === "erroring" ? `The integration on ${b.site} (${b.host}) is erroring: ${b.error || "calls to lummet-ads are failing"}.` : `The integration on ${b.site} (${b.host}) has not reported for over ${stale} hours. Visits to it cannot qualify until it reconnects.`;
-    for (const to of staff) await queueEmail(env, { to, template: "adnet_notice", dedupeKey: `adnet-health:${b.id}:${b.state}:${today}:${to}`, message: message(`Integration ${b.state}: ${b.site}`, text, origin && `${origin}/platform/ads/sites/${b.id}`) }).catch(() => {});
-  }
-  return bad.length;
+  return bad;
 }
 
+/** Runs on the maintenance tick. Partner notices follow notify_email_enabled; staff alerts do not. */
 export async function runAdsNotifications(env, { now = Date.now() } = {}) {
   const db = adsDb(env);
   if (!db) return { skipped: "no_ads_db" };
   const settings = await getSettings(db, SETTING_DEFAULTS);
   if (settings.module_enabled !== "on") return { skipped: "module_off" };
   const today = new Date(now).toISOString().slice(0, 10), yesterday = new Date(now - 86400000).toISOString().slice(0, 10);
-  await repo.createEarningDigests(db, yesterday, today);
-  if (settings.payouts_enabled === "on") await repo.createThresholdNotices(db, Number(settings.payout_min_micro) || 0);
-  if (settings.notify_email_enabled !== "on") { await repo.skipAllNotices(db); return { emailed: 0 }; }
-
   const origin = String(env.PORTAL_BASE_URL || "").replace(/\/+$/, "");
+  await repo.createEarningDigests(db, yesterday, today);
+  await repo.createNotCountedDigests(db, yesterday, today);
+  const terms = await currentStandardVersion(db).catch(() => null);
+  if (terms && terms.published_at && now - Date.parse(`${String(terms.published_at).replace(" ", "T")}Z`) < 30 * 86400000) await repo.createAgreementNotices(db, terms.id);
+  if (settings.payouts_enabled === "on") await repo.createThresholdNotices(db, Number(settings.payout_min_micro) || 0);
+  await pruneAlerts(db).catch(() => {});
+
+  // ---- staff alerts: independent of the partner email switch
+  const channels = configuredChannels(settings);
+  let suspicious = 0, unhealthy = 0;
+  if (channels.slack || channels.webhook || channels.email) {
+    suspicious = await repo.countInReview(db, stamp(now - 86400000));
+    if (suspicious) await deliverAlert(env, db, settings, { key: `suspicious:${today}`, kind: "suspicious_traffic", title: "Suspicious traffic detected", text: `${suspicious} visit(s) from the last 24 hours are waiting in the Partner Ads review queue.`, link: origin && `${origin}/platform/ads/review` });
+    const pending = await repo.countPendingPartners(db);
+    if (pending) await deliverAlert(env, db, settings, { key: `applications:${today}`, kind: "applications_waiting", title: "Partner applications waiting", text: `${pending} partner application(s) wait for a decision.`, link: origin && `${origin}/platform/ads/partners?status=pending` });
+    const open = await countOpenClaims(db);
+    if (open) await deliverAlert(env, db, settings, { key: `claims:${today}`, kind: "claims_waiting", title: "Partner claims waiting", text: `${open} claim(s) wait for an answer.`, link: origin && `${origin}/platform/ads/claims` });
+    unhealthy = await integrationAlerts(env, db, settings, { now, today, origin });
+  }
+
+  // ---- partner email
+  if (settings.notify_email_enabled !== "on") { await repo.skipAllNotices(db); return { emailed: 0, suspicious, unhealthy }; }
   let emailed = 0, failed = 0;
   for (const n of await repo.unsentNotices(db, BATCH)) {
     if (n.email_notices !== "off") {
@@ -56,12 +102,5 @@ export async function runAdsNotifications(env, { now = Date.now() } = {}) {
     }
     await repo.markNoticeHandled(db, n.id);
   }
-  const staff = String(settings.notify_staff_emails || "").split(",").filter(Boolean);
-  const suspicious = staff.length ? await repo.countInReview(db, stamp(now - 86400000)) : 0;
-  if (suspicious) {
-    const text = `${suspicious} visit(s) from the last 24 hours are waiting in the Partner Ads review queue.`;
-    for (const to of staff) await queueEmail(env, { to, template: "adnet_notice", dedupeKey: `adnet-suspicious:${today}:${to}`, message: message("Suspicious traffic detected", text, origin && `${origin}/platform/ads/review`) }).catch(() => {});
-  }
-  const unhealthy = staff.length ? await integrationAlerts(env, db, settings, staff, { now, today, origin }) : 0;
   return { emailed, failed, suspicious, unhealthy };
 }

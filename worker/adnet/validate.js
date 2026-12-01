@@ -65,6 +65,51 @@ export function validateApplication(input) {
   return { ok: true, value: { email, password, displayName, businessName, country, phone, contactChannel, contactValue, strategy, trafficSources, channels } };
 }
 
+/** The details a partner can change after applying. Email and country stay as approved (they decide payouts and rates); contact the team to change those. */
+export function validateProfile(input, country) {
+  const errors = {};
+  const i = input || {};
+  const displayName = clean(i.display_name, 80);
+  if (displayName.length < 2 || displayName.length > 80) errors.display_name = "name_2_to_80";
+  const businessName = clean(i.business_name, 120);
+  if (businessName.length > 120) errors.business_name = "too_long";
+  const phone = normalizePhone(country, i.phone);
+  if (!phone) errors.phone = "invalid_phone";
+  const contactChannel = CONTACT_CHANNELS.includes(i.contact_channel) ? i.contact_channel : null;
+  const contactValue = contactChannel ? normalizeContact(contactChannel, i.contact_value, country, normalizeEmail) : null;
+  if (!contactChannel) errors.contact_channel = "choose_contact";
+  else if (!contactValue) errors.contact_value = contactChannel === "email" ? "invalid_email_contact" : `invalid_${contactChannel}`;
+  const trafficSources = clean(i.traffic_sources, 500);
+  if (trafficSources.length > 500) errors.traffic_sources = "too_long";
+  const channels = [];
+  for (const c of (Array.isArray(i.channels) ? i.channels : []).slice(0, MAX_CHANNELS + 1)) {
+    const url = String(c?.url ?? "").trim();
+    if (!url && !String(c?.kind ?? "").trim()) continue;
+    const kind = CHANNEL_KINDS.includes(c?.kind) ? c.kind : null;
+    const norm = normalizeChannelUrl(url);
+    const size = c?.audience_size === "" || c?.audience_size == null ? null : Number(c.audience_size);
+    if (!kind || !norm || (size !== null && !(Number.isInteger(size) && size >= 0 && size <= 1e9))) { errors.channels = "invalid_channel"; break; }
+    channels.push({ kind, url: norm, audienceSize: size });
+  }
+  if (!errors.channels && channels.length === 0) errors.channels = "need_one_channel";
+  if (!errors.channels && channels.length > MAX_CHANNELS) errors.channels = "too_many_channels";
+  if (Object.keys(errors).length) return { ok: false, errors };
+  return { ok: true, value: { displayName, businessName, phone, contactChannel, contactValue, trafficSources, channels } };
+}
+
+/** A new password: long enough, different from the old one and from the email. */
+export function validateNewPassword({ current, next, confirm }, email) {
+  const errors = {};
+  const n = String(next ?? "");
+  if (!String(current ?? "")) errors.current = "current_required";
+  if (n.length < PASSWORD_MIN) errors.next = "password_too_short";
+  else if (n.length > 200) errors.next = "password_too_long";
+  else if (n.toLowerCase() === String(email || "").toLowerCase()) errors.next = "password_same_as_email";
+  else if (n === String(current ?? "")) errors.next = "password_unchanged";
+  if (!errors.next && n !== String(confirm ?? "")) errors.confirm = "password_mismatch";
+  return Object.keys(errors).length ? { ok: false, errors } : { ok: true };
+}
+
 export function validateDecision(input, DECISIONS, REASON_MAX) {
   const decision = String(input?.decision ?? "");
   const rule = Object.prototype.hasOwnProperty.call(DECISIONS, decision) ? DECISIONS[decision] : null;

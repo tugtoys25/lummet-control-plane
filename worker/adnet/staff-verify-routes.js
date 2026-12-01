@@ -18,7 +18,10 @@ import { sweepMoney, earnVisit } from "./earnings.js";
 import * as base from "../repositories/adnet.js";
 import * as repo from "../repositories/adnet-ads.js";
 import * as claims from "../repositories/adnet-claims.js";
-import { renderReview, renderRules, renderReports, renderClaimsQueue } from "../views/pages/adnet-staff-verify.js";
+import { fromBase64, fileHeaders } from "./files.js";
+import { renderReview, renderRules, renderReports, renderClaimsQueue, renderHealth } from "../views/pages/adnet-staff-verify.js";
+import { siteHealth } from "./integration-health.js";
+import { deliverAlert, configuredChannels } from "./alerts.js";
 
 const PAGE = 25;
 const REPORT_MAX = 20000;
@@ -29,11 +32,11 @@ const clean = (v, max) => String(v ?? "").replace(/[\u0000-\u0008\u000b\u000c\u0
 
 export async function handleAdnetVerifyRoute(ctx) {
   const { env, request, url, method, path, admin, requestId, logAudit, json, html } = ctx;
-  const m = /^\/(api\/)?platform\/ads\/(review|rules|reports|claims)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(path);
+  const m = /^\/(api\/)?platform\/ads\/(review|rules|reports|claims|health)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(path);
   if (!m) return null;
   const isApi = !!m[1];
   const [, , area, a, b, c] = m;
-  const resource = { review: "adnet_review", claims: "adnet_review", rules: "adnet_rules", reports: "adnet_reports" }[area];
+  const resource = { review: "adnet_review", claims: "adnet_review", health: "adnet_sites", rules: "adnet_rules", reports: "adnet_reports" }[area];
   const can = (action) => hasPermission(env, admin, "platform", resource, action);
   const deny = () => (isApi ? json({ success: false, error: "forbidden" }, 403) : html(`<!DOCTYPE html><html><body style="font-family:sans-serif;padding:40px"><h1>403 — Forbidden</h1><p>You don't have access to this. Ask a super admin to grant it.</p><a href="/dashboard">Back to dashboard</a></body></html>`, 403));
   const db = adsDb(env);
@@ -52,6 +55,27 @@ export async function handleAdnetVerifyRoute(ctx) {
   const a0 = { actorId: admin.id, requestId };
   const audit = (res, id, action, ok, status) => logAudit(env, { adminId: admin.id, endpoint: path, method, resource: res, resourceId: id, action, success: ok, statusCode: status, requestId, ipHash: ctx.ipHash });
   const pageNo = Math.min(10000, Math.max(1, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1));
+
+  // ---------------- integration health: every approved site, the alert channels, and the alerts that went out
+  if (area === "health") {
+    if (!a && method === "GET") {
+      if (!(await can("read"))) return deny();
+      const settings = await base.getSettings(db, SETTING_DEFAULTS), stale = Number(settings.integration_stale_hours) || 24, now = Date.now();
+      const sites = (await repo.approvedSitesWithKeys(db)).map((s) => ({ ...s, health: siteHealth(s.keys, now, stale) }));
+      const alerts = await repo.recentAlerts(db, 30), channels = configuredChannels(settings);
+      if (isApi) return json({ success: true, data: { sites: sites.map(({ keys, ...x }) => ({ ...x, keys: keys.length })), channels, stale_hours: stale, alerts } });
+      return html(await renderHealth(env, admin, { sites, alerts, channels, stale, now, canTest: await hasPermission(env, admin, "platform", "adnet_settings", "update"), flash }));
+    }
+    if (a === "test" && !b && method === "POST") {
+      if (!(await hasPermission(env, admin, "platform", "adnet_settings", "update"))) return deny();
+      const settings = await base.getSettings(db, SETTING_DEFAULTS);
+      const res = await deliverAlert(env, db, settings, { key: `test:${Date.now()}`, kind: "test", title: "Test alert", text: `A test alert from Partner Ads, sent by a staff member at ${new Date().toISOString()}.`, link: String(env.PORTAL_BASE_URL || "").replace(/\/+$/, "") && `${String(env.PORTAL_BASE_URL).replace(/\/+$/, "")}/platform/ads/health` }, { force: true });
+      await audit("adnet_alert", "test", "test", true, 200);
+      const msg = res.sent.length || res.failed.length ? `Test alert: sent on ${res.sent.join(", ") || "no channel"}${res.failed.length ? `; failed on ${res.failed.join(", ")}` : ""}.` : "No alert channel is set up. Add a Slack or webhook address, or staff email addresses, under Partner Ads > Overview.";
+      return isApi ? json({ success: true, ...res }) : back(home, msg, res.failed.length || !res.sent.length ? "error" : "success");
+    }
+    return null;
+  }
 
   // ---------------- review queue
   if (area === "review") {
@@ -89,14 +113,34 @@ export async function handleAdnetVerifyRoute(ctx) {
       const list = await claims.listClaims(db, { status, limit: PAGE, offset: (pageNo - 1) * PAGE });
       return isApi ? json({ success: true, data: list.rows, total: list.total, page: pageNo, pageSize: PAGE }) : html(await renderClaimsQueue(env, admin, { ...list, status, page: pageNo, pageSize: PAGE, canEdit: await can("update"), flash }));
     }
+    if (method === "GET" && ID.test(a || "") && b === "evidence" && ID.test(c || "")) {
+      if (!(await can("read"))) return deny();
+      const file = await claims.getEvidence(db, a, c);
+      if (!file) return isApi ? json({ success: false, error: "not_found" }, 404) : html("Not found", 404);
+      await audit("adnet_claim", a, "evidence_view", true, 200);
+      return new Response(fromBase64(file.data_b64), { headers: { ...fileHeaders(file.content_type, file.name), "cache-control": "no-store" } });
+    }
     if (method === "POST" && ID.test(a || "") && b === "decision" && !c) {
       if (!(await can("update"))) return deny();
       const body = expandTargets(await readBody()); const note = clean(body.note, 1001);
       if (!["upheld", "declined"].includes(body.decision)) return done(false, "unknown_decision");
       if (note.length < 5 || note.length > 1000) return done(false, "answer_5_to_1000_characters");
+      const claim = await claims.getClaim(db, a);
       const ok = await claims.decideClaim(db, { id: a, to: body.decision, note, actorId: admin.id, requestId });
       await audit("adnet_claim", a, body.decision, ok, ok ? 200 : 409);
-      return ok ? done(true, "Answer sent to the partner") : done(false, "already_answered", { status: 409 });
+      if (!ok) return done(false, "already_answered", { status: 409 });
+      // Upheld, applied: put back the visits the automatic checks rejected, then decide what they earn under the partner's current terms.
+      // Reinstating is the default for an upheld claim; a staff member can answer "upheld" and untick it to leave the visits as they are.
+      let reinstated = 0, earned = 0;
+      // A form sends nothing for an unticked box, so it also sends reinstate_form; the JSON API reinstates unless it says false/off.
+      const wantReinstate = body.reinstate_form ? body.reinstate === "on" : !(body.reinstate === false || ["off", "false", "0"].includes(String(body.reinstate).toLowerCase()));
+      if (body.decision === "upheld" && claim && wantReinstate) {
+        const moved = await claims.reinstateVisits(db, claim, { actorId: admin.id, requestId });
+        reinstated = moved.ids.length;
+        for (const id of moved.ids) { const r = await earnVisit(db, id).catch(() => null); if (r && r.state === "pending") earned += 1; }
+        await audit("adnet_claim", a, "reinstate", true, 200);
+      }
+      return done(true, reinstated ? `Answer sent. ${reinstated} visit${reinstated === 1 ? "" : "s"} counted again, ${earned} earning${earned === 1 ? "" : "s"} started.` : "Answer sent to the partner", { reinstated, earnings_started: earned });
     }
     return null;
   }

@@ -17,8 +17,9 @@ import * as svc from "./partner-service.js";
 import { handlePartnerCampaignRoute } from "./partner-campaign-routes.js";
 import { handlePartnerMoneyRoute } from "./partner-money-routes.js";
 import { handlePartnerPayoutRoute } from "./partner-payout-routes.js";
-import { handlePartnerAssetsRoute } from "./partner-assets-routes.js";
+import { handlePartnerAssetsRoute, handlePublicBannerFile } from "./partner-assets-routes.js";
 import { handlePartnerClaimsRoute } from "./partner-claims-routes.js";
+import { handlePartnerAccountRoute } from "./partner-account-routes.js";
 import { partnerTurnstile } from "./turnstile.js";
 import { loadPartnerReport } from "./partner-reports.js";
 import { resolveRange } from "./date-range.js";
@@ -94,6 +95,9 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
     return redirect("/partner-ads/login", { "Set-Cookie": svc.clearCookie() });
   }
 
+  // Public: a banner's picture, the address inside the embed code on a partner's own website.
+  if (path.startsWith("/partner-ads/banner-files/")) return handlePublicBannerFile({ db, path, method });
+
   const partner = await svc.currentPartner(request, db);
   if (!partner) return redirect("/partner-ads/login");
 
@@ -107,9 +111,10 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
     return page(renderDashboard({ partner, channels, notifications, overview }));
   }
   if (path === "/partner-ads/links" || path.startsWith("/partner-ads/links/") || /^\/partner-ads\/campaigns\/[^/]+\/banners\//.test(path)) return handlePartnerAssetsRoute({ db, url: url || new URL(request.url), method, path, partner });
-  if (path === "/partner-ads/claims") return handlePartnerClaimsRoute({ db, request, url: url || new URL(request.url), method, path, partner });
+  if (path === "/partner-ads/account" || path === "/partner-ads/account/password") return handlePartnerAccountRoute({ env, db, request, url: url || new URL(request.url), method, path, partner, requestId });
+  if (path === "/partner-ads/claims" || path.startsWith("/partner-ads/claims/")) return handlePartnerClaimsRoute({ db, request, url: url || new URL(request.url), method, path, partner });
   if (path.startsWith("/partner-ads/campaigns") || path === "/partner-ads/reports" || path === "/partner-ads/reports.csv") return handlePartnerCampaignRoute({ db, request, url: url || new URL(request.url), method, path, partner, requestId });
-  if (path === "/partner-ads/earnings" || path.startsWith("/partner-ads/terms")) return handlePartnerMoneyRoute({ db, request, url: url || new URL(request.url), method, path, partner, ipHash, requestId });
+  if (path === "/partner-ads/earnings" || path === "/partner-ads/earnings.csv" || path.startsWith("/partner-ads/terms")) return handlePartnerMoneyRoute({ db, request, url: url || new URL(request.url), method, path, partner, ipHash, requestId });
   if (path === "/partner-ads/payments" || path.startsWith("/partner-ads/payments/") || path === "/partner-ads/security" || path.startsWith("/partner-ads/security/") || path.startsWith("/partner-ads/statements")) return handlePartnerPayoutRoute({ env, db, request, url: url || new URL(request.url), method, path, partner, requestId });
   if (path === "/partner-ads/preferences" && method === "POST") {
     const body = new URLSearchParams(await request.text());

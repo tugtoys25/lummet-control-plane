@@ -209,3 +209,34 @@ export async function partnerEarnedByCampaign(db, partnerId) {
     FROM adnet_earnings e JOIN adnet_campaigns c ON c.id = e.campaign_id WHERE e.partner_id = ? GROUP BY e.campaign_id ORDER BY approved DESC, pending DESC LIMIT 100`).bind(partnerId));
 }
 export const earningReasons = (db, partnerId) => rows(db.prepare(`SELECT reason, COUNT(*) AS n FROM adnet_earnings WHERE partner_id = ? AND state = 'none' GROUP BY reason ORDER BY n DESC`).bind(partnerId));
+
+// ---------- partner exports and period totals (all scoped by partner id; times are UTC "YYYY-MM-DD HH:MM:SS")
+export const EXPORT_MAX = 20000;
+/** One row per earning decision made in the period: what each visit earned (or why it earned nothing). */
+export const exportEarnings = (db, { partnerId, since, until, limit = EXPORT_MAX }) => rows(db.prepare(
+  `SELECT e.visit_id, e.created_at, e.state, e.amount_micro, e.reason, e.hold_until, e.released_at, e.reversed_at, c.name AS campaign_name, v.country, v.clicked_at
+   FROM adnet_earnings e LEFT JOIN adnet_campaigns c ON c.id = e.campaign_id LEFT JOIN adnet_visits v ON v.id = e.visit_id
+   WHERE e.partner_id = ? AND e.created_at >= ? AND e.created_at < ? ORDER BY e.created_at, e.visit_id LIMIT ?`).bind(partnerId, since, until, limit));
+/** Every ledger movement of the partner in the period (add-only history of the balance). */
+export const exportLedger = (db, { partnerId, since, until, limit = EXPORT_MAX }) => rows(db.prepare(
+  `SELECT l.id, l.at, l.bucket, l.amount_micro, l.kind, l.visit_id, l.reason, c.name AS campaign_name
+   FROM adnet_ledger l LEFT JOIN adnet_campaigns c ON c.id = l.campaign_id WHERE l.partner_id = ? AND l.at >= ? AND l.at < ? ORDER BY l.id LIMIT ?`).bind(partnerId, since, until, limit));
+/** What happened to the partner's money in the period: earned, reversed, released from hold, paid out. */
+export async function periodTotals(db, { partnerId, since, until }) {
+  const out = { earned: 0, reversed: 0, released: 0, paid: 0, visits: 0 };
+  for (const r of await rows(db.prepare(`SELECT kind, bucket, COUNT(*) AS n, COALESCE(SUM(amount_micro), 0) AS s FROM adnet_ledger WHERE partner_id = ? AND at >= ? AND at < ? GROUP BY kind, bucket`).bind(partnerId, since, until))) {
+    if (r.kind === "earn" && r.bucket === "pending") { out.earned += Number(r.s); out.visits += Number(r.n); }
+    else if (r.kind === "reversal" && r.bucket === "pending") out.reversed += Number(r.s);
+    else if (r.kind === "hold_release" && r.bucket === "available") out.released += Number(r.s);
+    else if (r.kind === "payout_paid" && r.bucket === "paid") out.paid += Number(r.s);
+  }
+  return out;
+}
+/** The partner's earned amount for each day of the period (UTC), from the ledger's "earn" rows. */
+export const earnedByDay = (db, { partnerId, since, until }) => rows(db.prepare(`SELECT substr(at, 1, 10) AS k, COALESCE(SUM(amount_micro), 0) AS micro, COUNT(*) AS visits FROM adnet_ledger WHERE partner_id = ? AND kind = 'earn' AND bucket = 'pending' AND at >= ? AND at < ? GROUP BY k ORDER BY k`).bind(partnerId, since, until));
+/** By campaign, for earnings decided in the period. */
+export const earnedByCampaignInRange = (db, { partnerId, since, until }) => rows(db.prepare(
+  `SELECT e.campaign_id, c.name, COALESCE(SUM(CASE WHEN e.state = 'pending' THEN e.amount_micro END), 0) AS pending, COALESCE(SUM(CASE WHEN e.state = 'approved' THEN e.amount_micro END), 0) AS approved,
+     COALESCE(SUM(CASE WHEN e.state = 'reversed' THEN e.amount_micro END), 0) AS reversed, COUNT(CASE WHEN e.amount_micro > 0 AND e.state IN ('pending','approved') THEN 1 END) AS visits
+   FROM adnet_earnings e JOIN adnet_campaigns c ON c.id = e.campaign_id WHERE e.partner_id = ? AND e.created_at >= ? AND e.created_at < ? GROUP BY e.campaign_id ORDER BY approved DESC, pending DESC LIMIT 100`).bind(partnerId, since, until));
+export const earningReasonsInRange = (db, { partnerId, since, until }) => rows(db.prepare(`SELECT reason, COUNT(*) AS n FROM adnet_earnings WHERE partner_id = ? AND state = 'none' AND created_at >= ? AND created_at < ? GROUP BY reason ORDER BY n DESC`).bind(partnerId, since, until));

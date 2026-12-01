@@ -71,15 +71,22 @@ export const getPage = (db, id) => db.prepare(`SELECT * FROM adnet_site_pages WH
 export const setPageStatus = (db, { id, siteId, status }) => db.prepare(`UPDATE adnet_site_pages SET status = ? WHERE id = ? AND site_id = ?`).bind(status, id, siteId).run();
 
 // ---------- banners
-export async function addCreative(db, { siteId, name, width, height, imageUrl, alt }, a) {
-  const id = uid();
+const CREATIVE_COLS = `id, site_id, name, width, height, image_url, alt, status, created_at, image_type, image_bytes, image_sha, source, stored_error, (image_data IS NOT NULL) AS has_copy`;
+/** `image` is { type, bytes (base64), size, sha } when a copy of the picture is kept here, else null (the address is all there is). */
+export async function addCreative(db, { id: givenId, siteId, name, width, height, imageUrl, alt, image = null, source = "url", storedError = null }, a) {
+  const id = givenId || uid();
   await db.batch([
-    db.prepare(`INSERT INTO adnet_creatives (id, site_id, name, width, height, image_url, alt) VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(id, siteId, name, width, height, imageUrl, alt),
-    auditStatement(db, { actorType: "staff", actorId: a.actorId, action: "creative.add", entityType: "site", entityId: siteId, newValue: name, requestId: a.requestId })
+    db.prepare(`INSERT INTO adnet_creatives (id, site_id, name, width, height, image_url, alt, image_type, image_data, image_bytes, image_sha, source, stored_error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(id, siteId, name, width, height, imageUrl, alt, image?.type || null, image?.b64 || null, image?.size || null, image?.sha || null, source, storedError),
+    auditStatement(db, { actorType: "staff", actorId: a.actorId, action: source === "upload" ? "creative.upload" : "creative.add", entityType: "site", entityId: siteId, newValue: name, requestId: a.requestId })
   ]);
   return id;
 }
-export const listCreatives = (db, siteId, activeOnly = false) => rows(db.prepare(`SELECT * FROM adnet_creatives WHERE site_id = ? ${activeOnly ? "AND status = 'active'" : ""} ORDER BY created_at DESC`).bind(siteId));
+/** Keeps (or replaces) the stored copy of one banner's picture, and clears the stored_error. */
+export const storeCreativeImage = (db, { id, siteId, image }) => db.prepare(`UPDATE adnet_creatives SET image_type = ?, image_data = ?, image_bytes = ?, image_sha = ?, stored_error = NULL WHERE id = ? AND site_id = ?`).bind(image.type, image.b64, image.size, image.sha, id, siteId).run();
+export const setCreativeError = (db, { id, siteId, error }) => db.prepare(`UPDATE adnet_creatives SET stored_error = ? WHERE id = ? AND site_id = ?`).bind(error, id, siteId).run();
+/** Without the picture itself (it can be 1 MB): lists stay small. */
+export const listCreatives = (db, siteId, activeOnly = false) => rows(db.prepare(`SELECT ${CREATIVE_COLS} FROM adnet_creatives WHERE site_id = ? ${activeOnly ? "AND status = 'active'" : ""} ORDER BY created_at DESC`).bind(siteId));
 export const setCreativeStatus = (db, { id, siteId, status }) => db.prepare(`UPDATE adnet_creatives SET status = ? WHERE id = ? AND site_id = ?`).bind(status, id, siteId).run();
 
 // ---------- reserved domains
@@ -160,7 +167,9 @@ export const listPartnerLinks = (db, partnerId) => rows(db.prepare(`SELECT l.id,
     s.name AS site_name, s.host AS site_host, p.path AS page_path, p.title AS page_title, d.hostname AS domain_host
   FROM adnet_links l JOIN adnet_campaigns c ON c.id = l.campaign_id JOIN adnet_sites s ON s.id = l.site_id JOIN adnet_site_pages p ON p.id = l.page_id
   LEFT JOIN adnet_domains d ON d.id = l.domain_id WHERE l.partner_id = ? ORDER BY l.created_at DESC LIMIT 300`).bind(partnerId));
-export const getCreative = (db, id) => db.prepare(`SELECT * FROM adnet_creatives WHERE id = ?`).bind(id).first();
+export const getCreative = (db, id) => db.prepare(`SELECT ${CREATIVE_COLS} FROM adnet_creatives WHERE id = ?`).bind(id).first();
+/** The stored picture (base64) of one banner, or null. */
+export const getCreativeImage = (db, id) => db.prepare(`SELECT id, site_id, name, width, height, status, image_type, image_data FROM adnet_creatives WHERE id = ?`).bind(id).first();
 export const listLinks = (db, campaignId) => rows(db.prepare(`SELECT l.*, d.hostname AS domain_host FROM adnet_links l LEFT JOIN adnet_domains d ON d.id = l.domain_id WHERE l.campaign_id = ? ORDER BY l.created_at`).bind(campaignId));
 
 /** Everything the click check needs, in one read. */
@@ -315,3 +324,20 @@ export async function report(db, { by, since, until, siteId, partnerId, campaign
       COALESCE(SUM(CASE WHEN status IN ('rejected', 'reversed') THEN 1 ELSE 0 END), 0) AS rejected, COALESCE(SUM(CASE WHEN status = 'abandoned' THEN 1 ELSE 0 END), 0) AS abandoned
     FROM adnet_visits WHERE ${w.join(" AND ")} GROUP BY k ORDER BY ${order} LIMIT ?`).bind(...args, limit));
 }
+
+// ---------- alert delivery log (one row per alert, channel and day; a site that stays broken alerts once per state, channel and day)
+/** True when this call took the right to send (nobody sent this alert on this channel yet). */
+export async function claimAlert(db, { key, kind, siteId, channel, detail }) {
+  const r = await db.prepare(`INSERT OR IGNORE INTO adnet_alert_log (dedupe_key, kind, site_id, channel, detail) VALUES (?, ?, ?, ?, ?)`).bind(key, kind, siteId || null, channel, String(detail || "").slice(0, 300)).run();
+  return Number(r?.meta?.changes || 0) === 1;
+}
+/** A send that failed gives the right back, so the next tick tries again. */
+export const releaseAlert = (db, key) => db.prepare(`DELETE FROM adnet_alert_log WHERE dedupe_key = ?`).bind(key).run();
+export const recentAlerts = (db, limit = 30) => rows(db.prepare(`SELECT a.dedupe_key, a.kind, a.site_id, a.channel, a.detail, a.created_at, s.name AS site_name FROM adnet_alert_log a LEFT JOIN adnet_sites s ON s.id = a.site_id ORDER BY a.created_at DESC, a.dedupe_key LIMIT ?`).bind(limit));
+export const pruneAlerts = (db, days = 60) => db.prepare(`DELETE FROM adnet_alert_log WHERE created_at < datetime('now', ?)`).bind(`-${Math.max(1, Math.floor(days))} days`).run();
+/** Every approved site with its active keys, for the health page. */
+export const approvedSitesWithKeys = async (db) => {
+  const sites = await rows(db.prepare(`SELECT id, name, host FROM adnet_sites WHERE status = 'approved' ORDER BY name`));
+  const keys = await activeKeyHealth(db);
+  return sites.map((s) => ({ ...s, keys: keys.filter((k) => k.site_id === s.id) }));
+};

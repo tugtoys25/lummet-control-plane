@@ -184,7 +184,7 @@ describe('staff approval', () => {
     const rs = await Promise.all([1, 2].map(() => t.staff('POST', `/api/platform/ads/partners/${p.id}/decision`, { json: { decision: 'approve' } })));
     assert.deepEqual(rs.map((r) => r.status).sort(), [200, 409]);
     assert.equal((await t.ads.prepare(`SELECT COUNT(*) AS n FROM adnet_audit WHERE action = 'partner.approve'`).first()).n, 1);
-    assert.equal((await t.ads.prepare(`SELECT COUNT(*) AS n FROM adnet_notifications`).first()).n, 1);
+    assert.equal((await t.ads.prepare(`SELECT COUNT(*) AS n FROM adnet_notifications WHERE kind = 'partner.approved'`).first()).n, 1);
   });
   test('reject, suspend and disable need a reason; moves outside the allowed paths are refused', async () => {
     const t = await setup(); await turnOn(t); const p = await applyAndFind(t);

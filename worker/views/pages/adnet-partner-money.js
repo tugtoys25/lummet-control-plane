@@ -1,21 +1,45 @@
 // Partner Ads phase 4: partner-facing earnings and terms pages. Plain forms. Everything from data goes through h().
 import { wrap, tag } from "./adnet-partner-campaigns.js";
 import { formatMoney } from "../../adnet/money.js";
+import { PRESETS } from "../../adnet/date-range.js";
+import { CHART_CSS, kpiCards, earningsChart } from "./adnet-partner-charts.js";
+import { LINK_UI_CSS, sortHead } from "./adnet-partner-link-ui.js";
 
 const h = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const flash = (f) => (f ? `<div class="flash flash-${f.type === "success" ? "success" : "error"}">${h(f.message)}</div>` : "");
 // Partner-safe wording for why a verified visit earned nothing.
 const WHY = { agreement_not_accepted: "Terms not accepted yet", partner_not_approved: "Account was not approved at the time", attributed_to_other_partner: "Credited to another partner", unknown_country: "Country unknown", country_not_in_a_tier: "No rate for that country", no_rate_for_tier: "No rate for that country", no_rate: "No rate set", zero_rate_rule: "No payment for that country" };
-const whyText = (r) => (String(r || "").startsWith("limit_") ? "A budget limit was reached" : WHY[r] || "No earning");
+export const whyText = (r) => (String(r || "").startsWith("limit_") ? "A budget limit was reached" : WHY[r] || "No earning");
 
-export function renderEarnings({ balances, byCampaign, reasons, rates, flashMessage }) {
+const EARN_SORTS = ["name", "visits", "pending", "approved"];
+export const EARN_SORT_LIST = EARN_SORTS;
+export const earnHref = (range, extra = {}) => `/partner-ads/earnings?${new URLSearchParams({ range: range.id, ...(range.id === "custom" ? { from: range.from, to: range.to } : {}), ...extra })}`;
+export const earnExportHref = (range, kind, format) => `/partner-ads/earnings.csv?${new URLSearchParams({ range: range.id, ...(range.id === "custom" ? { from: range.from, to: range.to } : {}), kind, ...(format ? { format } : {}) })}`;
+
+export function renderEarnings({ balances, byCampaign, reasons, rates, flashMessage, range, totals, days, state }) {
   const total = balances.pending + balances.available + balances.paid;
-  return wrap("Earnings", `<h1>Earnings</h1>${flash(flashMessage)}
-  <table><tbody><tr><th>Pending (held)</th><td><strong>${h(formatMoney(balances.pending))}</strong></td></tr><tr><th>Available</th><td><strong>${h(formatMoney(balances.available))}</strong></td></tr><tr><th>Requested for payment</th><td>${h(formatMoney(balances.in_payout))}</td></tr><tr><th>Paid</th><td>${h(formatMoney(balances.paid))}</td></tr></tbody></table>
-  <p class="muted">Verified visits are held for a while before they become available. A visit can still be reversed during the hold if it turns out not to be genuine. Request a payout on the <a href="/partner-ads/payments">Payments</a> page.${total < 0 ? " Your balance is negative because of reversals; it is settled against future earnings." : ""}</p>
-  <h2>By campaign</h2>${byCampaign.length ? `<table><thead><tr><th>Campaign</th><th>Earning visits</th><th>Pending</th><th>Available</th></tr></thead><tbody>${byCampaign.map((r) => `<tr><td><a href="/partner-ads/campaigns/${h(r.campaign_id)}">${h(r.name)}</a></td><td>${h(r.visits)}</td><td>${h(formatMoney(r.pending))}</td><td>${h(formatMoney(r.approved))}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">Nothing earned yet.</p>`}
+  const money = (m) => h(formatMoney(m));
+  const chips = PRESETS.map((p) => `<a href="${h(earnHref({ id: p.id }, {}))}"${p.id === range.id ? ' aria-current="true"' : ""}>${h(p.label)}</a>`).join("");
+  const custom = `<form class="range-custom" method="get" action="/partner-ads/earnings"><input type="hidden" name="range" value="custom" /><div><label for="e-from">From (UTC)</label><input type="date" id="e-from" name="from" value="${h(range.from)}" max="${h(range.to)}" /></div><div><label for="e-to">To (UTC)</label><input type="date" id="e-to" name="to" value="${h(range.to)}" /></div><button class="btn" type="submit">Show custom range</button></form>`;
+  const kpi = kpiCards([
+    { label: "Earned in period", text: formatMoney(totals.earned), delta: false },
+    { label: "Reversed in period", text: formatMoney(totals.reversed), delta: false },
+    { label: "Released from hold", text: formatMoney(totals.released), delta: false },
+    { label: "Paid out in period", text: formatMoney(totals.paid), delta: false }
+  ]);
+  const heads = [["Campaign", "name"], ["Earning visits", "visits"], ["Pending", "pending"], ["Available", "approved"]];
+  const keep = { range: range.id, ...(range.id === "custom" ? { from: range.from, to: range.to } : {}) };
+  const campaignTable = byCampaign.length ? `<table><thead><tr>${heads.map(([label, key]) => sortHead(label, key, state, keep)).join("")}</tr></thead><tbody>${byCampaign.map((r) => `<tr><td><a href="/partner-ads/campaigns/${h(r.campaign_id)}">${h(r.name)}</a></td><td>${h(r.visits)}</td><td>${money(r.pending)}</td><td>${money(r.approved)}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">Nothing earned in this period.</div>`;
+  return wrap("Earnings", `${CHART_CSS}${LINK_UI_CSS}<h1>Earnings</h1>${flash(flashMessage)}
+  <div class="kpis"><div class="kpi"><div class="k-label">Pending (held)</div><div class="k-value">${money(balances.pending)}</div></div><div class="kpi"><div class="k-label">Available</div><div class="k-value">${money(balances.available)}</div></div><div class="kpi"><div class="k-label">Requested for payment</div><div class="k-value">${money(balances.in_payout)}</div></div><div class="kpi"><div class="k-label">Paid</div><div class="k-value">${money(balances.paid)}</div></div></div>
+  <p class="muted">Balances are as of now. Verified visits are held for a while before they become available. A visit can still be reversed during the hold if it turns out not to be genuine. Request a payout on the <a href="/partner-ads/payments">Payments</a> page.${total < 0 ? " Your balance is negative because of reversals; it is settled against future earnings." : ""}</p>
+  <h2>Period</h2><p class="muted">${h(range.label)}: ${h(range.from)}${range.from === range.to ? "" : ` to ${h(range.to)}`} (UTC).</p>
+  ${range.error ? `<div class="flash flash-error">${h(range.error)} Showing ${h(range.label.toLowerCase())} instead.</div>` : ""}
+  <nav class="range-bar" aria-label="Earnings period">${chips}</nav>${custom}${kpi}${earningsChart(days)}
+  <div class="export-row"><strong>Export:</strong> <span>Earnings per visit: <a href="${h(earnExportHref(range, "earnings"))}">CSV</a> · <a href="${h(earnExportHref(range, "earnings", "xlsx"))}">Excel</a></span><span>Balance history (ledger): <a href="${h(earnExportHref(range, "ledger"))}">CSV</a> · <a href="${h(earnExportHref(range, "ledger", "xlsx"))}">Excel</a></span><span>Monthly <a href="/partner-ads/statements">statements</a></span></div>
+  <h2>By campaign</h2>${campaignTable}
   ${reasons.length ? `<h2>Verified visits that earned nothing</h2><table><tbody>${reasons.map((r) => `<tr><td>${h(whyText(r.reason))}</td><td>${h(r.n)}</td></tr>`).join("")}</tbody></table>` : ""}
-  <h2>Rates</h2>${rates.length ? `<details open><summary>Per verified visit, by country</summary><table><tbody>${rates.map((r) => `<tr><th>${h(r.country)}</th><td>${h(formatMoney(r.amountMicro))}</td></tr>`).join("")}</tbody></table></details>` : `<p class="muted">No rates are set yet.</p>`}`);
+  <h2>Rates</h2>${rates.length ? `<details open><summary>Per verified visit, by country</summary><table><tbody>${rates.map((r) => `<tr><th>${h(r.country)}</th><td>${money(r.amountMicro)}</td></tr>`).join("")}</tbody></table></details>` : `<p class="muted">No rates are set yet.</p>`}`);
 }
 
 export function renderTerms({ versions, flashMessage }) {

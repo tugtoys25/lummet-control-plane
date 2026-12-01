@@ -13,6 +13,8 @@ export const ADNET_SETTINGS = {
   notify_email_enabled: { type: "flag", default: "off", group: "module", help: "Email partners their notices (they can opt out). Off: notices stay in the portal only." },
   integration_stale_hours: { type: "int", min: 1, max: 720, default: "24", group: "module", help: "A site integration that has not reported for this many hours is shown as disconnected, and staff are emailed." },
   notify_staff_emails: { type: "list", items: "email", default: "", group: "module", help: "Staff addresses told once a day when visits are waiting for review (comma-separated)." },
+  alert_slack_webhook_url: { type: "webhook", default: "", group: "module", help: "Slack incoming-webhook address. Staff alerts (integration problems, suspicious traffic, applications and claims waiting) are posted here. Empty = not used. Treat it as a secret." },
+  alert_webhook_url: { type: "webhook", default: "", group: "module", help: "Any https address that should receive staff alerts as a JSON POST (set the Worker secret ADS_ALERT_WEBHOOK_SECRET to also get an x-lummet-signature header). Empty = not used. Treat it as a secret." },
   // ---- Phase 3: verification rules (step 3 hard rejects, step 4 engagement, step 5 risk). All editable on Partner Ads > Rules.
   verify_reject_replay: flag("on", "Reject a visit whose token reported a page load more than once."),
   verify_reject_tor: flag("on", "Reject visits from Tor exit nodes (Cloudflare country code T1)."),
@@ -66,6 +68,15 @@ export const REASON_MAX = 500;
 
 export const adsDb = (env) => (env && env.ADS_DB && typeof env.ADS_DB.prepare === "function" ? env.ADS_DB : null);
 
+/** A public https address for an alert webhook: no credentials, no port tricks, no address literals, no local names. Or null. */
+export function normalizeWebhookUrl(raw) {
+  let u; try { u = new URL(String(raw ?? "").trim()); } catch (_) { return null; }
+  const host = u.hostname.toLowerCase();
+  if (u.protocol !== "https:" || u.username || u.password || u.hash || (u.port && u.port !== "443") || String(raw).length > 400) return null;
+  if (!host.includes(".") || /^[\d.]+$/.test(host) || host.includes(":") || host.startsWith("[") || /(^|\.)(localhost|local|internal|lan|home|corp|test|invalid|example)$/.test(host)) return null;
+  return u.toString();
+}
+
 export function normalizeSettingValue(key, raw0) {
   const raw = raw0;
   const def = ADNET_SETTINGS[key];
@@ -75,6 +86,12 @@ export function normalizeSettingValue(key, raw0) {
     const raw = String(raw0 ?? "").trim();
     if (raw === "") return { ok: true, value: "" };
     try { const u = new URL(raw); return u.protocol === "https:" && !u.username && !u.password && !u.search && !u.hash && (u.pathname === "/" || u.pathname === "") ? { ok: true, value: u.origin } : { ok: false, error: "must_be_an_https_address_without_a_path" }; } catch (_) { return { ok: false, error: "must_be_an_https_address_without_a_path" }; }
+  }
+  if (def.type === "webhook") {
+    const text = String(raw0 ?? "").trim();
+    if (text === "") return { ok: true, value: "" };
+    const w = normalizeWebhookUrl(text);
+    return w ? { ok: true, value: w } : { ok: false, error: "must_be_a_public_https_address" };
   }
   if (def.type === "list") {
     const items = String(raw ?? "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean);

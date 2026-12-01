@@ -23,7 +23,7 @@ export const CHART_CSS = `<style>
 .range-bar{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.range-bar a{padding:5px 12px;border:1px solid var(--border);border-radius:999px;font-size:13px;text-decoration:none;color:inherit}
 .range-bar a[aria-current=true]{background:var(--accent,#3b6ef6);border-color:var(--accent,#3b6ef6);color:#fff;font-weight:700}
 .range-custom{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin:6px 0 12px}.range-custom label{margin:0 0 2px;font-size:12px}.range-custom input{width:auto!important}
-.export-row{display:flex;gap:6px 18px;flex-wrap:wrap;margin:6px 0 14px;align-items:center}.export-row span{white-space:nowrap;font-size:13px}.pa table td:first-child{white-space:nowrap}
+.export-row{display:flex;gap:6px 18px;flex-wrap:wrap;margin:6px 0 14px;align-items:center}.export-row span{white-space:nowrap;font-size:13px}.pa table.nw td:first-child{white-space:nowrap}
 .empty{padding:22px;border:1px dashed var(--border);border-radius:var(--radius-md,12px);text-align:center;color:var(--text-dim)}
 </style>`;
 

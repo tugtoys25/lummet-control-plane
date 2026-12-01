@@ -36,7 +36,7 @@ function resultsTab({ c, counts, earned, rates, days, preferred, nextStep }) {
   ]);
   const earn = card(`<div class="pcard-head"><h2>Earnings on this campaign</h2><a class="btn-small" href="/partner-ads/earnings">Earnings</a></div>
     <p><strong>${money(total)}</strong> <span class="muted">(${money(earned.pending)} pending, ${money(earned.approved)} available)</span></p>
-    <p class="muted">Pending money becomes available after the hold time. <a href="/partner-ads/help?topic=payments">How payouts work</a></p>`);
+    <p class="muted">Pending money becomes available after the hold time. <a href="/partner-ads/help?topic=earnings">How payouts work</a></p>`);
   const rate = rates.length
     ? card(`<h2>What a verified visit earns</h2><p class="muted">By the visitor's country. Visits from other countries are not counted.</p><table><tbody>${rates.map((r) => `<tr><th>${h(r.country)}</th><td>${money(r.amountMicro)}</td></tr>`).join("")}</tbody></table>`)
     : card(`<h2>What a verified visit earns</h2><p class="muted">No rates are set for this campaign yet.</p>`);

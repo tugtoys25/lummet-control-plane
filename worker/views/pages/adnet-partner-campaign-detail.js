@@ -8,6 +8,7 @@ import { LINK_UI_CSS, copyScript, linkCell, qrBlock } from "./adnet-partner-link
 import { CHART_CSS, kpiCards, trendChart, fmt } from "./adnet-partner-charts.js";
 import { KIT_CSS, card, emptyState } from "./adnet-ui-kit.js";
 import { OVERVIEW_CSS } from "./adnet-partner-overview.js";
+import { ratesByTier } from "./adnet-partner-rates.js";
 import { nbaStrip } from "./adnet-partner-nba.js";
 
 const h = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -38,7 +39,7 @@ function resultsTab({ c, counts, earned, rates, days, preferred, nextStep }) {
     <p><strong>${money(total)}</strong> <span class="muted">(${money(earned.pending)} pending, ${money(earned.approved)} available)</span></p>
     <p class="muted">Pending money becomes available after the hold time. <a href="/partner-ads/help?topic=earnings">How payouts work</a></p>`);
   const rate = rates.length
-    ? card(`<h2>What a verified visit earns</h2><p class="muted">By the visitor's country. Visits from other countries are not counted.</p><table><tbody>${rates.map((r) => `<tr><th>${h(r.country)}</th><td>${money(r.amountMicro)}</td></tr>`).join("")}</tbody></table>`)
+    ? card(`<h2>What a verified visit earns</h2><p class="muted">By the visitor's country. Visits from other countries are not counted.</p>${ratesByTier(rates, money)}`)
     : card(`<h2>What a verified visit earns</h2><p class="muted">No rates are set for this campaign yet.</p>`);
   const share = preferred ? card(`<div class="pcard-head"><h2>Your link</h2><a class="btn-small" href="/partner-ads/campaigns/${h(c.id)}?tab=links">All links</a></div><p class="muted">Share this where your audience will see it.</p>${linkCell(preferred.url)}`) : "";
   const chart = days ? `<div class="pcard">${trendChart(days, { title: "Last 30 days" })}</div>` : "";

@@ -6,6 +6,7 @@ import { CHART_CSS, kpiCards, earningsChart } from "./adnet-partner-charts.js";
 import { LINK_UI_CSS, sortHead } from "./adnet-partner-link-ui.js";
 import { nbaStrip } from "./adnet-partner-nba.js";
 import { KIT_CSS, card } from "./adnet-ui-kit.js";
+import { ratesByTier } from "./adnet-partner-rates.js";
 import { holdText, sectionAction } from "../../adnet/partner-guidance.js";
 
 const h = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -48,7 +49,7 @@ export function renderEarnings({ balances, byCampaign, reasons, rates, flashMess
   <div class="export-row"><strong>Export:</strong> <span>Earnings per visit: <a href="${h(earnExportHref(range, "earnings", undefined, scope))}">CSV</a> · <a href="${h(earnExportHref(range, "earnings", "xlsx", scope))}">Excel</a></span><span>Balance history (ledger): <a href="${h(earnExportHref(range, "ledger", undefined, scope))}">CSV</a> · <a href="${h(earnExportHref(range, "ledger", "xlsx", scope))}">Excel</a></span><span>Monthly <a href="/partner-ads/statements">statements</a></span></div>
   <h2>By campaign</h2>${campaignTable}
   ${reasons.length ? `<h2>Verified visits that earned nothing</h2><table><tbody>${reasons.map((r) => `<tr><td>${h(whyText(r.reason))}</td><td>${h(r.n)}</td></tr>`).join("")}</tbody></table>` : ""}
-  <h2>Rates</h2>${rates.length ? `<details open><summary>Per verified visit, by country</summary><table><tbody>${rates.map((r) => `<tr><th>${h(r.country)}</th><td>${money(r.amountMicro)}</td></tr>`).join("")}</tbody></table></details>` : `<p class="muted">No rates are set yet.</p>`}`);
+  <h2>Rates</h2>${rates.length ? `<details open><summary>Per verified visit, by country</summary>${ratesByTier(rates, money)}</details>` : `<p class="muted">No rates are set yet.</p>`}`);
 }
 
 export function renderTerms({ versions, flashMessage }) {

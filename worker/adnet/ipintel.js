@@ -7,6 +7,7 @@
 // Mapping (deliberately cautious, so real visitors are not rejected on a guess): only an ACTIVE VPN counts as vpn, Tor as tor, and a pure
 // proxy (proxy without vpn or tor) as proxy. IPQS's "suspected" VPN flag alone, which can include whole datacenter ranges, adds nothing.
 import * as base from "../repositories/adnet.js";
+import * as cache from "../repositories/adnet-ipintel.js";
 import { SETTING_DEFAULTS } from "./config.js";
 import { sqlTime } from "./time.js";
 
@@ -49,7 +50,7 @@ export async function ipSignals(env, db, { ip, ipHash, nowMs = Date.now(), fetch
     if (!addr) return { signals: [], status: "bad_ip" };
     const hash = /^[0-9a-f]{64}$/.test(String(ipHash || "")) ? ipHash : null;
     if (hash) {
-      const hit = await db.prepare(`SELECT signals FROM adnet_ipintel_cache WHERE ip_hash = ? AND provider = ? AND expires_at > ?`).bind(hash, s.ipintel_provider, sqlTime(nowMs)).first();
+      const hit = await cache.getCachedSignals(db, hash, s.ipintel_provider, sqlTime(nowMs));
       if (hit) return { signals: String(hit.signals || "").split(",").filter(Boolean), status: "cached" };
     }
     const day = new Date(nowMs).toISOString().slice(0, 10);
@@ -65,11 +66,11 @@ export async function ipSignals(env, db, { ip, ipHash, nowMs = Date.now(), fetch
     } finally { clearTimeout(timer); }
     if (!verdict) return { signals: [], status: "failed" };
     const signals = toSignals(verdict);
-    if (hash) await db.prepare(`INSERT OR REPLACE INTO adnet_ipintel_cache (ip_hash, provider, signals, expires_at) VALUES (?, ?, ?, ?)`).bind(hash, s.ipintel_provider, signals.join(","), sqlTime(nowMs + Number(s.ipintel_cache_hours) * 3600000)).run();
+    if (hash) await cache.putCachedSignals(db, hash, s.ipintel_provider, signals.join(","), sqlTime(nowMs + Number(s.ipintel_cache_hours) * 3600000));
     return { signals, status: "looked_up" };
   } catch (_) {
     return { signals: [], status: "failed" };
   }
 }
 
-export const pruneIpintelCache = (db, nowMs = Date.now(), limit = 500) => db.prepare(`DELETE FROM adnet_ipintel_cache WHERE ip_hash IN (SELECT ip_hash FROM adnet_ipintel_cache WHERE expires_at <= ? LIMIT ?)`).bind(sqlTime(nowMs), limit).run().then((r) => Number(r?.meta?.changes || 0)).catch(() => 0);
+export const pruneIpintelCache = (db, nowMs = Date.now(), limit = 500) => cache.pruneCachedSignals(db, sqlTime(nowMs), limit).catch(() => 0);

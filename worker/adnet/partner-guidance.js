@@ -60,7 +60,7 @@ export function nextAction(page, c = {}) {
 
   if (page === "links") {
     if (n("active") === 0) return noCampaignYet ? START : startOrWait();
-    if (n("links") === 0) return { tone: "go", title: "Make your first tracking link", note: "Open your active campaign and choose a link type. It will appear here with its QR code.", href: n("firstActiveId") ? `/partner-ads/campaigns/${encodeURIComponent(c.firstActiveId)}` : "/partner-ads/campaigns", cta: "Open your campaign" };
+    if (n("links") === 0) return { tone: "go", title: "Make your first tracking link", note: "Open your active campaign and choose a link type. It will appear here with its QR code.", href: /^[A-Za-z0-9-]{8,64}$/.test(String(c.firstActiveId || "")) ? `/partner-ads/campaigns/${encodeURIComponent(c.firstActiveId)}` : "/partner-ads/campaigns", cta: "Open your campaign" };
     if (n("clicks") === 0) return { tone: "info", title: "No visits yet in this period", note: "Copy a link below and share it. Using a different link for each place you post shows you what works.", href: "/partner-ads/help?topic=campaigns", cta: "Tips for sharing" };
     return { tone: "ok", title: "Your links are getting visits", note: "See which countries and sources bring verified visits.", href: "/partner-ads/reports", cta: "See the report" };
   }

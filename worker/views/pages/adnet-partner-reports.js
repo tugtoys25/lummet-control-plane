@@ -27,7 +27,7 @@ function cutTabs(range, cut) {
 
 function table(heads, rows) {
   if (!rows.length) return `<div class="empty">No visits in this period.</div>`;
-  return `<table><thead><tr>${heads.map((x) => `<th>${h(x)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${h(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  return `<table class="nw"><thead><tr>${heads.map((x) => `<th>${h(x)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${h(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
 
 export function renderPartnerReports({ range, daysFilled, byCountry, reasons, totals, prevTotals, delta, cut = "country", cutRows = byCountry }) {

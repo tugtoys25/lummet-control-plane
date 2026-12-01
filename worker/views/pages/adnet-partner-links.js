@@ -20,11 +20,12 @@ function toolbar(range, filters, campaigns) {
     <button class="btn" type="submit">Filter</button></form>`;
 }
 
+const SHORT_KIND = { site_long: "Long", site_short: "Short", reserved: "Reserved domain" };
 export function renderPartnerLinks({ range, rows, state, filters, campaigns, banners, total }) {
   const keep = { range: range.id === "custom" ? "30d" : range.id, ...(filters.campaign ? { campaign: filters.campaign } : {}), ...(filters.kind ? { kind: filters.kind } : {}) };
   const head = `<tr>${sortHead("Campaign", "campaign", state, keep)}${sortHead("Type", "kind", state, keep)}<th>Link</th>${sortHead("Clicks", "clicks", state, keep)}${sortHead("Verified", "qualified", state, keep)}${sortHead("Under review", "in_review", state, keep)}${sortHead("Not counted", "not_counted", state, keep)}${sortHead("Made", "created", state, keep)}</tr>`;
   const body = rows.map((l) => `<tr><td><a href="/partner-ads/campaigns/${h(l.campaign_id)}">${h(l.campaign_name)}</a><div class="muted">${h(l.site_name)}</div>${CAMPAIGN_NOTE[l.campaign_status] ? `<div class="muted">${h(CAMPAIGN_NOTE[l.campaign_status])}</div>` : ""}</td>
-    <td>${h(LINK_KIND_LABEL[l.kind] || l.kind)}</td><td style="min-width:260px">${linkCell(l.url)}${qrBlock(l.url, l.id)}</td>
+    <td>${h(SHORT_KIND[l.kind] || l.kind)}</td><td style="min-width:240px">${linkCell(l.url)}${qrBlock(l.url, l.id)}</td>
     <td>${fmt(l.res.clicks)}</td><td>${fmt(l.res.qualified)}</td><td>${fmt(l.res.in_review)}</td><td>${fmt(l.res.not_counted)}</td><td>${h(String(l.created_at || "").slice(0, 10))}</td></tr>`).join("");
   const links = rows.length
     ? `<table><thead>${head}</thead><tbody>${body}</tbody></table>`

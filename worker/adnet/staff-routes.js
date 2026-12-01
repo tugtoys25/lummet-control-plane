@@ -20,7 +20,7 @@ import { renderNotBound, renderOverview, renderPartners, renderPartner, renderAu
 const PAGE = 25;
 const ID = /^[A-Za-z0-9-]{8,64}$/;
 const NOTICES = {
-  approved: { title: "Your application was approved", body: "You can now sign in and see your account. Campaigns arrive in a later release." },
+  approved: { title: "Your application was approved", body: "You can now start campaigns and make tracking links." },
   rejected: { title: "Your application was not approved", body: "See the message from staff on your dashboard." },
   suspended: { title: "Your account was suspended", body: "See the message from staff on your dashboard." },
   disabled: { title: "Your account was closed", body: "" }

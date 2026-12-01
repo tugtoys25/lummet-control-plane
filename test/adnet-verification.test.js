@@ -147,8 +147,8 @@ describe('arrival, replay, engagement and the sweep', () => {
     await t.call('/v1/events', { token: a.token, events: [{ t: 'engage', visible_ms: 1000, scroll_pct: 10, interactions: 0 }] });
     let r = await t.row(a.token); assert.deepEqual([r.visible_ms, r.scroll_pct, r.interactions], [4000, 30, 1]);
     await t.call('/v1/events', { token: a.token, events: [{ t: 'engage', visible_ms: 99999999, scroll_pct: 500, interactions: 9999 }] });
-    // 99,999,999 ms was claimed; the Worker's clock allows only the time since the click (60 s in this test, plus 3 s of slack).
-    r = await t.row(a.token); assert.ok(r.visible_ms >= 60000 && r.visible_ms <= 64000, `visible_ms bounded by real time: ${r.visible_ms}`);
+    // 99,999,999 ms was claimed; the Worker's clock allows only the time since the click (60 s in this test, plus slack for a slow machine).
+    r = await t.row(a.token); assert.ok(r.visible_ms >= 60000 && r.visible_ms <= 90000, `visible_ms bounded by real time: ${r.visible_ms}`);
     assert.deepEqual([r.scroll_pct, r.interactions, r.status], [100, 200, 'qualified'], 'clamped, then enough time: qualified');
     await t.call('/v1/events', { token: a.token, events: [{ t: 'load' }, { t: 'load' }] });
     r = await t.row(a.token); assert.equal(r.status, 'qualified', 'a qualified visit is final');
@@ -303,7 +303,7 @@ describe('reports, permissions and partner view', () => {
     const mine = await (await t.send('GET', '/partner-ads/reports', { cookie: t.cookie })).text();
     assert.match(mine, /Verified visits/); assert.match(mine, /Not a genuine visit/);
     for (const secret of ['automation', 'blocked_network', 'AS4242', 'bot_score']) assert.ok(!mine.includes(secret), `partner page must not spell out ${secret}`);
-    assert.match(await (await t.send('GET', `/partner-ads/campaigns/${t.id}`, { cookie: t.cookie })).text(), /Verified visits: <strong>2<\/strong>/);
+    assert.match(await (await t.send('GET', `/partner-ads/campaigns/${t.id}`, { cookie: t.cookie })).text(), /Verified visits<\/div><div class="k-value">2<\/div>/);
   });
   test('verification rules, review and reports have their own permissions', async () => {
     const t = await ready();

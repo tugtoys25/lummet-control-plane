@@ -8,8 +8,11 @@ const changed = (r) => Number(r?.meta?.changes || 0);
 const num = (v) => Number(v || 0);
 
 // ---------- payout methods
-export const listMethods = (db, { activeOnly = false } = {}) => rows(db.prepare(`SELECT * FROM adnet_payout_methods ${activeOnly ? "WHERE status = 'active'" : ""} ORDER BY sort, name`));
+// `users` = partners with active payment details on the method (what an uninstall keeps working).
+export const listMethods = (db, { activeOnly = false } = {}) => rows(db.prepare(`SELECT m.*, (SELECT COUNT(*) FROM adnet_payment_profiles f WHERE f.method_id = m.id AND f.status = 'active') AS users FROM adnet_payout_methods m ${activeOnly ? "WHERE m.status = 'active'" : ""} ORDER BY m.sort, m.name`));
 export const getMethod = (db, id) => db.prepare(`SELECT * FROM adnet_payout_methods WHERE id = ?`).bind(id).first();
+export const getMethodByCode = (db, code) => db.prepare(`SELECT * FROM adnet_payout_methods WHERE code = ?`).bind(code).first();
+export const hasActiveProfileOnMethod = async (db, partnerId, methodId) => !!(await db.prepare(`SELECT 1 AS x FROM adnet_payment_profiles WHERE partner_id = ? AND method_id = ? AND status = 'active' LIMIT 1`).bind(partnerId, methodId).first());
 export async function createMethod(db, m, a) {
   const id = crypto.randomUUID();
   try {
@@ -32,6 +35,19 @@ export async function setMethodStatus(db, id, to, a) {
   const r = await db.batch([
     db.prepare(`UPDATE adnet_payout_methods SET status = ? WHERE id = ? AND status = ?`).bind(to, id, from),
     db.prepare(`INSERT INTO adnet_audit (actor_type, actor_id, action, entity_type, entity_id, old_value, new_value, request_id) SELECT 'staff', ?, 'payout_method.status', 'payout_method', ?, ?, ?, ? WHERE (SELECT status FROM adnet_payout_methods WHERE id = ?) = ? AND (SELECT changes()) = 1`).bind(String(a.actorId), id, from, to, a.requestId || null, id, to)
+  ]);
+  return changed(r[0]) === 1;
+}
+
+/**
+ * Install / uninstall, at any time. "uninstall" stops offering the method to partners who do not use it yet; partners with active details on it
+ * keep using it. "install" offers it again (and brings a retired method back). False when there was nothing to change.
+ */
+export async function setMethodAvailability(db, id, to, a) {
+  const install = to === "install";
+  const r = await db.batch([
+    db.prepare(install ? `UPDATE adnet_payout_methods SET accepting_new = 1, status = 'active' WHERE id = ? AND (accepting_new = 0 OR status = 'retired')` : `UPDATE adnet_payout_methods SET accepting_new = 0 WHERE id = ? AND accepting_new = 1`).bind(id),
+    db.prepare(`INSERT INTO adnet_audit (actor_type, actor_id, action, entity_type, entity_id, old_value, new_value, request_id) SELECT 'staff', ?, 'payout_method.availability', 'payout_method', ?, ?, ?, ? WHERE (SELECT changes()) = 1`).bind(String(a.actorId), id, install ? "uninstalled" : "installed", install ? "installed" : "uninstalled", a.requestId || null)
   ]);
   return changed(r[0]) === 1;
 }

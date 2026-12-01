@@ -13,6 +13,7 @@
   "0010_adnet_claims_networks.sql": "908b8d5788cdb295ff144c2780f6ea61e6ba716bdfd4daa11fe1dccb1e94a070",
   "0011_adnet_claims_banners_alerts.sql": "c133ce8dd40ad768f0c8d6d880948cc4b018bba64e48a1dee23150296c64f868",
   "0012_adnet_ipintel.sql": "e32e21ddd67ffc8993bb8ddc3ae64e92587f5d21fbeffda23b3b14b49d1de2b5",
-  "0013_adnet_password_reset.sql": "253be95c8a413ecff4949716aa1fd2996034152565cbcc3026c2cfe4389a5d87"
+  "0013_adnet_password_reset.sql": "253be95c8a413ecff4949716aa1fd2996034152565cbcc3026c2cfe4389a5d87",
+  "0014_adnet_method_install.sql": "6b67b903b87158a620f54e69951c8c97cbe312e1bdd68e985464aa527dd55907"
  }
 }

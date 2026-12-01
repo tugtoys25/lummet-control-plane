@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.14.4 — Partner Ads payments: install and uninstall methods at any time
+- Staff: every payment method (ready-made or your own) can be **uninstalled** and **installed again** at any time, from the Installed methods list and from the template gallery, which now shows each template as not installed, installed or uninstalled.
+- **Uninstall keeps current users.** An uninstalled method is no longer offered to partners who do not use it yet, but partners with active payment details on it keep seeing it, can add replacement details for it and can request and be paid payouts through it. The list shows how many partners still use each method.
+- Installing a template again (one click, or the recommended set) brings the earlier method back, with its wording and fields, instead of failing on its code. "Stop completely" (the old Retire) is kept: it blocks the method for everyone, and Install again brings it back.
+- Both actions are audited (`payout_method.availability`) and need the same permission as editing methods (`adnet_payouts` update).
+- Migration `0014_adnet_method_install.sql` (adds `adnet_payout_methods.accepting_new`, default 1: nothing changes for existing methods). Apply it before deploying: `node scripts/ads-pipeline.mjs migrate --env <staging|production>`.
+
 ## 2.14.3 — Partner Ads: forgot password and reset password
 - Partners: **Forgot your password?** on the sign-in page. Enter the account email and a reset link is emailed. The page answers the same for known, unknown and closed accounts, so it cannot be used to find out who has an account.
 - The link works once and expires after one hour; a new request replaces the earlier link. Only the SHA-256 hash of the link's token is stored. It is built from `PORTAL_BASE_URL` (never from the request Host) and the reset page is never cached and sends no Referer.

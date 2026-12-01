@@ -57,20 +57,41 @@ export function renderPayout(env, admin, { p, items, itemSummary, audit, canAppr
     <h2>History</h2>${table(["When", "Who", "What", "From → to", "Reason"], audit.map((a) => [h(a.at), h(`${a.actor_type} ${a.actor_id || ""}`), h(a.action), h(`${a.old_value || ""} → ${a.new_value || ""}`), h(a.reason || "")]), "Nothing yet.")}`);
 }
 
+// A method is installed (offered to everyone), uninstalled (not offered to new partners; the ones who use it keep it) or retired (stopped completely).
+const stateOf = (m) => (m.status === "retired" ? "retired" : m.accepting_new === 0 ? "uninstalled" : "installed");
+const stateChip = (m) => {
+  const st = stateOf(m), users = Number(m.users || 0);
+  if (st === "installed") return `${chip("Installed", "ok")}${users ? ` ${dim(`${users} partner${users === 1 ? "" : "s"} use it`)}` : ""}`;
+  if (st === "uninstalled") return `${chip("Uninstalled", "")} ${dim(users ? `${users} partner${users === 1 ? "" : "s"} still use${users === 1 ? "s" : ""} it` : "nobody uses it")}`;
+  return `${chip("Retired", "")} ${dim("stopped for everyone")}`;
+};
+const methodActions = (m, { stop = true } = {}) => {
+  const to = (verb) => `/platform/ads/payouts/methods/${h(m.id)}/${verb}`, st = stateOf(m);
+  const hardStop = stop ? ` ${post(to("retire"), "", "Stop completely")}` : "";
+  if (st === "installed") return `${post(to("uninstall"), "", "Uninstall")}${hardStop}`;
+  if (st === "uninstalled") return `${post(to("install"), "", "Install again")}${hardStop}`;
+  return `${post(to("install"), "", "Install again")}`;
+};
+
 export function renderMethods(env, admin, { methods, canEdit, flash, template = null }) {
   const kindOpts = (sel) => METHOD_KINDS.map((k) => `<option value="${k}"${k === sel ? " selected" : ""}>${KIND_LABEL[k] || k.replace("_", " ")}</option>`).join("");
-  const have = new Set(methods.map((m) => m.code));
+  const byCode = new Map(methods.map((m) => [m.code, m]));
+  const templateControls = (t) => {
+    const m = byCode.get(t.code);
+    if (!m) return `<span class="mgo"><a href="/platform/ads/payouts/methods?template=${h(t.id)}#add-method">Customise</a> ${post("/platform/ads/payouts/methods/from-template", `<input type="hidden" name="template" value="${h(t.id)}" />`, "Install")}</span>`;
+    return `<span class="mgo">${stateChip(m)} ${methodActions(m, { stop: false })}</span>`;
+  };
   const preview = (m) => { const fields = readFields(m.fields); return `<details class="inline"><summary>Preview the partner form</summary><div class="pf" style="margin-top:8px">${fieldGroups(fields, { disabled: true, message: (c) => c })}</div></details>`; };
   const list = methods.length ? dataTable({
     heads: [{ label: "Method", sort: "text" }, { label: "Kind", sort: "text" }, { label: "Fields" }, { label: "Minimum", sort: "num", num: true }, { label: "Status", sort: "text" }, { label: "" }],
-    rows: methods.map((m) => [{ html: `<strong>${h(m.name)}</strong> ${dim(m.code)}`, v: m.name }, KIND_LABEL[m.kind] || h(m.kind), `${readFields(m.fields).map((f) => h(f.label)).join(", ")}${preview(m)}`, { html: m.min_micro == null ? "default" : m$(m.min_micro), v: m.min_micro ?? -1 }, { html: chip(m.status === "active" ? "Active" : "Retired", m.status === "active" ? "ok" : ""), v: m.status },
-      canEdit ? `${post(`/platform/ads/payouts/methods/${h(m.id)}/${m.status === "active" ? "retire" : "activate"}`, "", m.status === "active" ? "Retire" : "Reactivate")}<details class="inline"><summary>Edit text and minimum</summary><form method="post" action="/platform/ads/payouts/methods/${h(m.id)}/update" style="display:grid;gap:6px;max-width:420px"><input name="name" value="${h(m.name)}" required maxlength="80" /><input name="min" value="${m.min_micro == null ? "" : h(formatMoney(m.min_micro).replace(/[$,]/g, ""))}" placeholder="Minimum dollars (empty = default)" /><input name="fee_note" value="${h(m.fee_note || "")}" placeholder="Fee note shown to partners" maxlength="200" /><textarea name="instructions" rows="3" maxlength="600" placeholder="Instructions shown to partners">${h(m.instructions || "")}</textarea><input name="sort" value="${h(m.sort)}" size="4" /><button class="btn" type="submit">Save</button></form></details>` : ""]),
+    rows: methods.map((m) => [{ html: `<strong>${h(m.name)}</strong> ${dim(m.code)}`, v: m.name }, KIND_LABEL[m.kind] || h(m.kind), `${readFields(m.fields).map((f) => h(f.label)).join(", ")}${preview(m)}`, { html: m.min_micro == null ? "default" : m$(m.min_micro), v: m.min_micro ?? -1 }, { html: stateChip(m), v: stateOf(m) },
+      canEdit ? `${methodActions(m)}<details class="inline"><summary>Edit text and minimum</summary><form method="post" action="/platform/ads/payouts/methods/${h(m.id)}/update" style="display:grid;gap:6px;max-width:420px"><input name="name" value="${h(m.name)}" required maxlength="80" /><input name="min" value="${m.min_micro == null ? "" : h(formatMoney(m.min_micro).replace(/[$,]/g, ""))}" placeholder="Minimum dollars (empty = default)" /><input name="fee_note" value="${h(m.fee_note || "")}" placeholder="Fee note shown to partners" maxlength="200" /><textarea name="instructions" rows="3" maxlength="600" placeholder="Instructions shown to partners">${h(m.instructions || "")}</textarea><input name="sort" value="${h(m.sort)}" size="4" /><button class="btn" type="submit">Save</button></form></details>` : ""]),
     empty: "", filterLabel: "Filter methods"
   }) : emptyState({ title: "No payment methods yet", body: "Partners cannot add payment details until one exists. Install the recommended set below, or pick from the templates." });
-  const gallery = templatesByKind().map((g) => `<div class="kindhead">${h(g.label)}</div><div class="mcards">${g.items.map((t) => `<div class="mcard"><strong>${h(t.name)}</strong><small>${h(t.region)} · ${t.fields.length} fields</small><small>${h(t.summary)}</small>${canEdit ? `<span class="mgo">${have.has(t.code) ? `${chip("Installed", "ok")} ` : ""}<a href="/platform/ads/payouts/methods?template=${h(t.id)}#add-method">Customise</a>${have.has(t.code) ? "" : ` ${post("/platform/ads/payouts/methods/from-template", `<input type="hidden" name="template" value="${h(t.id)}" />`, "Install")}`}</span>` : ""}</div>`).join("")}</div>`).join("");
+  const gallery = templatesByKind().map((g) => `<div class="kindhead">${h(g.label)}</div><div class="mcards">${g.items.map((t) => `<div class="mcard"><strong>${h(t.name)}</strong><small>${h(t.region)} · ${t.fields.length} fields</small><small>${h(t.summary)}</small>${canEdit ? templateControls(t) : ""}</div>`).join("")}</div>`).join("");
   const sample = template ? { code: template.code, name: template.name, kind: template.kind, fields: fieldSpecText(template.fields), instructions: template.instructions, fee: template.fee_note } : { code: "", name: "", kind: "bank", fields: fieldSpecText([{ key: "account_name", label: "Account holder", required: true, max: 80, type: "text", help: "As on the account" }, { key: "iban", label: "IBAN", required: true, max: 34, type: "iban" }]), instructions: "", fee: "" };
   return shell(env, admin, "Payment methods · Partner Ads", `${KIT_CSS}<div class="pa"><h1>Payment methods</h1>${flashBox(flash)}${sub("methods")}
-    <p style="color:var(--text-dim);max-width:800px">Methods are what partners can be paid by. Each one is a ready-made form: partners see grouped, checked fields (for example an IBAN is verified, a crypto address is matched to its network). The field list is fixed once created: to change it, retire the method and add a new one. Open decision 3: choose providers and countries with counsel before switching payouts on.</p>
+    <p style="color:var(--text-dim);max-width:800px">Methods are what partners can be paid by. Each one is a ready-made form: partners see grouped, checked fields (for example an IBAN is verified, a crypto address is matched to its network). Install or uninstall a method at any time: uninstalling stops offering it to partners who do not use it yet, while partners who already use it keep it and can still be paid by it. \"Stop completely\" also blocks the partners who use it. The field list is fixed once created: to change it, uninstall the method and add a new one. Open decision 3: choose providers and countries with counsel before switching payouts on.</p>
     ${canEdit ? `<div class="pcard"><div class="pcard-head"><div><h3>Start here</h3><span class="muted">Adds ${RECOMMENDED.length} widely used methods: international wire, SEPA, US ACH, mobile money (Africa), PayPal, Wise and USDT. Anything already installed is skipped.</span></div>${post("/platform/ads/payouts/methods/from-template", `<input type="hidden" name="template" value="recommended" />`, "Install the recommended set")}</div></div>` : ""}
     <h2>Installed methods</h2>${list}
     <h2>Templates</h2><p class="muted" style="margin-top:0">Install as is with one click, or customise the name, minimum and wording first. Partners always see the same checked form.</p>${gallery}

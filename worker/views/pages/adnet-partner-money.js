@@ -6,7 +6,7 @@ import { CHART_CSS, kpiCards, earningsChart } from "./adnet-partner-charts.js";
 import { LINK_UI_CSS, sortHead } from "./adnet-partner-link-ui.js";
 import { nbaStrip } from "./adnet-partner-nba.js";
 import { KIT_CSS, card } from "./adnet-ui-kit.js";
-import { holdText } from "../../adnet/partner-guidance.js";
+import { holdText, sectionAction } from "../../adnet/partner-guidance.js";
 
 const h = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const flash = (f) => (f ? `<div class="flash flash-${f.type === "success" ? "success" : "error"}">${h(f.message)}</div>` : "");
@@ -52,6 +52,6 @@ export function renderEarnings({ balances, byCampaign, reasons, rates, flashMess
 }
 
 export function renderTerms({ versions, flashMessage }) {
-  return wrap("Terms", `<h1>Terms</h1><p class="muted">The rules for earning and being paid. You need to accept the current terms before you can request a payout. You can read earlier versions here too, and your acceptance is recorded. Questions? Use <a href="/partner-ads/account?tab=application">your application page</a> to see your details, then contact us.</p>${flash(flashMessage)}${versions.length ? versions.map((v) => `<h2>${h(v.title)} ${tag(v.accepted ? "accepted" : "not accepted")}</h2><pre style="white-space:pre-wrap;font:inherit">${h(v.body)}</pre>
+  return wrap("Terms", `<h1>Terms</h1><p class="muted">The rules for earning and being paid. You need to accept the current terms before you can request a payout. You can read earlier versions here too, and your acceptance is recorded. Questions? Use <a href="/partner-ads/account?tab=application">your application page</a> to see your details, then contact us.</p>${flash(flashMessage)}${nbaStrip(sectionAction("terms", { total: versions.length, pending: versions.filter((v) => !v.accepted).length }))}${versions.length ? versions.map((v) => `<h2${v === versions.find((x) => !x.accepted) ? ' id="accept-terms"' : ""}>${h(v.title)} ${tag(v.accepted ? "accepted" : "not accepted")}</h2><pre style="white-space:pre-wrap;font:inherit">${h(v.body)}</pre>
     ${v.accepted ? "" : `<form method="post" action="/partner-ads/terms/${h(v.id)}/accept"><label class="check" style="display:flex;gap:8px;font-weight:400"><input type="checkbox" name="agree" required /> I have read and accept these terms.</label><button class="btn" type="submit">Accept</button></form>`}`).join("") : `<p class="muted">There are no terms to accept at the moment.</p>`}`);
 }

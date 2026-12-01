@@ -2,6 +2,8 @@
 // Email and country are shown but fixed: they decide payouts, rates and sign-in. Everything from data goes through h().
 import { wrap, tag } from "./adnet-partner-campaigns.js";
 import { OVERVIEW_CSS } from "./adnet-partner-overview.js";
+import { nbaStrip } from "./adnet-partner-nba.js";
+import { sectionAction } from "../../adnet/partner-guidance.js";
 import { ERROR_TEXT } from "./adnet-partner.js";
 import { CHANNEL_KINDS, MAX_CHANNELS, PASSWORD_MIN } from "../../adnet/validate.js";
 import { CONTACT_CHANNELS, CONTACT_LABEL, DIAL, FORMATS } from "../../adnet/contact.js";
@@ -30,7 +32,7 @@ export function renderAccount({ partner, channels, values = null, errors = {}, p
   const carryProfile = ["display_name", "business_name", "phone", "contact_channel", "contact_value", "traffic_sources"].map((k) => hid(k, v[k])).join("");
   const dial = DIAL[String(partner.country).toUpperCase()], example = FORMATS[String(partner.country).toUpperCase()]?.[3] || "";
   const flashHtml = flashMessage ? `<div class="flash ${flashMessage.type === "success" ? "flash-success" : "flash-error"}">${h(flashMessage.message)}</div>` : "";
-  const intro = (text) => `<h1>Account</h1><p class="muted">${text}</p>${flashHtml}${accountTabs(tab)}`;
+  const intro = (text) => `<h1>Account</h1><p class="muted">${text}</p>${flashHtml}${accountTabs(tab)}${nbaStrip(sectionAction("account", { tab, channels: (channels || []).length }))}`;
   const css = `<style>.acct-row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}.acct-row select,.acct-row input{flex:1;min-width:140px;width:auto!important}.acct-fixed td,.acct-fixed th{padding:6px 12px 6px 0;text-align:left}</style>${OVERVIEW_CSS}`;
   let inner;
   if (tab === "channels") {

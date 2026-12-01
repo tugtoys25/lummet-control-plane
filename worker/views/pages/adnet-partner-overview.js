@@ -6,6 +6,7 @@ import { renderOverview } from "./adnet-partner-home.js";
 import { KIT_CSS, card, chip, emptyState } from "./adnet-ui-kit.js";
 import { formatMoney } from "../../adnet/money.js";
 import { nbaStrip } from "./adnet-partner-nba.js";
+import { sectionAction } from "../../adnet/partner-guidance.js";
 
 const h = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const when = (t) => (t ? `${h(String(t).slice(0, 16))} UTC` : "");
@@ -51,7 +52,7 @@ export function onboardingSteps({ partner, campaigns = [], mfaEnabled, profileCo
     { id: "campaign", title: "Start your first campaign", note: "Choose a website and a page to promote. Staff approve it, then it goes live.", done: campaigns.length > 0, href: "/partner-ads/campaigns/new", cta: "Start a campaign", needs: "approved" },
     { id: "link", title: "Share your first tracking link", note: "Make a link or banner on an active campaign and put it where your audience will see it.", done: clicks > 0, href: "/partner-ads/links", cta: "Open links & banners", needs: "approved" },
     { id: "security", title: "Protect payouts with two-factor", note: "A code from an authenticator app is asked for before payment details change.", done: !!mfaEnabled, href: "/partner-ads/security", cta: "Turn on two-factor", needs: "approved" },
-    { id: "payment", title: "Add payment details", note: "Tell us where to pay you. Details are stored encrypted.", done: profileCount > 0, href: "/partner-ads/payments#add-details", cta: "Add payment details", needs: "approved" }
+    { id: "payment", title: "Add payment details", note: "Tell us where to pay you. Details are stored encrypted.", done: profileCount > 0, href: "/partner-ads/payments?tab=methods#add-details", cta: "Add payment details", needs: "approved" }
   ];
 }
 
@@ -124,7 +125,7 @@ export function renderNotifications({ partner, items, hasMore, filter, page, unr
     : emptyState({ title: filter === "unread" ? "Nothing new" : filter === "read" ? "No seen notices yet" : "No notifications yet", body: filter === "unread" ? "You have seen everything." : "We write here when your application is decided, a campaign changes, a payout moves or staff answer a claim." });
   const pager = page > 0 || hasMore ? `<div class="pager">${page > 0 ? `<a href="/partner-ads/notifications?filter=${h(filter)}&amp;page=${page - 1}">&larr; Newer</a>` : ""}${hasMore ? `<a href="/partner-ads/notifications?filter=${h(filter)}&amp;page=${page + 1}">Older &rarr;</a>` : ""}</div>` : "";
   const pref = card(`<h3>Email notices</h3><p class="muted" style="margin-top:0">We can also email you these notices so you do not need to sign in to see them.</p><form method="post" action="/partner-ads/preferences"><input type="hidden" name="back" value="notifications" /><label for="email_notices">Email me these notices</label><select id="email_notices" name="email_notices"><option value="on">Yes</option><option value="off"${partner.email_notices === "off" ? " selected" : ""}>No</option></select> <button class="btn" type="submit">Save</button></form>`);
-  return wrap("Notifications", `${KIT_CSS}${OVERVIEW_CSS}<h1>Notifications</h1>${flash}<p class="muted">Everything we tell you about your account, campaigns, claims and payouts. New notices also show on your <a href="/partner-ads">Overview</a> until you mark them as seen.</p>
+  return wrap("Notifications", `${KIT_CSS}${OVERVIEW_CSS}<h1>Notifications</h1>${flash}<p class="muted">Everything we tell you about your account, campaigns, claims and payouts. New notices also show on your <a href="/partner-ads">Overview</a> until you mark them as seen.</p>${nbaStrip(sectionAction("notifications", { unread: unreadTotal, filter }))}
   <div class="pcard-head"><div class="tabs">${tab("all", "All")}${tab("unread", "Unread")}${tab("read", "Seen")}</div>${unreadTotal ? `<form method="post" action="/partner-ads/notifications/read">${back}<button class="btn alt" type="submit">Mark all as seen</button></form>` : ""}</div>
   ${card(list)}${pager}${pref}`);
 }

@@ -12,11 +12,13 @@ import { expandTargets } from "./targets.js";
 import { adsOptions } from "../repositories/adnet-pickers.js";
 import { hasPermission } from "../rbac.js";
 import { adsDb, SETTING_DEFAULTS, REASON_MAX, settingsInGroup } from "./config.js";
+import { NETWORK_KINDS } from "./network-intel.js";
 import { sweepVerification } from "./verification.js";
 import { sweepMoney, earnVisit } from "./earnings.js";
 import * as base from "../repositories/adnet.js";
 import * as repo from "../repositories/adnet-ads.js";
-import { renderReview, renderRules, renderReports } from "../views/pages/adnet-staff-verify.js";
+import * as claims from "../repositories/adnet-claims.js";
+import { renderReview, renderRules, renderReports, renderClaimsQueue } from "../views/pages/adnet-staff-verify.js";
 
 const PAGE = 25;
 const REPORT_MAX = 20000;
@@ -27,11 +29,11 @@ const clean = (v, max) => String(v ?? "").replace(/[\u0000-\u0008\u000b\u000c\u0
 
 export async function handleAdnetVerifyRoute(ctx) {
   const { env, request, url, method, path, admin, requestId, logAudit, json, html } = ctx;
-  const m = /^\/(api\/)?platform\/ads\/(review|rules|reports)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(path);
+  const m = /^\/(api\/)?platform\/ads\/(review|rules|reports|claims)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(path);
   if (!m) return null;
   const isApi = !!m[1];
   const [, , area, a, b, c] = m;
-  const resource = { review: "adnet_review", rules: "adnet_rules", reports: "adnet_reports" }[area];
+  const resource = { review: "adnet_review", claims: "adnet_review", rules: "adnet_rules", reports: "adnet_reports" }[area];
   const can = (action) => hasPermission(env, admin, "platform", resource, action);
   const deny = () => (isApi ? json({ success: false, error: "forbidden" }, 403) : html(`<!DOCTYPE html><html><body style="font-family:sans-serif;padding:40px"><h1>403 — Forbidden</h1><p>You don't have access to this. Ask a super admin to grant it.</p><a href="/dashboard">Back to dashboard</a></body></html>`, 403));
   const db = adsDb(env);
@@ -79,6 +81,26 @@ export async function handleAdnetVerifyRoute(ctx) {
     return null;
   }
 
+  // ---------------- claims (same permission as the review queue)
+  if (area === "claims") {
+    if (!a && method === "GET") {
+      if (!(await can("read"))) return deny();
+      const status = ["open", "upheld", "declined"].includes(url.searchParams.get("status")) ? url.searchParams.get("status") : "";
+      const list = await claims.listClaims(db, { status, limit: PAGE, offset: (pageNo - 1) * PAGE });
+      return isApi ? json({ success: true, data: list.rows, total: list.total, page: pageNo, pageSize: PAGE }) : html(await renderClaimsQueue(env, admin, { ...list, status, page: pageNo, pageSize: PAGE, canEdit: await can("update"), flash }));
+    }
+    if (method === "POST" && ID.test(a || "") && b === "decision" && !c) {
+      if (!(await can("update"))) return deny();
+      const body = expandTargets(await readBody()); const note = clean(body.note, 1001);
+      if (!["upheld", "declined"].includes(body.decision)) return done(false, "unknown_decision");
+      if (note.length < 5 || note.length > 1000) return done(false, "answer_5_to_1000_characters");
+      const ok = await claims.decideClaim(db, { id: a, to: body.decision, note, actorId: admin.id, requestId });
+      await audit("adnet_claim", a, body.decision, ok, ok ? 200 : 409);
+      return ok ? done(true, "Answer sent to the partner") : done(false, "already_answered", { status: 409 });
+    }
+    return null;
+  }
+
   // ---------------- rules
   if (area === "rules") {
     if (!a && method === "GET") {
@@ -109,9 +131,10 @@ export async function handleAdnetVerifyRoute(ctx) {
     if (a === "networks" && !b) {
       const body = expandTargets(await readBody()); const asn = /^\d{1,10}$/.test(String(body.asn ?? "").trim()) ? Number(String(body.asn).trim()) : 0; const label = clean(body.label, 80);
       if (!(asn >= 1 && asn <= 4294967295) || label.length < 2) return done(false, "asn_and_label_required");
-      const ok = await repo.addNetwork(db, { asn, label }, a0);
-      await audit("adnet_network", String(asn), "block", ok, ok ? 200 : 409);
-      return ok ? done(true, `AS${asn} blocked`) : done(false, "already_blocked", { status: 409 });
+      const kind = NETWORK_KINDS.includes(body.kind) ? body.kind : "blocked";
+      const ok = await repo.addNetwork(db, { asn, label, kind }, a0);
+      await audit("adnet_network", String(asn), kind, ok, ok ? 200 : 409);
+      return ok ? done(true, `AS${asn} listed as ${kind}`) : done(false, "already_listed", { status: 409 });
     }
     if (a === "networks" && /^\d{1,10}$/.test(b || "") && c === "delete") {
       const ok = await repo.deleteNetwork(db, Number(b), a0);

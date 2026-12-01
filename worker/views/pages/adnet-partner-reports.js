@@ -53,5 +53,6 @@ export function renderPartnerReports({ range, daysFilled, byCountry, reasons, to
   <div class="export-row"><strong>Export:</strong> ${exports}</div>
   <h2>By day</h2>${table(["Day", ...heads], byDayDesc.map(row))}
   <h2>Break down by</h2>${cutTabs(range, cut)}${table([breakdownLabel(cut), ...heads], cutRows.map(row))}
-  <h2>Visits that were not counted</h2>${table(["Why", "Visits"], reasons.map((r) => [r.k, fmt(r.n)]))}`);
+  <h2>Visits that were not counted</h2>${table(["Why", "Visits"], reasons.map((r) => [r.k, fmt(r.n)]))}
+  <p class="muted">Think genuine visits were flagged as automated or not counted? <a href="/partner-ads/claims?from=${h(range.from)}&amp;to=${h(range.to)}">Send staff a claim</a>.</p>`);
 }

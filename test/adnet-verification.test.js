@@ -105,13 +105,13 @@ describe('the four test cases from the blueprint', () => {
   });
   test('proxy list: visits from a blocked network number are rejected, unblocking restores them', async () => {
     const t = await ready();
-    assert.equal((await t.staff('POST', '/api/platform/ads/rules/networks', { json: { asn: '16509', label: 'Example cloud provider' } })).status, 200);
-    assert.equal((await t.staff('POST', '/api/platform/ads/rules/networks', { json: { asn: 16509, label: 'dup' } })).status, 409);
-    assert.equal((await t.visit({ click: { asn: 16509 } })).row.reason, 'blocked_network');
+    assert.equal((await t.staff('POST', '/api/platform/ads/rules/networks', { json: { asn: '64500', label: 'Example cloud provider' } })).status, 200);
+    assert.equal((await t.staff('POST', '/api/platform/ads/rules/networks', { json: { asn: 64500, label: 'dup' } })).status, 409);
+    assert.equal((await t.visit({ click: { asn: 64500 } })).row.reason, 'blocked_network');
     assert.equal((await t.visit({ click: { asn: 7922 } })).row.status, 'qualified');
     assert.equal((await t.visit({ click: { asn: null } })).row.status, 'qualified', 'no network number, nothing to match');
-    assert.equal((await t.staff('POST', '/api/platform/ads/rules/networks/16509/delete', { json: {} })).status, 200);
-    assert.equal((await t.visit({ click: { asn: 16509 } })).row.status, 'qualified');
+    assert.equal((await t.staff('POST', '/api/platform/ads/rules/networks/64500/delete', { json: {} })).status, 200);
+    assert.equal((await t.visit({ click: { asn: 64500 } })).row.status, 'qualified');
     assert.deepEqual((await t.ads.prepare(`SELECT action FROM adnet_audit WHERE entity_type = 'network' ORDER BY id`).all()).results.map((r) => r.action), ['network.block', 'network.unblock']);
     for (const bad of [{ asn: 'abc', label: 'x1' }, { asn: 0, label: 'xx' }, { asn: 5, label: '' }]) assert.equal((await t.staff('POST', '/api/platform/ads/rules/networks', { json: bad })).status, 422);
   });

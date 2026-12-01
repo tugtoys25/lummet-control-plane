@@ -5,6 +5,7 @@
 // a machine verdict is data. Each verdict is written once (guarded update), so a repeated event or sweep cannot change a final status.
 import * as repo from "../repositories/adnet-ads.js";
 import * as base from "../repositories/adnet.js";
+import { networkKind } from "./network-intel.js";
 import { SETTING_DEFAULTS } from "./config.js";
 import { TOKEN_TTL_MS } from "./protocol.js";
 import { sqlTime, parseSql } from "./time.js";
@@ -38,7 +39,7 @@ export function geoReason(country, continent, rules) {
 }
 
 /** Step 3. Pure: everything it needs is passed in. Returns a reason code or null. */
-export function hardRejectReason(v, s, { blockedNetwork, earlierRepeat }) {
+export function hardRejectReason(v, s, { blockedNetwork, earlierRepeat, networkKind = null }) {
   const sig = new Set(String(v.signals || "").split(",").filter(Boolean));
   if (s.verify_reject_replay === "on" && v.load_count > 1) return "replay";
   if (s.verify_reject_tor === "on" && sig.has("tor")) return "tor";
@@ -48,6 +49,8 @@ export function hardRejectReason(v, s, { blockedNetwork, earlierRepeat }) {
   const min = Number(s.verify_bot_score_min);
   if (min > 0 && v.bot_score != null && v.bot_score < min) return "bot_score";
   if (blockedNetwork) return "blocked_network";
+  if (networkKind === "datacenter" && s.verify_reject_datacenter === "on") return "datacenter";
+  if ((networkKind === "vpn" || networkKind === "proxy") && s.verify_reject_vpn_proxy === "on") return "vpn_proxy";
   if (s.verify_reject_unknown_country === "on" && (!v.country || v.country === "XX")) return "unknown_country";
   if (!String(s.verify_allowed_devices).split(",").includes(v.device || "unknown")) return "device_not_allowed";
   if (v.referrer_host && String(s.verify_blocked_referrers).split(",").filter(Boolean).some((h) => v.referrer_host === h || v.referrer_host.endsWith(`.${h}`))) return "blocked_source";
@@ -99,11 +102,12 @@ export async function verifyVisit(db, id, { final = false, now = Date.now() } = 
   }
   const s = await base.getSettings(db, SETTING_DEFAULTS);
   const win = Number(s.verify_repeat_window_hours);
-  const [blockedNetwork, earlierRepeat] = await Promise.all([
-    repo.isBlockedNetwork(db, v.asn),
+  const [staffKind, earlierRepeat] = await Promise.all([
+    repo.staffNetworkKind(db, v.asn),
     win > 0 && v.ip_hash ? repo.countEarlierFromNetwork(db, v, sqlTime(parseSql(v.clicked_at) - win * 3600000), { requireBrowser: s.verify_repeat_match !== "network_only" }) : 0
   ]);
-  const hard = hardRejectReason(v, s, { blockedNetwork, earlierRepeat });
+  const kind = networkKind(v.asn, staffKind);
+  const hard = hardRejectReason(v, s, { blockedNetwork: kind === "blocked", earlierRepeat, networkKind: kind });
   if (hard) return { status: "rejected", reason: hard, changed: await repo.setVerdict(db, { id, status: "rejected", reason: hard }) };
   const short = engagementShortfall(v, s);
   if (short.length) {

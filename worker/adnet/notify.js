@@ -4,6 +4,8 @@ import { adsDb, SETTING_DEFAULTS } from "./config.js";
 import { getSettings } from "../repositories/adnet.js";
 import * as repo from "../repositories/adnet-reach.js";
 import { queueEmail } from "../email.js";
+import { activeKeyHealth } from "../repositories/adnet-ads.js";
+import { siteHealth } from "./integration-health.js";
 
 const BATCH = 40;
 const stamp = (ms) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
@@ -14,6 +16,23 @@ function message(subject, body, link) {
     text: `${body}${link ? `\n\n${link}` : ""}`,
     html: `<p>${esc(body)}</p>${link ? `<p><a href="${esc(link)}">Open Partner Ads</a></p>` : ""}`
   };
+}
+
+/** Emails staff about approved sites whose integration is erroring or disconnected. At most one email per site, state and day. */
+async function integrationAlerts(env, db, settings, staff, { now, today, origin }) {
+  const stale = Number(settings.integration_stale_hours) || 24;
+  const keys = await activeKeyHealth(db);
+  const bad = [];
+  for (const site of new Set(keys.map((k) => k.site_id))) {
+    const mine = keys.filter((k) => k.site_id === site);
+    const state = siteHealth(mine, now, stale);
+    if (state === "erroring" || state === "disconnected") bad.push({ site: mine[0].site_name, host: mine[0].site_host, id: site, state, error: mine.find((k) => k.last_error)?.last_error });
+  }
+  for (const b of bad) {
+    const text = b.state === "erroring" ? `The integration on ${b.site} (${b.host}) is erroring: ${b.error || "calls to lummet-ads are failing"}.` : `The integration on ${b.site} (${b.host}) has not reported for over ${stale} hours. Visits to it cannot qualify until it reconnects.`;
+    for (const to of staff) await queueEmail(env, { to, template: "adnet_notice", dedupeKey: `adnet-health:${b.id}:${b.state}:${today}:${to}`, message: message(`Integration ${b.state}: ${b.site}`, text, origin && `${origin}/platform/ads/sites/${b.id}`) }).catch(() => {});
+  }
+  return bad.length;
 }
 
 export async function runAdsNotifications(env, { now = Date.now() } = {}) {
@@ -43,5 +62,6 @@ export async function runAdsNotifications(env, { now = Date.now() } = {}) {
     const text = `${suspicious} visit(s) from the last 24 hours are waiting in the Partner Ads review queue.`;
     for (const to of staff) await queueEmail(env, { to, template: "adnet_notice", dedupeKey: `adnet-suspicious:${today}:${to}`, message: message("Suspicious traffic detected", text, origin && `${origin}/platform/ads/review`) }).catch(() => {});
   }
-  return { emailed, failed, suspicious };
+  const unhealthy = staff.length ? await integrationAlerts(env, db, settings, staff, { now, today, origin }) : 0;
+  return { emailed, failed, suspicious, unhealthy };
 }

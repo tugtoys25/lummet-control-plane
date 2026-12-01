@@ -10,6 +10,7 @@ import { hasPermission } from "../rbac.js";
 import { syncAdsKeyToTenant, describePush } from "./site-push.js";
 import { platformSites, platformSite, platformSitesByHost, adsSitesForTenant, linkAdsSite } from "../repositories/adnet-pickers.js";
 import { createKey, ensureKeyApplied, describeConnect, connectionSteps } from "./site-connect.js";
+import { siteHealth } from "./integration-health.js";
 import { adsDb, SETTING_DEFAULTS, REASON_MAX } from "./config.js";
 import { validDestinationPath } from "./protocol.js";
 import { normalizeChannelUrl } from "./validate.js";
@@ -61,7 +62,9 @@ export async function handleAdnetSitesRoute(ctx) {
   if (area === "sites") {
     if (!a && method === "GET") {
       if (!(await can("read"))) return deny();
-      const sites = await repo.listSites(db);
+      const [rawSites, keys, cfg] = await Promise.all([repo.listSites(db), repo.activeKeyHealth(db), base.getSettings(db, SETTING_DEFAULTS)]);
+      const stale = Number(cfg.integration_stale_hours) || 24, now = Date.now();
+      const sites = rawSites.map((s) => ({ ...s, health: s.status === "approved" ? siteHealth(keys.filter((k) => k.site_id === s.id), now, stale) : null }));
       return isApi ? json({ success: true, data: sites }) : html(await renderSites(env, admin, { sites, canEdit: await can("update"), flash, platform: await platformSites(env) }));
     }
     if (!a && method === "POST") {
@@ -91,7 +94,7 @@ export async function handleAdnetSitesRoute(ctx) {
       const lummetSite = site.tenant_id ? platform.find((p) => String(p.tenant_id) === String(site.tenant_id)) || null : null;
       const connection = connectionSteps({ site, integrations, baseUrl: settings.ads_base_url, lummetSite, match });
       const shared = site.tenant_id ? await adsSitesForTenant(db, site.tenant_id, a) : [];
-      return isApi ? json({ success: true, data: { site, integrations, pages, creatives, connection, lummet_site: lummetSite, matches: match } }) : html(await renderSite(env, admin, { platform, site, integrations, pages, creatives, canEdit: await can("update"), baseUrl: settings.ads_base_url, flash, connection, match, lummetSite, shared }));
+      return isApi ? json({ success: true, data: { site, integrations, pages, creatives, connection, lummet_site: lummetSite, matches: match } }) : html(await renderSite(env, admin, { platform, site, integrations, pages, creatives, canEdit: await can("update"), baseUrl: settings.ads_base_url, flash, connection, match, lummetSite, shared, staleHours: Number(settings.integration_stale_hours) || 24 }));
     }
     if (method !== "POST" || !b) return null;
     if (!(await can("update"))) return deny();

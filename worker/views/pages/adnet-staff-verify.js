@@ -1,6 +1,7 @@
 // Partner Ads phase 3: staff pages for the review queue, verification rules (with geography and blocked networks) and traffic reports.
 import { pickers } from "./adnet-pickers.js";
 import { renderShell, escapeHtml as h } from "../layout.js";
+import { HOSTING_NETWORKS, NETWORK_KINDS } from "../../adnet/network-intel.js";
 import { settingsPanel } from "./adnet-settings-panel.js";
 
 const dim = (t) => `<span style="color:var(--text-dim);font-size:12px">${h(t)}</span>`;
@@ -30,16 +31,17 @@ export function renderReview(env, admin, { rows, total, page, pageSize, canEdit,
 export function renderRules(env, admin, { settings, geo, networks, canEdit, flash, pick }) {
   const P = pickers(pick);
   const geoRows = geo.map((g) => [h(g.scope + (g.scope_id ? ` ${g.scope_id}` : "")), badge(g.mode), h(g.kind), `<code>${h(g.value)}</code>`, canEdit ? post(`/platform/ads/rules/geo/${h(g.id)}/delete`, "", "Remove") : ""]);
-  const netRows = networks.map((n) => [`AS${h(n.asn)}`, h(n.label), canEdit ? post(`/platform/ads/rules/networks/${h(n.asn)}/delete`, "", "Remove") : ""]);
+  const netRows = networks.map((n) => [`AS${h(n.asn)}`, h(n.label), badge(n.kind || "blocked"), canEdit ? post(`/platform/ads/rules/networks/${h(n.asn)}/delete`, "", "Remove") : ""]);
   return shell(env, admin, "ads-rules", "Rules · Partner Ads", `<h1>Verification rules</h1>${flashBox(flash)}
     <p style="color:var(--text-dim);max-width:760px">A click counts only if the visit passes, in order: it arrived (the page loaded), no hard-reject rule matched, it engaged enough, and no risk flag sent it to review. Every change is written to the permanent history. Detection has limits: browser signals can be faked, and country comes from Cloudflare.</p>
     ${settingsPanel("verification", settings, canEdit)}
     <h2>Geography</h2><p style="color:var(--text-dim);max-width:760px">A visit must pass the global, the site and the campaign filter. In one scope, any <em>allow</em> rule means only those places; a matching <em>block</em> rule rejects. Visits from an unknown country pass only a scope that has no allow rule.</p>
     ${table(["Scope", "Mode", "Kind", "Value", ""], geoRows, "No geography rules: every country passes.")}
     ${canEdit ? `<form method="post" action="/platform/ads/rules/geo" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${P.geoScope()}<select name="mode"><option value="allow">allow</option><option value="block">block</option></select>${P.place()}<button class="btn" type="submit">Add</button></form>` : ""}
-    <h2>Blocked networks</h2><p style="color:var(--text-dim);max-width:760px">Visits from these network numbers (ASNs) are rejected: datacenters and proxy or VPN providers. Dependable VPN detection needs an outside data list; maintain this list by hand or from one.</p>
-    ${table(["Network", "Label", ""], netRows, "None blocked.")}
-    ${canEdit ? `<form method="post" action="/platform/ads/rules/networks" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><input name="asn" placeholder="ASN, for example 16509" required inputmode="numeric" size="14" /><input name="label" placeholder="Label" required maxlength="80" /><button class="btn" type="submit">Block</button></form>` : ""}`);
+    <h2>Network lists</h2><p style="color:var(--text-dim);max-width:760px">Lummet already treats the ${Object.keys(HOSTING_NETWORKS).length} cloud and hosting networks below as <em>datacenter</em> (rejected while “Reject datacenter visits” is on). Add networks here with a kind: <em>blocked</em> always rejects; <em>datacenter</em>, <em>vpn</em> and <em>proxy</em> follow their switches above; <em>allowed</em> lifts a built-in entry. Dependable VPN and proxy detection needs an outside IP-data source, which is not connected: only networks you list are caught.</p>
+    ${table(["Network", "Label", "Kind", ""], netRows, "No networks listed by staff.")}
+    <details style="margin:8px 0"><summary>Built-in hosting networks</summary><p style="color:var(--text-dim)">${Object.entries(HOSTING_NETWORKS).map(([a, l]) => `AS${h(a)} ${h(l)}`).join(" · ")}</p></details>
+    ${canEdit ? `<form method="post" action="/platform/ads/rules/networks" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><input name="asn" placeholder="ASN, for example 16509" required inputmode="numeric" size="14" /><input name="label" placeholder="Label" required maxlength="80" /><select name="kind" aria-label="Kind">${NETWORK_KINDS.map((k) => `<option value="${k}">${k}</option>`).join("")}</select><button class="btn" type="submit">Add</button></form>` : ""}`);
 }
 
 const num = (n) => String(n);
@@ -63,4 +65,16 @@ export function renderReports(env, admin, { days, filters, reports, flash, pick 
     </form>
     <p style="color:var(--text-dim)">Counts only; no money is calculated yet. "Qualified" visits passed every rule. Days are UTC.</p>
     ${reportTable("By day", reports.day, "Day")}${reportTable("By country", reports.country, "Country")}${reportTable("By continent", reports.continent, "Continent")}${reportTable("Why visits were rejected or never counted", reports.reason, "Reason")}${reportTable("By device", reports.device, "Device")}${reportTable("By referring site", reports.referrer, "From")}`);
+}
+
+const CLAIM_KIND = { automated_flagged: "Flagged as automated", not_counted: "Not counted", other: "Other" };
+export function renderClaimsQueue(env, admin, { rows, total, status, page, pageSize, canEdit, flash }) {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const filter = ["", "open", "upheld", "declined"].map((x) => `<a href="/platform/ads/claims${x ? `?status=${x}` : ""}"${x === status ? ' style="font-weight:700"' : ""}>${x || "all"}</a>`).join(" · ");
+  const act = (r) => r.status !== "open" ? dim(`${r.decided_at || ""}`) : canEdit ? `<form method="post" action="/platform/ads/claims/${h(r.id)}/decision" style="display:grid;gap:4px;min-width:240px"><textarea name="note" required minlength="5" maxlength="1000" rows="2" placeholder="Answer for the partner (5 to 1000 characters)"></textarea><span><button class="btn" name="decision" value="upheld" type="submit">Uphold</button> <button class="btn" name="decision" value="declined" type="submit">Answer, no change</button></span></form>` : "";
+  return shell(env, admin, "ads-claims", "Claims · Partner Ads", `<h1>Traffic claims</h1>${flashBox(flash)}
+    <p style="color:var(--text-dim);max-width:760px">Partners who think genuine visits were flagged as automated or not counted. Look at the traffic (Reports, Review) and answer once; the partner gets your answer as a notice. <em>Uphold</em> means you agree and will correct the visits; correct them yourself in the review queue, since a claim never changes a visit by itself.</p>
+    <p>${filter}</p>
+    ${table(["Sent (UTC)", "Partner", "About", "Dates", "Not counted in scope", "Message", "Status / answer"], rows.map((r) => [h(r.created_at), `<a href="/platform/ads/partners/${h(r.partner_id)}">${h(r.partner_name)}</a>`, `${h(CLAIM_KIND[r.kind])}${r.campaign_name ? `<div>${dim(r.campaign_name)}</div>` : ""}`, `${h(r.from_day)} to ${h(r.to_day)}<div><a href="/platform/ads/reports?partner=${h(r.partner_id)}">Traffic report</a></div>`, h(r.visits_in_scope), `<div style="max-width:320px;white-space:pre-wrap;overflow-wrap:anywhere">${h(r.message)}</div>`, r.status === "open" ? act(r) : `${badge(r.status)}<div>${h(r.staff_note || "")}</div>`]), "No claims.")}
+    <p>${total} claim(s) · page ${page} of ${pages} ${page > 1 ? `<a href="?page=${page - 1}">Previous</a>` : ""} ${page < pages ? `<a href="?page=${page + 1}">Next</a>` : ""}</p>`);
 }

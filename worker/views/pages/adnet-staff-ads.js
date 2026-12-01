@@ -3,6 +3,7 @@ import { renderShell, escapeHtml as h } from "../layout.js";
 import { linkUrl, LINK_KIND_LABEL } from "../../adnet/links.js";
 import { formatMoney } from "../../adnet/money.js";
 import { select } from "./adnet-pickers.js";
+import { integrationHealth, HEALTH_LABEL } from "../../adnet/integration-health.js";
 
 const dim = (t) => `<span style="color:var(--text-dim);font-size:12px">${h(t)}</span>`;
 const flashBox = (f) => (f ? `<div class="flash ${f.type === "error" ? "flash-error" : "flash-success"}">${h(f.message)}</div>` : "");
@@ -27,14 +28,14 @@ export function renderSites(env, admin, { sites, canEdit, flash, platform = [] }
     <button class="btn" type="submit">Add</button></form>` : "";
   return shell(env, admin, "ads-sites", "Sites · Partner Ads", `<h1>Sites</h1>${flashBox(flash)}
     <p style="color:var(--text-dim);max-width:720px">Sites partners can promote. A site must have its owner's consent recorded before it can be approved. Partners only see approved sites.</p>
-    ${table(["Site", "Status", "Consent", "Setup"], sites.map((s) => [`<a href="/platform/ads/sites/${h(s.id)}"><strong>${h(s.name)}</strong></a><div>${dim(s.host)}</div>`, badge(s.status), s.owner_consent_at ? h(s.owner_consent_at) : "not recorded", `${s.tenant_id ? "Linked to a Lummet site" : "Manual setup"}<div>${dim(`${s.active_keys} active key${Number(s.active_keys) === 1 ? "" : "s"}`)}</div>`]), "No sites yet.")}${form}`);
+    ${table(["Site", "Status", "Integration", "Consent", "Setup"], sites.map((s) => [`<a href="/platform/ads/sites/${h(s.id)}"><strong>${h(s.name)}</strong></a><div>${dim(s.host)}</div>`, badge(s.status), s.health ? badge(HEALTH_LABEL[s.health]) : dim("—"), s.owner_consent_at ? h(s.owner_consent_at) : "not recorded", `${s.tenant_id ? "Linked to a Lummet site" : "Manual setup"}<div>${dim(`${s.active_keys} active key${Number(s.active_keys) === 1 ? "" : "s"}`)}</div>`]), "No sites yet.")}${form}`);
 }
 
-export function renderSite(env, admin, { site, integrations, pages, creatives, canEdit, baseUrl, flash, platform = [], connection = null, match = [], lummetSite = null, shared = [] }) {
+export function renderSite(env, admin, { site, integrations, pages, creatives, canEdit, baseUrl, flash, platform = [], connection = null, match = [], lummetSite = null, shared = [], staleHours = 24 }) {
   const sid = site.id;
   const statusActions = canEdit ? [site.status !== "approved" ? post(`/platform/ads/sites/${sid}/status`, hid("to", "approved"), "Approve") : "", site.status !== "disabled" ? post(`/platform/ads/sites/${sid}/status`, hid("to", "disabled"), "Disable") : ""].join(" ") : "";
   const consent = canEdit ? post(`/platform/ads/sites/${sid}/consent`, `<input name="note" placeholder="Who agreed, and how (at least 5 characters)" size="40" required minlength="5" maxlength="300" />`, "Record owner consent") : "";
-  const keys = table(["Key", "Version", "Status", "Template", "Last seen", ""], integrations.map((i) => [`<code>${h(i.id)}</code>`, `v${i.key_version}`, badge(i.status), h(i.template_version || "—"), h(i.last_seen_at || "never") + (i.last_error ? `<div>${dim(i.last_error)}</div>` : ""), canEdit && i.status === "active" ? post(`/platform/ads/sites/${sid}/integrations/${h(i.id)}/revoke`, "", "Revoke") : ""]), "No keys yet.");
+  const keys = table(["Key", "Version", "Status", "Health", "Template", "Last seen", ""], integrations.map((i) => [`<code>${h(i.id)}</code>`, `v${i.key_version}`, badge(i.status), badge(HEALTH_LABEL[integrationHealth(i, Date.now(), staleHours)]), h(i.template_version || "—"), h(i.last_seen_at || "never") + (i.last_error ? `<div>${dim(i.last_error)}</div>` : ""), canEdit && i.status === "active" ? post(`/platform/ads/sites/${sid}/integrations/${h(i.id)}/revoke`, "", "Revoke") : ""]), "No keys yet.");
   const pageRows = pages.map((p) => [`<code>${h(p.path)}</code>`, h(p.title), h(p.kind), badge(p.status), canEdit ? post(`/platform/ads/sites/${sid}/pages/${h(p.id)}/status`, hid("status", p.status === "active" ? "hidden" : "active"), p.status === "active" ? "Hide" : "Show") : ""]);
   const bannerRows = creatives.map((c) => [h(c.name), `${c.width}×${c.height}`, `<code>${h(c.image_url)}</code>`, badge(c.status), canEdit ? post(`/platform/ads/sites/${sid}/creatives/${h(c.id)}/status`, hid("status", c.status === "active" ? "hidden" : "active"), c.status === "active" ? "Hide" : "Show") : ""]);
   return shell(env, admin, "ads-sites", `${site.name} · Partner Ads`, `<p><a href="/platform/ads/sites">&larr; Sites</a></p><h1>${h(site.name)} ${badge(site.status)}</h1>${flashBox(flash)}

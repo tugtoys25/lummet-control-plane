@@ -43,6 +43,8 @@ export async function createIntegration(db, { id, siteId, keyVersion, secretEnc,
   ]);
 }
 export const listIntegrations = (db, siteId) => rows(db.prepare(`SELECT id, key_version, status, template_version, last_seen_at, last_error, created_at, revoked_at FROM adnet_site_integrations WHERE site_id = ? ORDER BY key_version DESC`).bind(siteId));
+/** Every active key with its site, for health views and alerts. Approved sites only. */
+export const activeKeyHealth = (db) => rows(db.prepare(`SELECT i.id, i.site_id, i.key_version, i.status, i.template_version, i.last_seen_at, i.last_error, s.name AS site_name, s.host AS site_host FROM adnet_site_integrations i JOIN adnet_sites s ON s.id = i.site_id WHERE i.status = 'active' AND s.status = 'approved' ORDER BY s.name, i.key_version DESC`));
 export const getIntegration = (db, id) => db.prepare(`SELECT i.*, s.status AS site_status, s.host AS site_host FROM adnet_site_integrations i JOIN adnet_sites s ON s.id = i.site_id WHERE i.id = ?`).bind(id).first();
 export async function revokeIntegration(db, { id, siteId, actorId, requestId }) {
   const r = await db.batch([
@@ -224,10 +226,12 @@ export const getActiveIntegrationForSite = (db, siteId) => db.prepare(`SELECT * 
 
 
 // ---------- phase 3: verification inputs
-export const isBlockedNetwork = async (db, asn) => asn != null && !!(await db.prepare(`SELECT 1 AS x FROM adnet_blocked_networks WHERE asn = ?`).bind(asn).first());
-export const addNetwork = async (db, { asn, label }, a) => {
+export const isBlockedNetwork = async (db, asn) => asn != null && !!(await db.prepare(`SELECT 1 AS x FROM adnet_blocked_networks WHERE asn = ? AND kind = 'blocked'`).bind(asn).first());
+/** The kind staff gave this network (blocked, datacenter, vpn, proxy, allowed), or null when it is not listed. */
+export const staffNetworkKind = async (db, asn) => (asn == null ? null : (await db.prepare(`SELECT kind FROM adnet_blocked_networks WHERE asn = ?`).bind(asn).first())?.kind || null);
+export const addNetwork = async (db, { asn, label, kind = "blocked" }, a) => {
   try {
-    await db.batch([db.prepare(`INSERT INTO adnet_blocked_networks (asn, label) VALUES (?, ?)`).bind(asn, label), auditStatement(db, { actorType: "staff", actorId: a.actorId, action: "network.block", entityType: "network", entityId: asn, newValue: label, requestId: a.requestId })]);
+    await db.batch([db.prepare(`INSERT INTO adnet_blocked_networks (asn, label, kind) VALUES (?, ?, ?)`).bind(asn, label, kind), auditStatement(db, { actorType: "staff", actorId: a.actorId, action: "network.block", entityType: "network", entityId: asn, newValue: `${kind}: ${label}`, requestId: a.requestId })]);
     return true;
   } catch (e) { if (/unique|constraint/i.test(String(e?.message))) return false; throw e; }
 };
@@ -235,7 +239,7 @@ export const deleteNetwork = async (db, asn, a) => {
   const r = await db.batch([db.prepare(`DELETE FROM adnet_blocked_networks WHERE asn = ?`).bind(asn), auditStatement(db, { actorType: "staff", actorId: a.actorId, action: "network.unblock", entityType: "network", entityId: asn, requestId: a.requestId })]);
   return Number(r[0]?.meta?.changes || 0) === 1;
 };
-export const listNetworks = (db) => rows(db.prepare(`SELECT asn, label, created_at FROM adnet_blocked_networks ORDER BY asn`));
+export const listNetworks = (db) => rows(db.prepare(`SELECT asn, label, kind, created_at FROM adnet_blocked_networks ORDER BY asn`));
 
 export const geoRulesFor = (db, siteId, campaignId) => rows(db.prepare(`SELECT scope, mode, kind, value FROM adnet_geo_rules WHERE scope = 'global' OR (scope = 'site' AND scope_id = ?) OR (scope = 'campaign' AND scope_id = ?)`).bind(siteId, campaignId));
 export const listGeoRules = (db) => rows(db.prepare(`SELECT * FROM adnet_geo_rules ORDER BY scope, scope_id, mode, kind, value`));

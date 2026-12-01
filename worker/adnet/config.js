@@ -11,12 +11,15 @@ export const ADNET_SETTINGS = {
   ads_base_url: { type: "url", default: "", group: "module", help: "Public https address of the lummet-ads Worker, shown to staff when they set up a site integration (no trailing slash). Empty = not set." },
   // ---- Phase 6: notices by email
   notify_email_enabled: { type: "flag", default: "off", group: "module", help: "Email partners their notices (they can opt out). Off: notices stay in the portal only." },
+  integration_stale_hours: { type: "int", min: 1, max: 720, default: "24", group: "module", help: "A site integration that has not reported for this many hours is shown as disconnected, and staff are emailed." },
   notify_staff_emails: { type: "list", items: "email", default: "", group: "module", help: "Staff addresses told once a day when visits are waiting for review (comma-separated)." },
   // ---- Phase 3: verification rules (step 3 hard rejects, step 4 engagement, step 5 risk). All editable on Partner Ads > Rules.
   verify_reject_replay: flag("on", "Reject a visit whose token reported a page load more than once."),
   verify_reject_tor: flag("on", "Reject visits from Tor exit nodes (Cloudflare country code T1)."),
   verify_reject_prefetch: flag("on", "Reject visits the browser only prefetched."),
   verify_reject_automation: flag("on", "Reject visits whose browser identifies as automation (headless browsers, scripts, crawlers)."),
+  verify_reject_datacenter: flag("on", "Reject visits from cloud and hosting networks (a built-in list of well-known providers plus any network staff list as datacenter). Real visitors rarely browse from these."),
+  verify_reject_vpn_proxy: flag("on", "Reject visits from networks staff list as VPN or proxy. Lummet has no built-in VPN or proxy list; reliable detection needs an outside IP-data source."),
   verify_bot_score_min: int(0, 99, 0, "Reject visits with a Cloudflare bot score below this number. 0 = off. Needs Cloudflare Bot Management; without a score the rule does nothing."),
   verify_reject_unknown_country: flag("on", "Reject visits whose country could not be determined."),
   verify_allowed_devices: { type: "list", allowed: ["desktop", "mobile", "tablet"], default: "desktop,mobile,tablet", group: "verification", help: "Device classes that may qualify (comma-separated: desktop, mobile, tablet)." },

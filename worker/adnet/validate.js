@@ -110,6 +110,17 @@ export function validateNewPassword({ current, next, confirm }, email) {
   return Object.keys(errors).length ? { ok: false, errors } : { ok: true };
 }
 
+/** The new password chosen from a reset link: no "current password" (that is the point of a reset), otherwise the same rules. */
+export function validateResetPassword({ next, confirm }, email) {
+  const errors = {};
+  const n = String(next ?? "");
+  if (n.length < PASSWORD_MIN) errors.next = "password_too_short";
+  else if (n.length > 200) errors.next = "password_too_long";
+  else if (n.toLowerCase() === String(email || "").toLowerCase()) errors.next = "password_same_as_email";
+  else if (n !== String(confirm ?? "")) errors.confirm = "password_mismatch";
+  return Object.keys(errors).length ? { ok: false, errors } : { ok: true };
+}
+
 export function validateDecision(input, DECISIONS, REASON_MAX) {
   const decision = String(input?.decision ?? "");
   const rule = Object.prototype.hasOwnProperty.call(DECISIONS, decision) ? DECISIONS[decision] : null;

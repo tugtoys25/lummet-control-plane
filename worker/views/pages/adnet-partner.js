@@ -21,7 +21,8 @@ export const ERROR_TEXT = {
   invalid_telegram: "Enter a Telegram username (5 to 32 letters, numbers or _) or a number with its country code.",
   invalid_whatsapp: "Enter a WhatsApp number with its country code.", invalid_call: "Enter the number to call, with its country code.",
   invalid_email_contact: "Enter a valid email address.", must_accept_terms: "Accept the Partner Ads terms to continue.",
-  too_many_attempts: "Too many attempts. Try again later.", invalid_credentials: "Wrong email or password.", account_disabled: "This account has been closed."
+  too_many_attempts: "Too many attempts. Try again later.", invalid_credentials: "Wrong email or password.", account_disabled: "This account has been closed.",
+  invalid_link: "This reset link is not valid any more. Ask for a new one.", password_mismatch: "The two passwords do not match."
 };
 
 // The widget has its own reserved space above the button, so it never covers or shifts anything. It stretches with the card,
@@ -71,7 +72,27 @@ export function renderLogin({ error = null, flashMessage = null, email = "", reg
   return renderAuthShell({ title: "Partner sign-in", bodyHtml: `<h1>Partner sign-in</h1><p class="auth-sub">For advertising partners.</p>${flash(msg)}
     <form method="post" action="/partner-ads/login"><label for="email">Email</label><input type="email" id="email" name="email" required autocomplete="username" value="${h(email)}" />
     <label for="password">Password</label><input type="password" id="password" name="password" required autocomplete="current-password" />
-    ${turnstile(turnstileSiteKey)}<button class="auth-btn" type="submit">Sign in</button></form>${registrationOpen ? `<p class="auth-alt">New here? <a href="/partner-ads/register">Apply to become a partner</a></p>` : ""}` });
+    ${turnstile(turnstileSiteKey)}<button class="auth-btn" type="submit">Sign in</button></form><p class="auth-alt"><a href="/partner-ads/forgot-password">Forgot your password?</a></p>${registrationOpen ? `<p class="auth-alt">New here? <a href="/partner-ads/register">Apply to become a partner</a></p>` : ""}` });
+}
+
+/** Step 1: ask for a link. The same confirmation is shown whether or not the address has an account. */
+export function renderForgotPassword({ error = null, email = "", sent = false, turnstileSiteKey = "" }) {
+  if (sent) return renderAuthShell({ title: "Check your email", bodyHtml: `<h1>Check your email</h1><p class="auth-sub">If there is a partner account for that address, we have sent a link to choose a new password. It works once and expires in one hour.</p><p class="auth-sub">Nothing arrived? Look in your spam folder, or ask again in a few minutes.</p><p class="auth-alt"><a href="/partner-ads/login">Back to sign in</a></p>` });
+  const msg = error ? { message: ERROR_TEXT[error] || "Could not send the link. Try again.", type: "error" } : null;
+  return renderAuthShell({ title: "Reset your password", bodyHtml: `<h1>Reset your password</h1><p class="auth-sub">Enter the email address of your partner account and we will send you a link to choose a new password.</p>${flash(msg)}
+    <form method="post" action="/partner-ads/forgot-password"><label for="email">Email</label><input type="email" id="email" name="email" required maxlength="254" autocomplete="username" value="${h(email)}" />
+    ${turnstile(turnstileSiteKey)}<button class="auth-btn" type="submit">Send reset link</button></form><p class="auth-alt"><a href="/partner-ads/login">Back to sign in</a></p>` });
+}
+
+/** Step 2: choose the new password. The token comes back as a hidden field; it is never shown on the page. */
+export function renderResetPassword({ token = "", valid = true, errors = {}, turnstileSiteKey = "" }) {
+  if (!valid) return renderAuthShell({ title: "Link not valid", bodyHtml: `<h1>This link is not valid</h1><p class="auth-sub">Reset links work once and expire after one hour. Ask for a new one.</p><p class="auth-alt"><a href="/partner-ads/forgot-password">Send me a new link</a></p>` });
+  const err = (k) => (errors[k] ? `<div class="auth-flash"><div class="flash-error">${h(ERROR_TEXT[errors[k]] || errors[k])}</div></div>` : "");
+  return renderAuthShell({ title: "Choose a new password", bodyHtml: `<h1>Choose a new password</h1><p class="auth-sub">You will be signed out on all devices.</p>${err("form")}
+    <form method="post" action="/partner-ads/reset-password"><input type="hidden" name="token" value="${h(token)}" />
+    <label for="next">New password (at least ${PASSWORD_MIN} characters)</label>${err("next")}<input type="password" id="next" name="next" minlength="${PASSWORD_MIN}" maxlength="200" required autocomplete="new-password" />
+    <label for="confirm">Repeat the new password</label>${err("confirm")}<input type="password" id="confirm" name="confirm" minlength="${PASSWORD_MIN}" maxlength="200" required autocomplete="new-password" />
+    ${turnstile(turnstileSiteKey)}<button class="auth-btn" type="submit">Save new password</button></form>` });
 }
 
 const STATUS_TEXT = {

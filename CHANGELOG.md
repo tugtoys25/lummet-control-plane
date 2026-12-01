@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.14.3 — Partner Ads: forgot password and reset password
+- Partners: **Forgot your password?** on the sign-in page. Enter the account email and a reset link is emailed. The page answers the same for known, unknown and closed accounts, so it cannot be used to find out who has an account.
+- The link works once and expires after one hour; a new request replaces the earlier link. Only the SHA-256 hash of the link's token is stored. It is built from `PORTAL_BASE_URL` (never from the request Host) and the reset page is never cached and sends no Referer.
+- Choosing a new password signs the partner out on every device, clears the sign-in lockout for that address, writes an audit row and leaves an in-app notice. Payment-detail two-factor is not touched.
+- Limits: 3 requests per address and 10 per network address per hour; 20 reset attempts per network address per 15 minutes. Both forms carry the Turnstile security check, with its own staff switch `turnstile_reset` (Partner Ads > Overview, default on, off automatically without Turnstile keys).
+- Migration `0013_adnet_password_reset.sql` (new table `adnet_password_resets`). Apply it before deploying: `node scripts/ads-pipeline.mjs migrate --env <staging|production>`. See `docs/ADNET_PASSWORD_RESET.md`.
+
 ## 2.14.2 — Partner Ads payouts: ready-made payment methods, typed forms, clearer two-factor
 - Staff: 19 ready-made payment methods (bank wire, SEPA, US ACH, UK, India, mobile money, PIX, PayPal, Wise, Payoneer, Skrill, USDT, USDC, Bitcoin, multi-coin, cheque), one-click install, "Install the recommended set", customise, and a preview of the partner form. Methods may have up to 16 fields; the text format and the API accept optional type, help and choices. No migration.
 - Partners: grouped payment-details forms with typed, checked fields (IBAN check digits, routing number, sort code, IFSC, SWIFT, phone with country code, crypto address matched to its network) and a specific message per field.

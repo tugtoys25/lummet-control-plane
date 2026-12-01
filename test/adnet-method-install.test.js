@@ -95,7 +95,7 @@ describe('partners: an uninstalled method keeps whoever already uses it', () => 
     const t = await ready({ earn: false });
     await t.install('bank_sepa'); await t.install('wallet_paypal'); const sepa = await t.method('bank_sepa'); const paypal = await t.method('paypal');
     await t.act(sepa.id, 'uninstall');
-    const picker = await (await t.p('GET', '/partner-ads/payments')).text();
+    const picker = await (await t.p('GET', '/partner-ads/payments?tab=methods')).text();
     assert.ok(!picker.includes(`payments?method=${sepa.id}`), 'not offered'); assert.ok(picker.includes(`payments?method=${paypal.id}`), 'the others are');
     const refused = await t.addSepa(sepa); assert.notEqual(t.msg(refused), '/partner-ads/payments', 'refused with a message');
     assert.equal((await t.ads.prepare('SELECT COUNT(*) AS n FROM adnet_payment_profiles').first()).n, 0, 'nothing stored');
@@ -108,11 +108,11 @@ describe('partners: an uninstalled method keeps whoever already uses it', () => 
     await t.install('bank_sepa'); const m = await t.method('bank_sepa');
     assert.equal((await t.addSepa(m)).status, 302);
     await t.act(m.id, 'uninstall');
-    const page = await (await t.p('GET', '/partner-ads/payments')).text();
+    const page = await (await t.p('GET', '/partner-ads/payments?tab=methods')).text();
     assert.match(page, /••••3000/, 'their saved details are still there');
     assert.ok(page.includes(`payments?method=${m.id}`), 'and the method is still offered to them');
     assert.equal((await t.addSepa(m)).status, 302, 'they can add new details for it');
-    assert.doesNotMatch(await (await t.p('GET', '/partner-ads/payments')).text(), /payment_details_not_usable|not usable/i);
+    assert.doesNotMatch(await (await t.p('GET', '/partner-ads/payments?tab=methods')).text(), /payment_details_not_usable|not usable/i);
     const req = await t.requestPayout(); assert.equal(req.status, 302, await req.text());
     const payout = await t.ads.prepare('SELECT * FROM adnet_payout_requests').first(); assert.ok(payout); assert.equal(payout.method_id, m.id);
     const list = await (await t.staff('GET', '/platform/ads/payouts/methods')).text(); assert.match(list, /1 partner still uses it|2 partners still use it/);

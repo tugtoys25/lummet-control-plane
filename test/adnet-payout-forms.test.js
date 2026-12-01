@@ -120,7 +120,7 @@ describe('staff: methods', () => {
 describe('partner: forms', () => {
   test('a grouped, typed form is shown; mistakes are explained per field; a correct answer is stored encrypted and tidied', async () => {
     const t = await ready(); await t.install('bank_sepa'); const m = await t.methodByCode('bank_sepa');
-    const picker = await (await t.p('GET', '/partner-ads/payments')).text(); assert.match(picker, /Add payment details/); assert.match(picker, new RegExp(`payments\\?method=${m.id}`)); assert.match(picker, /Bank transfer/);
+    const picker = await (await t.p('GET', '/partner-ads/payments?tab=methods')).text(); assert.match(picker, /Add payment details/); assert.match(picker, new RegExp(`payments\\?method=${m.id}`)); assert.match(picker, /Bank transfer/);
     const form = await (await t.p('GET', `/partner-ads/payments?method=${m.id}`)).text();
     assert.match(form, /<legend>Bank<\/legend>/); assert.match(form, /name="f_iban"/); assert.match(form, /autocapitalize="characters"/); assert.match(form, /<select id="f_holder_country"/); assert.match(form, /Confirm it is you/);
     const bad = await t.p('POST', '/partner-ads/payments/profiles', { method_id: m.id, f_account_name: 'Ada', f_iban: 'DE89 3704 0044 0532 0130 01', f_holder_country: 'DE', password: 'a-long-passphrase' });
@@ -130,7 +130,7 @@ describe('partner: forms', () => {
     assert.equal(ok.status, 302);
     const pr = await t.ads.prepare('SELECT * FROM adnet_payment_profiles').first();
     assert.ok(!pr.details_enc.includes('DE89') && pr.hint.startsWith('••••')); assert.equal(pr.hint, '••••3000');
-    const page = await (await t.p('GET', '/partner-ads/payments')).text(); assert.ok(!page.includes('DE89') && page.includes('••••3000')); assert.match(page, /Waiting period|Ready to use/);
+    const page = await (await t.p('GET', '/partner-ads/payments?tab=methods')).text(); assert.ok(!page.includes('DE89') && page.includes('••••3000')); assert.match(page, /Waiting period|Ready to use/);
   });
   test('crypto: the address is matched to the chosen network', async () => {
     const t = await ready(); await t.install('crypto_usdt'); const m = await t.methodByCode('usdt');
@@ -168,8 +168,8 @@ describe('two-factor and the shared widgets', () => {
     const ok = await t.p('POST', '/partner-ads/payments/profiles', { method_id: m.id, f_email: 'Ada@Example.com', f_account_name: 'Ada', f_country: 'GB', code: await t.fresh() }); assert.equal(ok.status, 302);
   });
   test('tables are filterable and sortable (script carries the page nonce) and empty states explain what to do', async () => {
-    const t = await ready(); const res = await t.p('GET', '/partner-ads/payments'); const html = await res.text();
-    assert.match(html, /No payouts yet/); assert.match(html, /No payment details yet/);
+    const t = await ready(); const html = await (await t.p('GET', '/partner-ads/payments?tab=history')).text();
+    assert.match(html, /No payouts yet/); assert.match(await (await t.p('GET', '/partner-ads/payments?tab=methods')).text(), /No payment details yet/);
     const m = await t.p('GET', '/platform/ads/payouts/methods'.replace('/platform', '/partner-ads')); assert.ok([200, 404, 302].includes(m.status));
     const staff = await t.staff('GET', '/platform/ads/payouts/methods'); const sh = await staff.text(); assert.equal(sh.includes('lnt'), false, 'no unresolved nonce placeholder');
     await t.install('recommended'); const listed = await t.staff('GET', '/platform/ads/payouts/methods'); const lh = await listed.text();

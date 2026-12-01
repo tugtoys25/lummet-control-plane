@@ -27,20 +27,20 @@ export async function handlePartnerPayoutRoute({ env, db, request, url, method, 
   if (path === "/partner-ads/payments" && method === "GET") {
     const o = await svc.payoutOverview(db, partner);
     const chosen = url.searchParams.get("method"); const m = chosen && ID.test(chosen) ? o.methods.find((x) => x.id === chosen) : null;
-    return page(renderPayments(o, { method: m, flashMessage }));
+    return page(renderPayments(o, { method: m, flashMessage, tab: url.searchParams.get("tab") }));
   }
   if (path === "/partner-ads/payments/profiles" && method === "POST") {
     const body = await form();
     const r = await svc.addProfile(env, db, partner, body, { requestId });
-    if (r.ok) return go("/partner-ads/payments", "Payment details saved. They can be used after the waiting period shown below.");
+    if (r.ok) return go("/partner-ads/payments?tab=methods", "Payment details saved. They can be used after the waiting period shown below.");
     if (r.errors) { const o = await svc.payoutOverview(db, partner); const m = o.methods.find((x) => x.id === body.method_id) || null; return page(renderPayments(o, { method: m, errors: r.errors, values: { ...body, code: "", password: "" }, flashMessage: { message: sentence(r.error), type: "error" } }), 422); }
-    return go(`/partner-ads/payments${body.method_id && ID.test(body.method_id) ? `?method=${body.method_id}` : ""}`, sentence(r.error), "error");
+    return go(`/partner-ads/payments${body.method_id && ID.test(body.method_id) ? `?method=${body.method_id}` : "?tab=methods"}`, sentence(r.error), "error");
   }
   let m = /^\/partner-ads\/payments\/profiles\/([A-Za-z0-9-]{8,64})\/retire$/.exec(path);
-  if (m && method === "POST") { const r = await svc.retireProfile(env, db, partner, m[1], await form(), { requestId }); return go("/partner-ads/payments", r.ok ? "Payment details removed" : sentence(r.error), r.ok ? "success" : "error"); }
+  if (m && method === "POST") { const r = await svc.retireProfile(env, db, partner, m[1], await form(), { requestId }); return go("/partner-ads/payments?tab=methods", r.ok ? "Payment details removed" : sentence(r.error), r.ok ? "success" : "error"); }
   if (path === "/partner-ads/payments/request" && method === "POST") {
     const r = await svc.requestPayout(env, db, partner, await form(), { requestId });
-    return r.ok ? go(`/partner-ads/payments/${r.id}`, "Payout requested") : go("/partner-ads/payments", sentence(r.error), "error");
+    return r.ok ? go(`/partner-ads/payments/${r.id}`, "Payout requested") : go("/partner-ads/payments?tab=request", sentence(r.error), "error");
   }
   m = /^\/partner-ads\/payments\/([A-Za-z0-9-]{8,64})(?:\/(cancel))?$/.exec(path);
   if (m) {

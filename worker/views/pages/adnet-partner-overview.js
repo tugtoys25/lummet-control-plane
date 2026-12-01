@@ -82,6 +82,7 @@ function tiles(partner, balances) {
     t.push({ href: "/partner-ads/payments", title: balances && balances.available > 0 ? `Request ${formatMoney(balances.available)}` : "Payments", note: balances && balances.available > 0 ? "You have money available to pay out." : "Payment details, payouts and statements.", go: "Open payments" });
     t.push({ href: "/partner-ads/claims", title: "Claims", note: "Tell us if real visits were not counted.", go: "Open claims" });
   }
+  t.push({ href: "/partner-ads/help", title: "Help center", note: "Short guides, a glossary and answers.", go: "Read guides" });
   t.push({ href: "/partner-ads/account", title: "Your account", note: "Details, channels and password.", go: "Open account" });
   return `<div class="tiles">${t.map((x) => `<a class="tile" href="${h(x.href)}"><strong>${h(x.title)}</strong><small>${h(x.note)}</small><span class="go">${h(x.go)} &rarr;</span></a>`).join("")}</div>`;
 }

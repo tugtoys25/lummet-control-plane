@@ -1,6 +1,6 @@
 // Partner Ads: the partner's Reports page. Date range, KPI cards with a comparison, charts, tables and CSV/Excel exports.
 // Detection rules stay hidden: "not counted" reasons use the partner-safe wording from partnerReason().
-import { wrap } from "./adnet-partner-campaigns.js";
+import { wrap, guide } from "./adnet-partner-campaigns.js";
 import { PRESETS } from "../../adnet/date-range.js";
 import { CHART_CSS, kpiCards, trendChart, outcomeChart, fmt } from "./adnet-partner-charts.js";
 import { BREAKDOWNS, breakdownLabel } from "../../adnet/partner-breakdowns.js";
@@ -77,6 +77,7 @@ export function renderPartnerReports({ range, daysFilled, byCountry, reasons, to
   const whyRows = sortReportRows(reasons, whyState);
   const cutFilter = `<form class="filters" method="get" action="/partner-ads/reports">${[...params.entries()].filter(([k]) => k !== "q").map(([k, v]) => `<input type="hidden" name="${h(k)}" value="${h(v)}" />`).join("")}<div><label for="f-q">Find ${h(breakdownLabel(cut).toLowerCase())}</label><input id="f-q" name="q" value="${h(filter)}" maxlength="60" /></div><button class="btn" type="submit">Filter</button>${needle ? `<a class="btn-small" href="/partner-ads/reports?${h(new URLSearchParams([...params.entries()].filter(([k]) => k !== "q")).toString())}">Clear</a>` : ""}</form>`;
   return wrap("Reports", `${CHART_CSS}${LINK_UI_CSS}<h1>Reports</h1>
+  ${guide("Reading your report", "<strong>Clicks</strong> are all visits through your links. <strong>Verified</strong> visits passed our quality checks and earn money. Pick a date range, switch the breakdown to see which countries, campaigns or sources work best, and export what you see. Think visits were wrongly not counted?", [["/partner-ads/claims", "Open a claim", 1], ["/partner-ads/earnings", "Earnings", 1]])}
   <p class="muted">${h(range.label)}: ${h(range.from)}${range.from === range.to ? "" : ` to ${h(range.to)}`} (${range.days} day${range.days === 1 ? "" : "s"}, UTC). Compared with ${h(range.prev.from)}${range.prev.from === range.prev.to ? "" : ` to ${h(range.prev.to)}`}.</p>
   ${range.error ? `<div class="flash flash-error">${h(range.error)} Showing ${h(range.label.toLowerCase())} instead.</div>` : ""}
   ${rangeBar(range, cut)}${cards}

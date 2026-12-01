@@ -1,6 +1,6 @@
 // Partner Ads: the Links & Banners page. Every tracking link the partner has (clickable, copyable, with a QR code and its own
 // results for the chosen period), and the banners they can use, with downloads. Detection rules are never named.
-import { wrap } from "./adnet-partner-campaigns.js";
+import { wrap, guide } from "./adnet-partner-campaigns.js";
 import { PRESETS } from "../../adnet/date-range.js";
 import { LINK_KIND_LABEL } from "../../adnet/links.js";
 import { fmt, CHART_CSS } from "./adnet-partner-charts.js";
@@ -36,6 +36,7 @@ export function renderPartnerLinks({ range, rows, state, filters, campaigns, ban
         <textarea class="code" readonly rows="3" aria-label="Embed code for ${h(cr.name)}">${h(bannerEmbed(cr, g.link_url))}</textarea></div></div>`).join("")}`).join("")
     : `<div class="empty">No banners are available yet. They appear once a campaign is active, has a link, and its site has banners.</div>`;
   return wrap("Links", `${CHART_CSS}${LINK_UI_CSS}<h1>Links &amp; banners</h1>
+  ${guide("Share these to earn", "Put a tracking link or banner where your audience will see it. Every visit that comes through it is counted for the campaign it belongs to. Copy a link, download its QR code, or paste a banner embed into your page.", [["/partner-ads/campaigns", "Campaigns", 1], ["/partner-ads/reports", "See results", 1]])}
   <p class="muted">Every tracking link you have made. Results cover ${h(range.label.toLowerCase())} (${h(range.from)}${range.from === range.to ? "" : ` to ${h(range.to)}`}, UTC). Banner embeds use that campaign's short link.</p>
   ${range.error ? `<div class="flash flash-error">${h(range.error)}</div>` : ""}${toolbar(range, filters, campaigns)}
   <h2>Tracking links</h2>${links}

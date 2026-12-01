@@ -137,6 +137,14 @@ export const deletePartnerSessions = (db, partnerId) => db.prepare(`DELETE FROM 
 export async function listNotifications(db, partnerId) {
   return (await db.prepare(`SELECT id, kind, title, body, created_at, read_at FROM adnet_notifications WHERE partner_id = ? ORDER BY created_at DESC, id DESC LIMIT 20`).bind(partnerId).all()).results || [];
 }
+export const countUnreadNotifications = async (db, partnerId) => Number((await db.prepare(`SELECT COUNT(*) AS n FROM adnet_notifications WHERE partner_id = ? AND read_at IS NULL`).bind(partnerId).first())?.n || 0);
+/** One page of a partner's notices. filter: all | unread | read. Asks for one row more than the page so the caller can tell whether there is a next page. */
+export async function listNotificationsPage(db, partnerId, { filter = "all", limit = 25, offset = 0 } = {}) {
+  const where = filter === "unread" ? " AND read_at IS NULL" : filter === "read" ? " AND read_at IS NOT NULL" : "";
+  const rows = (await db.prepare(`SELECT id, kind, title, body, created_at, read_at FROM adnet_notifications WHERE partner_id = ?${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`).bind(partnerId, limit + 1, offset).all()).results || [];
+  return { rows: rows.slice(0, limit), hasMore: rows.length > limit };
+}
+export const markNotificationRead = (db, partnerId, id) => db.prepare(`UPDATE adnet_notifications SET read_at = CURRENT_TIMESTAMP WHERE partner_id = ? AND id = ? AND read_at IS NULL`).bind(partnerId, id).run();
 export const markNotificationsRead = (db, partnerId) => db.prepare(`UPDATE adnet_notifications SET read_at = CURRENT_TIMESTAMP WHERE partner_id = ? AND read_at IS NULL`).bind(partnerId).run();
 
 export async function countByStatus(db) {

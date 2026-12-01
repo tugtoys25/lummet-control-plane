@@ -32,10 +32,21 @@ import * as payoutRepo from "../repositories/adnet-payouts.js";
 import { currentStandardVersion } from "../repositories/adnet-money.js";
 import { PRIVACY_URL } from "./legal-links.js";
 import { TURNSTILE_HEADER } from "../csp.js";
-import { renderPublicTerms, renderRegister, renderRegistered, renderLogin, renderForgotPassword, renderResetPassword, renderDashboard } from "../views/pages/adnet-partner.js";
+import { renderPublicTerms, renderRegister, renderRegistered, renderLogin, renderForgotPassword, renderResetPassword } from "../views/pages/adnet-partner.js";
+import { renderPartnerOverview, renderNotifications } from "../views/pages/adnet-partner-overview.js";
 
 const NO_STORE = { "cache-control": "no-store" };
 const page = (html, status = 200, extra = {}) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...(hasChromeMarkers(html) ? { [CHROME_HEADER]: "1" } : {}), ...(html.includes('class="cf-turnstile') ? { [TURNSTILE_HEADER]: "1" } : {}), ...NO_STORE, ...extra } });
+const NOTICE_PAGE = 25;
+const ID_OK = /^[A-Za-z0-9-]{8,64}$/;
+/** Puts the unread count on the sidebar's Notifications link of any partner page (the shell is shared, so it is added here, once). */
+export async function withUnreadBadge(res, unread) {
+  if (!res || !unread || !String(res.headers.get("content-type") || "").includes("text/html")) return res;
+  const text = await res.text();
+  const n = unread > 99 ? "99+" : String(unread);
+  const out = text.replace(/<a href="\/partner-ads\/notifications"(?: class="([^"]*)")?([^>]*)>Notifications<\/a>/, (_m, cls, rest) => `<a href="/partner-ads/notifications" class="${`${cls || ""} has-badge`.trim()}"${rest}>Notifications<span class="nav-badge" aria-label="${n} unread">${n}</span></a>`);
+  return new Response(out, { status: res.status, headers: res.headers });
+}
 const redirect = (to, extra = {}) => new Response(null, { status: 302, headers: { Location: to, ...NO_STORE, ...extra } });
 
 function applicationFromForm(form) {
@@ -138,16 +149,27 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
 
   const partner = await svc.currentPartner(request, db);
   if (!partner) return redirect("/partner-ads/login");
+  const unreadCount = await repo.countUnreadNotifications(db, partner.id).catch(() => 0);
+  const res = await (async () => {
 
   if (path === "/partner-ads" && method === "GET") {
-    const [channels, notifications] = await Promise.all([repo.listChannels(db, partner.id), repo.listNotifications(db, partner.id)]);
-    let overview = null;
+    const [channels, unread] = await Promise.all([repo.listChannels(db, partner.id), repo.listNotificationsPage(db, partner.id, { filter: "unread", limit: 5 })]);
+    const [terms, profileCount, mfa] = await Promise.all([moneyRepo.offeredVersions(db, partner.id).catch(() => []), payoutRepo.countActiveProfiles(db, partner.id).catch(() => 0), payoutRepo.getMfa(db, partner.id).catch(() => null)]);
+    const base = { mfaEnabled: !!mfa && !mfa.pending, profileCount, termsAccepted: terms.every((v) => !!v.accepted) };
+    let data = base;
     if (partner.status === "approved") {
       const [balances, report, byCampaign, campaigns] = await Promise.all([moneyRepo.balances(db, partner.id), loadPartnerReport(db, partner.id, resolveRange({ range: "30d" })), moneyRepo.partnerEarnedByCampaign(db, partner.id), adsRepo.listPartnerCampaigns(db, partner.id)]);
-      const mfa = await payoutRepo.getMfa(db, partner.id).catch(() => null);
-      overview = renderOverview({ balances, report, byCampaign, campaigns, unread: notifications.filter((n) => !n.read_at).length, mfaEnabled: !!mfa && !mfa.pending });
-    }
-    return page(renderDashboard({ partner, channels, notifications, overview }));
+      data = { ...base, balances, report, byCampaign, campaigns };
+    } else data = { ...base, campaigns: [], report: { totals: { clicks: 0 } } };
+    return page(renderPartnerOverview({ partner, channels, unreadItems: unread.rows, unreadTotal: unreadCount, data: partner.status === "approved" ? data : { ...data, balances: undefined } }));
+  }
+  if (path === "/partner-ads/notifications" && method === "GET") {
+    const u = url || new URL(request.url);
+    const f = u.searchParams.get("filter"); const filter = ["unread", "read"].includes(f) ? f : "all";
+    const pg = Math.min(Math.max(parseInt(u.searchParams.get("page"), 10) || 0, 0), 400);
+    const { rows, hasMore } = await repo.listNotificationsPage(db, partner.id, { filter, limit: NOTICE_PAGE, offset: pg * NOTICE_PAGE });
+    const m = u.searchParams.get("flash");
+    return page(renderNotifications({ partner, items: rows, hasMore, filter, page: pg, unreadTotal: unreadCount, flashMessage: m ? { message: m.slice(0, 200), type: u.searchParams.get("flash_type") === "error" ? "error" : "success" } : null }));
   }
   if (path === "/partner-ads/links" || path.startsWith("/partner-ads/links/") || /^\/partner-ads\/campaigns\/[^/]+\/banners\//.test(path)) return handlePartnerAssetsRoute({ db, url: url || new URL(request.url), method, path, partner });
   if (path === "/partner-ads/account" || path === "/partner-ads/account/password") return handlePartnerAccountRoute({ env, db, request, url: url || new URL(request.url), method, path, partner, requestId });
@@ -155,15 +177,25 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
   if (path.startsWith("/partner-ads/campaigns") || path === "/partner-ads/reports" || path === "/partner-ads/reports.csv") return handlePartnerCampaignRoute({ db, request, url: url || new URL(request.url), method, path, partner, requestId });
   if (path === "/partner-ads/earnings" || path === "/partner-ads/earnings.csv" || path.startsWith("/partner-ads/terms")) return handlePartnerMoneyRoute({ db, request, url: url || new URL(request.url), method, path, partner, ipHash, requestId });
   if (path === "/partner-ads/payments" || path.startsWith("/partner-ads/payments/") || path === "/partner-ads/security" || path.startsWith("/partner-ads/security/") || path.startsWith("/partner-ads/statements")) return handlePartnerPayoutRoute({ env, db, request, url: url || new URL(request.url), method, path, partner, requestId });
+  const bodyOf = async () => { try { return new URLSearchParams(await request.text()); } catch (_) { return new URLSearchParams(); } };
+  const backTo = (body, message) => redirect(body.get("back") === "overview" ? "/partner-ads" : `/partner-ads/notifications${message ? `?flash=${encodeURIComponent(message)}&flash_type=success` : ""}`);
   if (path === "/partner-ads/preferences" && method === "POST") {
-    const body = new URLSearchParams(await request.text());
+    const body = await bodyOf();
     await setEmailNotices(db, partner.id, body.get("email_notices") === "on" ? "on" : "off");
-    return redirect("/partner-ads");
+    return body.get("back") === "notifications" ? backTo(body, "Email preference saved") : redirect("/partner-ads/notifications?flash=" + encodeURIComponent("Email preference saved") + "&flash_type=success");
   }
-
   if (path === "/partner-ads/notifications/read" && method === "POST") {
+    const body = await bodyOf();
     await repo.markNotificationsRead(db, partner.id);
-    return redirect("/partner-ads");
+    return backTo(body, "All notifications marked as seen");
+  }
+  const one = /^\/partner-ads\/notifications\/([A-Za-z0-9-]{8,64})\/read$/.exec(path);
+  if (one && method === "POST" && ID_OK.test(one[1])) {
+    const body = await bodyOf();
+    await repo.markNotificationRead(db, partner.id, one[1]);
+    return backTo(body, "");
   }
   return null;
+  })();
+  return withUnreadBadge(res, unreadCount);
 }

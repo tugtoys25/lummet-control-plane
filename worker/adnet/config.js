@@ -2,6 +2,9 @@
 // The module ships OFF: nothing is reachable by partners until staff switch module_enabled on.
 const flag = (def, help, group = "verification") => ({ type: "flag", default: def, help, group });
 const int = (min, max, def, help, group = "verification") => ({ type: "int", min, max, default: String(def), help, group });
+// What partners read above the per-country rates; staff can change it (Finance page) without a deploy.
+export const DEFAULT_RATES_NOTE = "Tiers and rates are set and updated by our team. You cannot change them. A change applies to visits counted from then on, and a visit keeps the rate it was counted at. If you accepted a custom agreement, its tiers and rates apply to you.";
+export const DEFAULT_CUSTOM_RATE_LABEL = "Custom rate";
 export const ADNET_SETTINGS = {
   module_enabled: { type: "flag", default: "off", group: "module", help: "Partner portal and partner sign-in answer only while this is on." },
   registration_open: { type: "flag", default: "off", group: "module", help: "New partners can apply. Existing partners can still sign in when this is off." },
@@ -44,6 +47,11 @@ export const ADNET_SETTINGS = {
   risk_identical_visits: int(0, 10000, 10, "Send visits to review when at least this many of a partner's visits in 24 hours behaved identically (same time, scroll, clicks, pages). 0 = off."),
   // ---- Phase 4: money
   hold_hours: int(0, 720, 72, "Hours a qualified visit's earning is held as pending before it becomes available. 0 = available at once. Open decision 2: proposed default.", "money"),
+  partner_rates_show: { type: "flag", default: "on", group: "money", help: "Show partners their per-country rates (Earnings page and a campaign's Results tab). Off hides the whole rate list from partners. It changes only what they see: rates and earnings are unchanged." },
+  partner_rates_show_note: { type: "flag", default: "on", group: "money", help: "Show the note below above the rate list. Off hides it and keeps your text for later." },
+  partner_rates_show_custom: { type: "flag", default: "on", group: "money", help: "Show the countries that have a rate of their own and no tier. Which tiers partners see is chosen per tier on the Rates page." },
+  partner_rates_note: { type: "text", max: 500, default: DEFAULT_RATES_NOTE, group: "money", help: "The note partners see above their per-country rates (Earnings page and a campaign's Results tab). Plain text, one paragraph. Empty hides it. It describes a commitment to partners, so keep it consistent with the partner terms." },
+  partner_rates_custom_label: { type: "text", max: 60, required: true, default: DEFAULT_CUSTOM_RATE_LABEL, group: "money", help: "The heading partners see for countries that have a rate of their own and no tier." },
   attribution_model: { type: "choice", allowed: ["first", "last"], default: "first", group: "money", help: "When one network clicks links of two partners on the same site inside the window: first = the first partner is paid, last = the latest one is (the earlier one is reversed while still pending)." },
   attribution_window_hours: int(0, 720, 24, "The window for the rule above. 0 = off (every qualified visit can earn). The network hash changes at midnight UTC; each visit also carries the previous day's hash, so it works across one midnight.", "money"),
   require_agreement: flag("off", "Partners must have accepted the current standard agreement before their clicks count. Turn on only after a standard agreement is published (open decision 5).", "money"),
@@ -96,6 +104,13 @@ export function normalizeSettingValue(key, raw0) {
     if (text === "") return { ok: true, value: "" };
     const w = normalizeWebhookUrl(text);
     return w ? { ok: true, value: w } : { ok: false, error: "must_be_a_public_https_address" };
+  }
+  if (def.type === "text") {
+    // One plain line of text: control characters and line breaks become single spaces; it is escaped wherever it is shown.
+    const text = String(raw0 ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+    if (def.required && text === "") return { ok: false, error: "cannot_be_empty" };
+    if (text.length > def.max) return { ok: false, error: `at_most_${def.max}_characters` };
+    return { ok: true, value: text };
   }
   if (def.type === "list") {
     const items = String(raw ?? "").toLowerCase().split(",").map((x) => x.trim()).filter(Boolean);

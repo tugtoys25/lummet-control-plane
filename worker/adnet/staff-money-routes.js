@@ -73,6 +73,11 @@ export async function handleAdnetMoneyRoute(ctx) {
       await repo.setCountryTier(db, { country, tierId: tier }, a0); await audit("adnet_country_tier", country, "set", true, 200);
       return done(true, `${country} is in ${tier}`);
     }
+    if (a === "tiers" && /^[a-z0-9_-]{1,20}$/.test(b || "") && c === "visibility") {
+      const show = clean(body.show, 4); if (show !== "on" && show !== "off") return done(false, "choose_on_or_off");
+      if (!(await repo.setTierVisible(db, { id: b, visible: show === "on" }, a0))) return done(false, "unknown_tier", { status: 404 });
+      await audit("adnet_tier_visibility", b, show, true, 200); return done(true, `${b} is now ${show === "on" ? "shown to" : "hidden from"} partners`);
+    }
     if (a === "countries" && /^[A-Za-z]{2}$/.test(b || "") && c === "delete") { const ok = await repo.removeCountryTier(db, b.toUpperCase(), a0); return ok ? done(true, "Removed") : done(false, "not_found", { status: 404 }); }
     if (a === "rules" && !b) {
       const scope = ["global", "agreement", "campaign"].includes(body.scope) ? body.scope : null, kind = ["country", "tier", "flat"].includes(body.kind) ? body.kind : null;

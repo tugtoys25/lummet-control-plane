@@ -18,11 +18,14 @@ The list is `NOTIFICATION_EVENTS` in `worker/adnet/notify.js`; a test keeps this
 | `earnings.digest` | partner | in-app + email | Daily, when visits earned money the day before. |
 | `traffic.not_counted` | partner | in-app + email | Daily, when visits were not counted the day before. |
 | `claim.answered` | partner | in-app + email | Staff answer a claim or an appeal. |
+| `referral.partner_approved` | partner | in-app + email | A partner who joined through your referral link is approved (referral_notify on). |
+| `referral.commission` | partner | in-app + email | Daily, when referral commission was added to your balance the day before (referral_notify on). |
 | `payout.threshold` | partner | in-app + email | The available balance reaches the payout minimum. |
 | `payout.decision` | partner | in-app + email | A payout is approved, paid or declined. |
 | `staff.integration_health` | staff | Slack, webhook, email | A site integration is erroring or disconnected (once per site, state and day). |
 | `staff.suspicious_traffic` | staff | Slack, webhook, email | Visits from the last 24 hours wait in the review queue (daily). |
 | `staff.applications_waiting` | staff | Slack, webhook, email | Partner applications wait for a decision (daily). |
+| `staff.referrals_waiting` | staff | Slack, webhook, email | Referral sign-ups wait for review or commissions wait to be settled (daily). |
 | `staff.claims_waiting` | staff | Slack, webhook, email | Claims wait for an answer (daily). |
 
 The original list of ten events was not in the repository. If it differs from this one, send it and the missing events can be added here.

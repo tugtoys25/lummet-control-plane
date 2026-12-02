@@ -1,5 +1,6 @@
 // Partner Ads (Phase 1). Settings live in ADS_DB (adnet_settings), not in Worker variables, so staff change them without a deploy.
 // The module ships OFF: nothing is reachable by partners until staff switch module_enabled on.
+import { parseTiers } from "./referral-tiers.js";
 const flag = (def, help, group = "verification") => ({ type: "flag", default: def, help, group });
 const int = (min, max, def, help, group = "verification") => ({ type: "int", min, max, default: String(def), help, group });
 // What partners read above the per-country rates; staff can change it (Finance page) without a deploy.
@@ -60,12 +61,19 @@ export const ADNET_SETTINGS = {
   risk_poor_history_pct: int(0, 100, 80, "Send visits to review when at least this percent of a partner's last 100 decided visits were rejected (with at least 20 decided). 0 = off."),
   // ---- Referrals: partners refer partners (two levels only). Ships OFF. Editable on Partner Ads > Referrals.
   referral_enabled: flag("off", "Partners get a referral link and earn a commission on the earnings of partners they refer. Off: no new referrals are linked and no new commission accrues; existing records are kept.", "referrals"),
-  referral_rate_bps: int(0, 5000, 500, "Commission on the referred partner's earnings, in basis points: 100 = 1%, 500 = 5%, 1000 = 10%. Typical programs pay 5-15%. It is paid by you on top of the referred partner's earnings, never taken from them. A referrer can have their own rate (Referrals page).", "referrals"),
+  referral_rate_bps: int(0, 5000, 500, "Commission on the referred partner's earnings, in basis points: 100 = 1%, 500 = 5%, 1000 = 10%. Published two-tier (sub-affiliate) programs commonly pay a 5-10% override, sometimes up to 15%. It is paid by you on top of the referred partner's earnings, never taken from them. A referrer can have their own rate (Referrals page).", "referrals"),
   referral_duration_days: int(0, 3650, 365, "How long after a partner joined their referrer keeps earning commission, in days. 0 = for as long as the referred partner earns.", "referrals"),
   referral_cap_per_referred_micro: { type: "money", min: 0, default: "0", group: "referrals", help: "Most commission one referred partner can ever generate for their referrer, in dollars. 0 = no cap." },
   referral_show_rate: flag("on", "Show referrers the rate, duration and cap. Off hides them from partners; commission is unchanged.", "referrals"),
   referral_show_note: flag("on", "Show the note below to referrers. Off hides it and keeps your text for later.", "referrals"),
   referral_note: { type: "text", max: 500, default: DEFAULT_REFERRAL_NOTE, group: "referrals", help: "What referrers read about the program. Plain text, one paragraph. Empty hides it. It describes a commitment to partners, so keep it consistent with the partner terms." },
+  // ---- Referrals, phase 24: minimum earnings, volume tiers, monthly budget, notices, link-visit counts, terms guard
+  referral_min_referred_micro: { type: "money", min: 0, default: "0", group: "referrals", help: "A referred partner must have this much released earnings in total before their referrer earns any commission on them (then their earlier earnings count too). Filters sign-ups that never earn real money. 0 = no minimum." },
+  referral_tiers: { type: "text", max: 200, default: "", group: "referrals", check: "tiers", help: "Volume tiers: the more active partners a referrer has, the higher their rate. Type pairs of partners:percent, for example 5:7, 20:10 = from 5 active referred partners 7%, from 20 partners 10%. Counts must go up and rates must go up, at most 6 tiers, each rate 0 to 50. Empty = no tiers (everyone gets the program rate). On the Referrers tab you can give one referrer their own tiers instead (they replace these for that referrer) or a flat rate (beats any tiers). A tier applies to commissions decided from the moment it is reached; earlier commissions keep their rate." },
+  referral_monthly_budget_micro: { type: "money", min: 0, default: "0", group: "referrals", help: "Most referral commission paid in one UTC month, in dollars. When it is reached, further commissions wait (they are not lost) and are paid next month, oldest first. 0 = no limit." },
+  referral_notify: flag("on", "Tell referrers when a partner they referred is approved, and once a day when commission was paid to them. In-app always; by email when notify_email_enabled is on and they have not opted out.", "referrals"),
+  referral_track_clicks: flag("on", "Count how many different browsers open each referral link per day (a number only; no address or browser details are stored). Referrers and staff see visits next to sign-ups.", "referrals"),
+  referral_terms_ack: flag("off", "Switching the program on needs published standard partner terms that mention referral commissions. If your referral terms are agreed some other way (a custom agreement, for example), confirm it here instead.", "referrals"),
   // ---- Phase 5: payouts (Partner Ads > Payouts). Ships OFF. Dollars are typed; the stored value is whole micro-dollars.
   payouts_go_live_ack: { type: "flag", default: "off", group: "payouts", help: "I confirm open decisions 1 to 5 in docs/PLACEHOLDERS.md are answered (who funds visits, thresholds, payout providers, countries and legal review, terms and privacy). Payouts cannot be switched on without this." },
   payouts_enabled: { type: "flag", default: "off", group: "payouts", help: "Partners can add payment details and request payouts. Needs the confirmation above." },
@@ -119,6 +127,7 @@ export function normalizeSettingValue(key, raw0) {
     const text = String(raw0 ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
     if (def.required && text === "") return { ok: false, error: "cannot_be_empty" };
     if (text.length > def.max) return { ok: false, error: `at_most_${def.max}_characters` };
+    if (def.check === "tiers") { const t = parseTiers(String(raw0 ?? "")); return t.ok ? { ok: true, value: t.value } : { ok: false, error: t.error }; }
     return { ok: true, value: text };
   }
   if (def.type === "list") {

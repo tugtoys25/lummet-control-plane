@@ -37,11 +37,16 @@ import { renderPartnerOverview, renderNotifications } from "../views/pages/adnet
 import { renderHelp } from "../views/pages/adnet-partner-help.js";
 import { renderReferrals, referralTab } from "../views/pages/adnet-partner-referrals.js";
 import * as referralRepo from "../repositories/adnet-referrals.js";
-import { programFrom, ensureCode, attachReferral, normalizeCode, rateFor, percentText, REFERRAL_COOKIE } from "./referrals.js";
+import { partnerReferredCsv, partnerCommissionsCsv, EXPORT_MAX } from "./referral-export.js";
+import { spreadsheet } from "./xlsx.js";
+import { nextTier } from "./referral-tiers.js";
+import { programFrom, ensureCode, attachReferral, normalizeCode, rateFor, tiersFor, percentText, REFERRAL_COOKIE } from "./referrals.js";
 import { helpFacts, blockerList } from "./partner-help-facts.js";
 import { nextAction, campaignStats, holdText } from "./partner-guidance.js";
 import { payoutOverview } from "./payout-service.js";
 import { APPEAL_DAYS } from "../repositories/adnet-claims.js";
+// Crawlers, link previews and prefetchers open a referral link without a person behind it: they are not counted.
+const BOT_RE = /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|whatsapp|telegram|headless|curl|wget|python-requests/i;
 
 const NO_STORE = { "cache-control": "no-store" };
 const page = (html, status = 200, extra = {}) => new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", ...(hasChromeMarkers(html) ? { [CHROME_HEADER]: "1" } : {}), ...(html.includes('class="cf-turnstile') ? { [TURNSTILE_HEADER]: "1" } : {}), ...NO_STORE, ...extra } });
@@ -94,6 +99,9 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
     if (method === "GET") {
       const res = page(form_({ open: registrationOpen }));
       // The invitation is remembered for 30 days, so reading the terms first does not lose it.
+      if (program.enabled && program.trackClicks && linkRef && linkRef !== cookieRef && !BOT_RE.test(request.headers.get("user-agent") || "")) {
+        try { const r = await referralRepo.byCode(db, linkRef); if (r && r.status === "approved" && !r.referral_blocked) await referralRepo.recordVisit(db, r.id, new Date().toISOString().slice(0, 10)); } catch (err) { console.error(JSON.stringify({ level: "error", event: "referral_visit_failed", message: String(err && err.message).slice(0, 200) })); }
+      }
       if (program.enabled && linkRef) res.headers.append("Set-Cookie", `${REFERRAL_COOKIE}=${linkRef}; Path=/partner-ads; Max-Age=2592000; HttpOnly; SameSite=Lax; Secure`);
       return res;
     }
@@ -192,6 +200,15 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
     const nextStep = partner.status === "approved" ? nextAction("overview", { status: partner.status, ...campaignStats(data.campaigns), available: data.balances.available, pending: data.balances.pending, minMicro: Math.max(Number(settings.payout_min_micro) || 0, 0), holdHours: Number(settings.hold_hours) || 0, clicks: data.report.totals.clicks, qualified: data.report.totals.qualified }) : null;
     return page(renderPartnerOverview({ partner, channels, unreadItems: unread.rows, unreadTotal: await unreadLookup, data: partner.status === "approved" ? data : { ...data, balances: undefined }, nextStep, hold }));
   }
+  if (path === "/partner-ads/referrals/export" && method === "GET") {
+    const u = url || new URL(request.url);
+    const program = programFrom(settings);
+    if (!program.enabled || partner.status !== "approved") return redirect("/partner-ads/referrals"); // the page says why
+    const kind = u.searchParams.get("kind") === "commissions" ? "commissions" : "partners";
+    const list = kind === "commissions" ? await referralRepo.listCommissions(db, partner.id, { limit: EXPORT_MAX, offset: 0 }) : await referralRepo.listReferred(db, partner.id, { limit: EXPORT_MAX, offset: 0 });
+    const today = new Date().toISOString().slice(0, 10);
+    return spreadsheet(u, new Response(kind === "commissions" ? partnerCommissionsCsv(list) : partnerReferredCsv(list), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="referral-${kind}-${today}.csv"`, "cache-control": "no-store", "x-export-truncated": list.length >= EXPORT_MAX ? "yes" : "no" } }));
+  }
   if (path === "/partner-ads/referrals" && method === "GET") {
     const u = url || new URL(request.url);
     const program = programFrom(settings);
@@ -202,10 +219,13 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
       const blocked = !!prof.referral_blocked;
       const code = program.enabled && partner.status === "approved" && !blocked ? await ensureCode(db, partner.id) : prof.referral_code || null;
       const totals = await referralRepo.referrerTotals(db, partner.id);
+      const tiers = tiersFor(prof, program);
+      const active = tiers.length ? await referralRepo.activeReferred(db, partner.id) : 0;
+      const terms = await moneyRepo.currentStandardVersion(db).catch(() => null);
       let referred = []; let commissions = []; let hasMore = false;
       if (tab === "partners") { const r = await referralRepo.listReferred(db, partner.id, { limit: 26, offset: pg * 25 }); hasMore = r.length > 25; referred = r.slice(0, 25); }
       if (tab === "commissions") { const r = await referralRepo.listCommissions(db, partner.id, { limit: 26, offset: pg * 25 }); hasMore = r.length > 25; commissions = r.slice(0, 25); }
-      return page(renderReferrals({ partner, program, ratePercent: percentText(rateFor(prof, program)), code, link: code ? `${u.origin}/partner-ads/register?ref=${code}` : "", totals, tab, referred, commissions, page: pg, hasMore, registrationOpen, blocked }));
+      return page(renderReferrals({ partner, program: { ...program, tiers }, ratePercent: percentText(rateFor(prof, program, active)), active, next: tiers.length && prof.referral_rate_bps === null ? nextTier(tiers, active) : null, ownRate: prof.referral_rate_bps !== null && prof.referral_rate_bps !== undefined, termsVersion: terms ? terms.version : null, code, link: code ? `${u.origin}/partner-ads/register?ref=${code}` : "", totals, tab, referred, commissions, page: pg, hasMore, registrationOpen, blocked }));
     } catch (err) {
       // For example the migration is not applied yet: say so plainly instead of failing the page.
       console.error(JSON.stringify({ level: "error", event: "referrals_page_failed", message: String(err && err.message).slice(0, 200) }));

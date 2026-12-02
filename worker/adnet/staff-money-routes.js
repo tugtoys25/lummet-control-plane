@@ -33,8 +33,11 @@ export async function handleAdnetMoneyRoute(ctx) {
   if (!m) return null;
   const isApi = !!m[1];
   const [, , area, a, b, c] = m;
-  const resource = { rates: "adnet_rates", agreements: "adnet_agreements", finance: "adnet_finance", referrals: "adnet_finance" }[area];
-  const can = (action) => hasPermission(env, admin, "platform", resource, action);
+  const resource = { rates: "adnet_rates", agreements: "adnet_agreements", finance: "adnet_finance", referrals: "adnet_referrals" }[area];
+  // Referrals have their own permission (adnet_referrals). Finance holders keep access, so nobody is locked out by phase 24; grant adnet_referrals alone to give someone Referrals without Finance.
+  const can = area === "referrals"
+    ? async (action) => (await hasPermission(env, admin, "platform", "adnet_referrals", action)) || (await hasPermission(env, admin, "platform", "adnet_finance", action))
+    : (action) => hasPermission(env, admin, "platform", resource, action);
   const deny = () => (isApi ? json({ success: false, error: "forbidden" }, 403) : html(`<!DOCTYPE html><html><body style="font-family:sans-serif;padding:40px"><h1>403 — Forbidden</h1><p>You don't have access to this. Ask a super admin to grant it.</p><a href="/dashboard">Back to dashboard</a></body></html>`, 403));
   const db = adsDb(env);
   if (!db) return isApi ? json({ success: false, error: "ads_db_not_configured" }, 409) : html(`<!DOCTYPE html><html><body style="font-family:sans-serif;padding:40px"><p>The ADS_DB database is not bound to this Worker. See docs/ADNET_PHASE1.md.</p><a href="/platform/ads">Partner Ads</a></body></html>`);

@@ -9,6 +9,7 @@ import { countOpenClaims } from "../repositories/adnet-claims.js";
 import { currentStandardVersion } from "../repositories/adnet-money.js";
 import { deliverAlert, configuredChannels } from "./alerts.js";
 import { siteHealth } from "./integration-health.js";
+import * as referralRepo from "../repositories/adnet-referrals.js";
 
 const BATCH = 40;
 const stamp = (ms) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
@@ -35,11 +36,14 @@ export const NOTIFICATION_EVENTS = [
   { id: "earnings.digest", audience: "partner", channel: "in-app + email", when: "Daily, when visits earned money the day before." },
   { id: "traffic.not_counted", audience: "partner", channel: "in-app + email", when: "Daily, when visits were not counted the day before." },
   { id: "claim.answered", audience: "partner", channel: "in-app + email", when: "Staff answer a claim or an appeal." },
+  { id: "referral.partner_approved", audience: "partner", channel: "in-app + email", when: "A partner who joined through your referral link is approved (referral_notify on)." },
+  { id: "referral.commission", audience: "partner", channel: "in-app + email", when: "Daily, when referral commission was added to your balance the day before (referral_notify on)." },
   { id: "payout.threshold", audience: "partner", channel: "in-app + email", when: "The available balance reaches the payout minimum." },
   { id: "payout.decision", audience: "partner", channel: "in-app + email", when: "A payout is approved, paid or declined." },
   { id: "staff.integration_health", audience: "staff", channel: "Slack, webhook, email", when: "A site integration is erroring or disconnected (once per site, state and day)." },
   { id: "staff.suspicious_traffic", audience: "staff", channel: "Slack, webhook, email", when: "Visits from the last 24 hours wait in the review queue (daily)." },
   { id: "staff.applications_waiting", audience: "staff", channel: "Slack, webhook, email", when: "Partner applications wait for a decision (daily)." },
+  { id: "staff.referrals_waiting", audience: "staff", channel: "Slack, webhook, email", when: "Referral sign-ups wait for review or commissions wait to be settled (daily)." },
   { id: "staff.claims_waiting", audience: "staff", channel: "Slack, webhook, email", when: "Claims wait for an answer (daily)." }
 ];
 
@@ -74,6 +78,11 @@ export async function runAdsNotifications(env, { now = Date.now() } = {}) {
   await repo.createNotCountedDigests(db, yesterday, today);
   const terms = await currentStandardVersion(db).catch(() => null);
   if (terms && terms.published_at && now - Date.parse(`${String(terms.published_at).replace(" ", "T")}Z`) < 30 * 86400000) await repo.createAgreementNotices(db, terms.id);
+  // Referral notices: a failure here never stops the other notices.
+  if (settings.referral_enabled === "on" && settings.referral_notify !== "off") {
+    await referralRepo.createApprovedNotices(db).catch(() => {});
+    await referralRepo.createCommissionDigests(db, yesterday, today).catch(() => {});
+  }
   if (settings.payouts_enabled === "on") await repo.createThresholdNotices(db, Number(settings.payout_min_micro) || 0);
   await pruneAlerts(db).catch(() => {});
 
@@ -87,6 +96,10 @@ export async function runAdsNotifications(env, { now = Date.now() } = {}) {
     if (pending) await deliverAlert(env, db, settings, { key: `applications:${today}`, kind: "applications_waiting", title: "Partner applications waiting", text: `${pending} partner application(s) wait for a decision.`, link: origin && `${origin}/platform/ads/partners?status=pending` });
     const open = await countOpenClaims(db);
     if (open) await deliverAlert(env, db, settings, { key: `claims:${today}`, kind: "claims_waiting", title: "Partner claims waiting", text: `${open} claim(s) wait for an answer.`, link: origin && `${origin}/platform/ads/claims` });
+    if (settings.referral_enabled === "on") {
+      const work = await referralRepo.staffWork(db).catch(() => ({ review: 0, claw: 0 }));
+      if (work.review + work.claw) await deliverAlert(env, db, settings, { key: `referrals:${today}`, kind: "referrals_waiting", title: "Referrals waiting", text: `${work.review} referral sign-up(s) wait for review and ${work.claw} commission(s) wait to be settled.`, link: origin && `${origin}/platform/ads/referrals` });
+    }
     unhealthy = await integrationAlerts(env, db, settings, { now, today, origin });
   }
 

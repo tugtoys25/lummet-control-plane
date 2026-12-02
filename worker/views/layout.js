@@ -277,7 +277,7 @@ const NAV = [
       { label: "Rates", href: "/platform/ads/rates", key: "ads-rates", area: "platform", resource: "adnet_rates" },
       { label: "Agreements", href: "/platform/ads/agreements", key: "ads-agreements", area: "platform", resource: "adnet_agreements" },
       { label: "Finance", href: "/platform/ads/finance", key: "ads-finance", area: "platform", resource: "adnet_finance" },
-      { label: "Referrals", href: "/platform/ads/referrals", key: "ads-referrals", area: "platform", resource: "adnet_finance" },
+      { label: "Referrals", href: "/platform/ads/referrals", key: "ads-referrals", area: "platform", resource: "adnet_referrals", alsoResource: "adnet_finance" },
       { label: "Payouts", href: "/platform/ads/payouts", key: "ads-payouts", area: "platform", resource: "adnet_payouts" }
     ]
   },
@@ -325,7 +325,7 @@ function renderNav(activeKey, permMap, isSuper) {
     const visibleItems = section.items.filter((item) => {
       if (!item.area) return true; // e.g. Overview — always visible
       if (permMap === null) return true; // super admin sentinel
-      return !!permMap?.[item.area]?.[item.resource]?.read;
+      return !!permMap?.[item.area]?.[item.resource]?.read || (!!item.alsoResource && !!permMap?.[item.area]?.[item.alsoResource]?.read);
     });
     if (visibleItems.length === 0) return null;
 

@@ -5,6 +5,7 @@ const int = (min, max, def, help, group = "verification") => ({ type: "int", min
 // What partners read above the per-country rates; staff can change it (Finance page) without a deploy.
 export const DEFAULT_RATES_NOTE = "Tiers and rates are set and updated by our team. You cannot change them. A change applies to visits counted from then on, and a visit keeps the rate it was counted at. If you accepted a custom agreement, its tiers and rates apply to you.";
 export const DEFAULT_CUSTOM_RATE_LABEL = "Custom rate";
+export const DEFAULT_REFERRAL_NOTE = "Refer another partner with your link. When they are approved and start earning, you earn a commission on what they earn, paid by us on top of their earnings. It is never taken from them. Commission applies to partners you refer directly, and never to your own earnings.";
 export const ADNET_SETTINGS = {
   module_enabled: { type: "flag", default: "off", group: "module", help: "Partner portal and partner sign-in answer only while this is on." },
   registration_open: { type: "flag", default: "off", group: "module", help: "New partners can apply. Existing partners can still sign in when this is off." },
@@ -57,6 +58,14 @@ export const ADNET_SETTINGS = {
   require_agreement: flag("off", "Partners must have accepted the current standard agreement before their clicks count. Turn on only after a standard agreement is published (open decision 5).", "money"),
   require_campaign_budget: flag("on", "A campaign cannot be approved or resumed without an active budget.", "money"),
   risk_poor_history_pct: int(0, 100, 80, "Send visits to review when at least this percent of a partner's last 100 decided visits were rejected (with at least 20 decided). 0 = off."),
+  // ---- Referrals: partners refer partners (two levels only). Ships OFF. Editable on Partner Ads > Referrals.
+  referral_enabled: flag("off", "Partners get a referral link and earn a commission on the earnings of partners they refer. Off: no new referrals are linked and no new commission accrues; existing records are kept.", "referrals"),
+  referral_rate_bps: int(0, 5000, 500, "Commission on the referred partner's earnings, in basis points: 100 = 1%, 500 = 5%, 1000 = 10%. Typical programs pay 5-15%. It is paid by you on top of the referred partner's earnings, never taken from them. A referrer can have their own rate (Referrals page).", "referrals"),
+  referral_duration_days: int(0, 3650, 365, "How long after a partner joined their referrer keeps earning commission, in days. 0 = for as long as the referred partner earns.", "referrals"),
+  referral_cap_per_referred_micro: { type: "money", min: 0, default: "0", group: "referrals", help: "Most commission one referred partner can ever generate for their referrer, in dollars. 0 = no cap." },
+  referral_show_rate: flag("on", "Show referrers the rate, duration and cap. Off hides them from partners; commission is unchanged.", "referrals"),
+  referral_show_note: flag("on", "Show the note below to referrers. Off hides it and keeps your text for later.", "referrals"),
+  referral_note: { type: "text", max: 500, default: DEFAULT_REFERRAL_NOTE, group: "referrals", help: "What referrers read about the program. Plain text, one paragraph. Empty hides it. It describes a commitment to partners, so keep it consistent with the partner terms." },
   // ---- Phase 5: payouts (Partner Ads > Payouts). Ships OFF. Dollars are typed; the stored value is whole micro-dollars.
   payouts_go_live_ack: { type: "flag", default: "off", group: "payouts", help: "I confirm open decisions 1 to 5 in docs/PLACEHOLDERS.md are answered (who funds visits, thresholds, payout providers, countries and legal review, terms and privacy). Payouts cannot be switched on without this." },
   payouts_enabled: { type: "flag", default: "off", group: "payouts", help: "Partners can add payment details and request payouts. Needs the confirmation above." },

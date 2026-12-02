@@ -29,7 +29,12 @@ export const ERROR_TEXT = {
 // and switches to the compact size where the card is narrower than the normal widget (300px).
 const turnstile = (siteKey) => (siteKey ? `<style>.auth-card .auth-turnstile{display:block;position:static;width:100%;min-height:65px;margin:18px 0 0}.auth-card .auth-turnstile[data-size=compact]{min-height:140px;display:flex;justify-content:center}@media(max-width:440px){.auth-card{padding-left:12px;padding-right:12px}}</style><div class="cf-turnstile auth-turnstile" data-sitekey="${h(siteKey)}" data-size="flexible"></div><script nonce="${nonceToken()}">(function(){var w=document.querySelector('.cf-turnstile');if(w&&w.clientWidth&&w.clientWidth<300)w.setAttribute('data-size','compact')})();</script><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>` : "");
 
-export function renderRegister({ values = {}, errors = {}, flashMessage = null, open = true, turnstileSiteKey = "", privacyUrl = "" }) {
+/** The referral code comes with the link and is carried in a hidden field: nobody has to type it. Without a link, an optional box is shown only while referrals are on. */
+const referralField = (code, on) => (code
+  ? `<input type="hidden" name="referral_code" value="${h(code)}" /><p class="muted" style="margin:6px 0">You were invited by a Partner Ads member. Your invitation is applied automatically.</p>`
+  : on ? `<label for="referral_code">Referral code (optional)</label><input type="text" id="referral_code" name="referral_code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" />` : "");
+
+export function renderRegister({ values = {}, errors = {}, flashMessage = null, open = true, turnstileSiteKey = "", privacyUrl = "", refCode = "", referralsOn = false }) {
   if (!open) return renderAuthShell({ title: "Partner sign-up", bodyHtml: `<h1>Partner sign-up</h1><p class="auth-sub">Applications are closed at the moment.</p><p class="auth-alt"><a href="/partner-ads/login">Sign in</a></p>` });
   const err = (k) => (errors[k] ? `<div class="auth-flash"><div class="flash-error">${h(ERROR_TEXT[errors[k]] || errors[k])}</div></div>` : "");
   const rows = Array.from({ length: 3 }, (_, i) => {
@@ -52,7 +57,7 @@ export function renderRegister({ values = {}, errors = {}, flashMessage = null, 
     ${contactField(values, { channel: err("contact_channel"), value: err("contact_value") })}
     ${err("accurate")}<label class="pa-check"><input type="checkbox" name="accurate" ${values.accurate ? "checked" : ""} /> <span>I confirm the information above is accurate.</span></label>
     ${termsField(values, err("terms"), privacyUrl)}
-    ${turnstile(turnstileSiteKey)}<button class="auth-btn" type="submit">Send application</button>
+    ${referralField(refCode, referralsOn)}${turnstile(turnstileSiteKey)}<button class="auth-btn" type="submit">Send application</button>
   </form><p class="auth-alt">Already applied? <a href="/partner-ads/login">Sign in</a></p>${contactScript()}`;
   return renderAuthShell({ title: "Partner sign-up", bodyHtml: body });
 }

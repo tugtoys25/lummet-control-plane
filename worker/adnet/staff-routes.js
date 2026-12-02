@@ -64,8 +64,8 @@ export async function handleAdnetStaffRoute(ctx) {
       const body = await readBody();
       const key = String(body.key ?? "");
       const group = ADNET_SETTINGS[key]?.group; const verification = group === "verification"; // verification rules, money and payout settings have their own permissions
-      if (!(await can(group === "money" ? "adnet_finance" : group === "payouts" ? "adnet_payouts" : verification ? "adnet_rules" : "adnet_settings", "update"))) return deny();
-      const home = group === "money" ? "/platform/ads/finance" : group === "payouts" ? "/platform/ads/payouts" : verification ? "/platform/ads/rules" : "/platform/ads";
+      if (!(await can(group === "money" || group === "referrals" ? "adnet_finance" : group === "payouts" ? "adnet_payouts" : verification ? "adnet_rules" : "adnet_settings", "update"))) return deny();
+      const home = group === "referrals" ? "/platform/ads/referrals" : group === "money" ? "/platform/ads/finance" : group === "payouts" ? "/platform/ads/payouts" : verification ? "/platform/ads/rules" : "/platform/ads";
       const norm = normalizeSettingValue(key, body.value);
       if (!norm.ok) return isApi ? json({ success: false, error: norm.error }, 422) : back(home, `Could not save: ${String(norm.error).replace(SAFE_CODE, "")}`, "error");
       // Payouts cannot be switched on until staff confirm that open decisions 1 to 5 are answered (docs/PLACEHOLDERS.md).

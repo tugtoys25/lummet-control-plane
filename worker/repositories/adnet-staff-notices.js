@@ -28,3 +28,6 @@ export const newPayouts = (db) => rows(db.prepare(`SELECT r.id, r.amount_micro, 
 export const newClaims = (db) => rows(db.prepare(`SELECT c.id, p.display_name AS partner FROM adnet_claims c LEFT JOIN adnet_partners p ON p.id = c.partner_id WHERE c.status = 'open' AND c.created_at >= datetime('now', '${W}') ORDER BY c.created_at LIMIT 40`));
 export const heldReferrals = (db) => rows(db.prepare(`SELECT p.id, p.display_name, r.display_name AS referrer FROM adnet_partners p LEFT JOIN adnet_partners r ON r.id = p.referred_by WHERE p.referred_by IS NOT NULL AND p.referral_review = 1 AND p.referred_at >= datetime('now', '${W}') LIMIT 40`));
 export const clawReviews = (db) => rows(db.prepare(`SELECT visit_id, amount_micro FROM adnet_referral_commissions WHERE status = 'clawback_review' AND created_at >= datetime('now', '${W}') LIMIT 40`));
+
+/** Staff (control plane database) who may read one of these permission resources: super admins and everyone allowed to read it. */
+export const staffEmails = (cpDb, resources) => rows(cpDb.prepare(`SELECT DISTINCT a.email FROM lummet_admins a WHERE a.role IN ('super_admin', 'master_admin') OR EXISTS (SELECT 1 FROM lummet_admin_permissions p WHERE p.admin_id = a.id AND p.area = 'platform' AND p.action = 'read' AND p.allowed = 1 AND p.resource IN (${inList(resources.length)}))`).bind(...resources));

@@ -252,7 +252,8 @@ export async function handleAdnetSitesRoute(ctx) {
       if (!r.ok) await notify(db, settings, { id: `proof:${a}:${method}:failed:${day}`, kind: "feed.proof_failed", token: "sites", title: `Proof check failed: ${site.host}`, body: r.detail, link: home });
       // The owner proved control, so the hand-written "owner consent" step is satisfied by the proof itself.
       if (r.ok && countsAsProof(settings.site_proof_policy, method) && !site.owner_consent_at) await proofRepo.recordProofConsent(db, a, method);
-      if (r.ok && site.status === "approved" && settings.outside_site_tracking !== "off") await ensureBrowserKey(env, db, a, { a0 });
+      // Only for a site its owner added in My sites. A site staff added by hand (and approved without a key yet) is on the manual-key flow: running a check must not make a second, hidden key beside the one staff make next.
+      if (r.ok && site.status === "approved" && site.owner_partner_id && settings.outside_site_tracking !== "off") await ensureBrowserKey(env, db, a, { a0 });
       const settled = r.ok ? await afterProofPassed(env, db, settings, a, method, { a0 }).catch(() => null) : null;
       if (settled?.approved) await audit("adnet_site", a, "auto_approved", true, 200);
       if (isApi) return json({ success: true, passed: r.ok, detail: r.detail, auto_approved: !!settled?.approved });

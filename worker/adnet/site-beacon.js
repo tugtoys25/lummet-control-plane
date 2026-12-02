@@ -37,7 +37,7 @@ try{var q=new URLSearchParams(L.search);tok=q.get("_lv");
 if(tok){first=true;try{sessionStorage.setItem(S,tok)}catch(e){}q.delete("_lv");var qs=q.toString();try{history.replaceState(history.state,"",L.pathname+(qs?"?"+qs:"")+L.hash)}catch(e){}}
 else{try{tok=sessionStorage.getItem(S)}catch(e){}}}catch(e){}
 if(!tok||!/^[A-Za-z0-9_.-]{20,400}$/.test(tok))return;
-var vis=0,last=D.visibilityState==="hidden"?0:Date.now(),maxS=0,inter=0,done=false;
+var vis=0,last=D.visibilityState!=="hidden"?Date.now():0,maxS=0,inter=0,done=false;
 function send(ev){try{var b=JSON.stringify({k:K,token:tok,events:ev});
 if(navigator.sendBeacon&&navigator.sendBeacon(O+"/v1/b",new Blob([b],{type:"text/plain"})))return;
 fetch(O+"/v1/b",{method:"POST",body:b,mode:"no-cors",keepalive:true,headers:{"content-type":"text/plain"}})}catch(e){}}

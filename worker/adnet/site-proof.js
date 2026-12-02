@@ -41,7 +41,7 @@ export function instructions({ host, proofToken, publicKey, baseUrl }) {
     cname: { name: dnsName(host), type: "CNAME", value: cnameTarget(proofToken, baseUrl) },
     file: { url: `https://${host}${PROOF_FILE_PATH}`, altUrl: `https://${host}${PROOF_FILE_PATH_ALT}`, content: proofToken },
     meta: `<meta name="${META_NAME}" content="${esc(proofToken)}">`,
-    snippet: base ? `<script async src="${esc(base)}/v1/s/${esc(publicKey)}.js"></script>` : ""
+    snippet: base ? `\u003cscript async src="${esc(base)}/v1/s/${esc(publicKey)}.js"></script>` : ""
   };
 }
 

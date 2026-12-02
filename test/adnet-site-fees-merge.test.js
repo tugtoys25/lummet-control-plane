@@ -156,7 +156,7 @@ describe('merging two sites of one partner', () => {
   const landing = (t, id, path, hits, day = '2026-11-10') => t.ads.prepare(`INSERT INTO adnet_site_landings (site_id, day, path, hits) VALUES (?, ?, ?, ?)`).bind(id, day, path, hits).run();
   const merge = (t, from, body) => t.staff('POST', `/api/platform/ads/sites/${from}/merge`, { json: body });
   const REASON = 'The same site, added twice by mistake';
-  const world = async (t) => { const a = await ownerSite(t, 'www.dup.example.com'); const b = await ownerSite(t, 'dup.example.com'); return { a, b }; };
+  const world = async (t) => { const a = await ownerSite(t, 'old.dup-example.com'); const b = await ownerSite(t, 'new.dup-example.com'); return { a, b }; };
 
   test('pages, banners and landing counts move to the target (counts are added); the source is switched off and marked; the history and the owner\'s notice are written; nothing else changes', async () => {
     const t = await setup(); const { a, b } = await world(t);
@@ -209,7 +209,7 @@ describe('merging two sites of one partner', () => {
   test('a merged site stays switched off (staff cannot approve it again), frees one place under the site limit, and the partner sees it as merged', async () => {
     const t = await setup(); const { a, b } = await world(t); await set(t, 'partner_site_limit', '2');
     const full = await t.send('POST', '/partner-ads/sites', { cookie: t.cookie, form: { host: 'third.example.com', name: 'Third' } });
-    assert.equal(full.status, 302); assert.doesNotMatch(full.headers.get('location'), /sites\/[\w-]{8,}/, 'at the limit: not added');
+    assert.equal(full.status, 409, 'at the limit: not added'); assert.ok(!full.headers.get('location'));
     await merge(t, a, { into: b, reason: REASON });
     await t.ads.prepare(`UPDATE adnet_sites SET owner_consent_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(a).run();
     assert.equal((await t.staff('POST', `/api/platform/ads/sites/${a}/status`, { json: { to: 'approved' } })).status, 409);

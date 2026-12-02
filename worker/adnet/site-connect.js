@@ -30,7 +30,10 @@ export async function ensureBrowserKey(env, db, siteId, { a0 } = {}) {
     if (!site || site.status !== "approved" || site.tenant_id) return { done: false, reason: "not_applicable" };
     // Only a site that went the outside-site way (added by its owner, or one that proved control) gets the hidden browser key. A site staff set up by hand keeps its manual key and nothing else.
     if (!site.owner_partner_id && !site.proof_verified_at) return { done: false, reason: "not_an_outside_site" };
-    if ((await repo.listIntegrations(db, siteId)).some((i) => i.status === "active")) return { done: true, made: false };
+    const keys = await repo.listIntegrations(db, siteId);
+    if (keys.some((i) => i.status === "active")) return { done: true, made: false };
+    // A site staff added by hand that has ever had a key (even a revoked one) is on the manual-key flow: a hidden second key would sit beside the manual key staff make next.
+    if (!site.owner_partner_id && keys.length) return { done: false, reason: "has_manual_key_history" };
     const key = await createKey(env, db, siteId, a0 || {});
     return key.ok ? { done: true, made: true, integrationId: key.id } : { done: false, reason: key.error };
   } catch (e) { return { done: false, reason: String(e?.message || e).slice(0, 120) }; }

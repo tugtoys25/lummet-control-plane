@@ -4,7 +4,12 @@
 //   waiveFee                    cancel one prepared fee with a written reason
 //   mergeSites                  fold a partner's duplicate site into another site of the same partner, without rewriting any history
 // Every money or ownership change is ONE guarded batch: the history row, the ledger row and the notice carry the same guard as the change, so they exist only if the change happened.
-import { formatMoney } from "../adnet/money.js";
+// Same output as formatMoney in worker/adnet/money.js. Repositories may only import each other, so the few lines are repeated here.
+const formatMoney = (micro) => {
+  const n = Number(micro) || 0, sign = n < 0 ? "-" : "", a = Math.abs(n);
+  const frac = String(a % 1000000).padStart(6, "0").replace(/0+$/, "").padEnd(2, "0");
+  return `${sign}$${Math.floor(a / 1000000).toLocaleString("en-US")}.${frac}`;
+};
 
 const rows = async (stmt) => (await stmt.all()).results || [];
 const changed = (r) => Number(r?.meta?.changes || 0);

@@ -73,6 +73,8 @@ export function engagementShortfall(v, s) {
 export async function riskFlags(db, v, s, nowMs) {
   const review = [], info = [];
   if (v.ip_hash && v.load_ip_hash && v.ip_hash !== v.load_ip_hash) info.push("ip_changed");
+  // A site we do not host can only be reported by the visitor's own browser, which a script can imitate. Unless staff trust it, a person looks first.
+  if (v.source === "browser" && s.outside_site_tracking !== "trusted") review.push("browser_reported");
   const spike = Number(s.risk_spike_per_hour);
   if (spike > 0 && (await repo.countPartnerClicksSince(db, v.partner_id, sqlTime(nowMs - 3600000))) > spike) review.push("traffic_spike");
   const since24 = sqlTime(nowMs - 86400000);

@@ -15,7 +15,7 @@ const shell = (env, admin, key, title, body) => renderShell({ title, activeKey: 
 const post = (action, inner, btn) => `<form method="post" action="${h(action)}" style="display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center">${inner}<button class="btn" type="submit">${h(btn)}</button></form>`;
 const hid = (n, v) => `<input type="hidden" name="${h(n)}" value="${h(v)}" />`;
 
-export const FLAG_HELP = { traffic_spike: "partner clicks jumped", network_cluster: "many visits from one network", identical_behaviour: "visits behaved identically", poor_history: "partner's recent visits mostly rejected", ip_changed: "address changed between click and load" };
+export const FLAG_HELP = { browser_reported: "reported by the live snippet in the visitor's browser (site we do not host), not by a signed server report", traffic_spike: "partner clicks jumped", network_cluster: "many visits from one network", identical_behaviour: "visits behaved identically", poor_history: "partner's recent visits mostly rejected", ip_changed: "address changed between click and load" };
 
 export function renderReview(env, admin, { rows, total, page, pageSize, canEdit, flash }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));

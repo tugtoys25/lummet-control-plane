@@ -20,6 +20,22 @@ export async function createKey(env, db, siteId, a0) {
   return { ok: true, id, secret, keyVersion };
 }
 
+/**
+ * A site we do not host cannot hold a secret, so its key lives only inside lummet-ads: made here, never shown, used to sign the visit tokens of links that send
+ * visitors to it (the reserved redirect domains) and to read the snippet's reports. Does nothing for a hosted site, an unapproved site, or one that already has a key.
+ */
+export async function ensureBrowserKey(env, db, siteId, { a0 } = {}) {
+  try {
+    const site = await repo.getSite(db, siteId);
+    if (!site || site.status !== "approved" || site.tenant_id) return { done: false, reason: "not_applicable" };
+    // Only a site that went the outside-site way (added by its owner, or one that proved control) gets the hidden browser key. A site staff set up by hand keeps its manual key and nothing else.
+    if (!site.owner_partner_id && !site.proof_verified_at) return { done: false, reason: "not_an_outside_site" };
+    if ((await repo.listIntegrations(db, siteId)).some((i) => i.status === "active")) return { done: true, made: false };
+    const key = await createKey(env, db, siteId, a0 || {});
+    return key.ok ? { done: true, made: true, integrationId: key.id } : { done: false, reason: key.error };
+  } catch (e) { return { done: false, reason: String(e?.message || e).slice(0, 120) }; }
+}
+
 const WHY = {
   site_not_found: "That site was not found.",
   site_not_approved: "Approve the site first (it needs the owner's consent).",
@@ -67,12 +83,14 @@ export function connectionSteps({ site, integrations, baseUrl, lummetSite, match
   const active = integrations.filter((i) => i.status === "active");
   const reporting = active.find((i) => i.last_seen_at);
   const linked = !!site.tenant_id;
+  const outside = !linked && !!(site.owner_partner_id || site.proof_token);
   const steps = [
+    ...(outside ? [{ label: "Ownership proven (DNS, file, meta tag or live snippet)", state: site.proof_verified_at && !site.proof_lost_at ? "done" : "todo", hint: site.proof_lost_at ? "The proof is gone: the owner must put it back." : "The owner (or staff) runs a check on the proof card below." }] : []),
     { label: "Owner consent recorded", state: site.owner_consent_at ? "done" : "todo", hint: "Write down who agreed and how." },
     { label: "Site approved", state: site.status === "approved" ? "done" : "todo", hint: site.owner_consent_at ? "Press Approve." : "Needs the owner's consent first." },
     { label: "Linked to a Lummet site", state: linked ? "done" : "todo", hint: linked ? "" : match?.length === 1 ? `We found ${match[0].name} with the same address.` : "Choose the Lummet site that hosts this address, or use the manual steps if it is hosted elsewhere." },
     { label: "lummet-ads address set", state: baseUrl ? "done" : "todo", hint: "Set ads_base_url on the Partner Ads Overview page." },
-    { label: "Key made and applied", state: active.length ? "done" : "todo", hint: linked ? "Connect makes it and puts it on the site's Worker for you." : "Make a key and set it on the site by hand." },
+    { label: "Key made and applied", state: active.length ? "done" : "todo", hint: linked ? "Connect makes it and puts it on the site's Worker for you." : outside ? "Made automatically when the site is approved. It stays inside lummet-ads; the site only needs the one-line snippet." : "Make a key and set it on the site by hand." },
     { label: "Site is reporting", state: reporting ? "done" : "todo", hint: reporting ? `Last report ${reporting.last_seen_at} (UTC).` : "Appears here within an hour of the site running the key." }
   ];
   const first = steps.find((s) => s.state === "todo");

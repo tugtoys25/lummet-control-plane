@@ -25,10 +25,11 @@ export function renderNotBound(env, admin) {
   return shell(env, admin, "ads-overview", "Partner Ads", `<h1>Partner Ads</h1><div class="flash flash-error">The ADS_DB database is not bound to this Worker, so Partner Ads is switched off. See docs/ADNET_PHASE1.md for the three setup steps.</div>`);
 }
 
-export function renderOverview(env, admin, { counts, settings, canEditSettings, flash }) {
+export function renderOverview(env, admin, { counts, settings, canEditSettings, flash, unreadAlerts = null }) {
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   return shell(env, admin, "ads-overview", "Partner Ads", `<h1>Partner Ads</h1>${flashBox(flash)}
     <p style="color:var(--text-dim);max-width:720px">Partner sign-up and approval. Campaigns, tracking links, payments and payouts arrive in later releases. The module ships off: partners reach nothing until <code>module_enabled</code> is on.</p>
+    ${unreadAlerts === null ? "" : `<p><a href="/platform/ads/alerts">Alerts</a>${unreadAlerts ? ` <span class="role-badge">${h(unreadAlerts)} unread</span>` : ""}</p>`}
     <h2>Partners (${total})</h2>
     ${table(["Status", "Count"], PARTNER_STATUSES.map((s) => [`<a href="/platform/ads/partners?status=${s}">${h(s)}</a>`, String(counts[s] || 0)]), "")}
     <h2>Settings</h2>${settingsPanel("module", settings, canEditSettings)}

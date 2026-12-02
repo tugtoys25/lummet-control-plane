@@ -83,14 +83,21 @@ export async function handleClick(env, db, ver, body) {
  *   { t: "pv" }                                           another page of the site viewed in the same tab
  * A token may report its first load for 15 minutes; after that, engagement is accepted for 2 hours after the page loaded.
  */
-export async function handleEvent(env, db, ver, body) {
+export async function handleEvent(env, db, ver, body) { return processEvents(env, db, ver.integration.site_id, body); }
+
+/**
+ * The event rules, shared by the signed call from a site (source "server") and the live snippet of a site we do not host (source "browser", worker/adnet/site-beacon.js).
+ * The caller has already proven who is calling and for which site; the token still has to belong to that site. `ipHash` replaces body.ip_hash for the browser path (we compute it).
+ */
+export async function processEvents(env, db, siteId, body, { source = "server", ipHash = null } = {}) {
   const raw = Array.isArray(body?.events) ? body.events : body?.event !== undefined ? [{ t: body.event }] : [];
   if (!raw.length || raw.length > 8 || raw.some((e) => !e || !["load", "engage", "pv"].includes(e.t))) return json({ success: false, error: "unsupported_event" }, 422);
   const t = await readToken(env, db, body?.token, { ignoreExpiry: true });
   if (!t.ok) return json({ success: false, error: t.error }, 422);
-  if (t.siteId !== ver.integration.site_id) return json({ success: false, error: "token_for_another_site" }, 403);
+  if (t.siteId !== siteId) return json({ success: false, error: "token_for_another_site" }, 403);
   const visit = await repo.getVisit(db, t.visitId);
-  if (!visit || visit.site_id !== ver.integration.site_id) return json({ success: false, error: "unknown_visit" }, 404);
+  if (!visit || visit.site_id !== siteId) return json({ success: false, error: "unknown_visit" }, 404);
+  if (source === "browser" && visit.source !== "browser") await repo.setVisitSource(db, visit.id, "browser");
   const loads = raw.filter((e) => e.t === "load").length;
   if (!visit.landed_at) {
     if (t.expired) return json({ success: false, error: "token_expired" }, 422);
@@ -99,7 +106,8 @@ export async function handleEvent(env, db, ver, body) {
   let landed = false;
   if (loads) {
     if (!visit.landed_at) landed = await repo.markLanded(db, visit.id, visit.site_id);
-    await repo.addLoads(db, visit.id, loads, body.ip_hash && /^[0-9a-f]{64}$/.test(body.ip_hash) ? body.ip_hash : null);
+    const seen = ipHash || body.ip_hash;
+    await repo.addLoads(db, visit.id, loads, seen && /^[0-9a-f]{64}$/.test(seen) ? seen : null);
   }
   const nowMs = Date.now(), clickedMs = parseSql(visit.clicked_at), landedMs = visit.landed_at ? parseSql(visit.landed_at) : nowMs;
   const eng = raw.filter((e) => e.t === "engage");

@@ -74,10 +74,11 @@ function unseenCard(items, total) {
     <p class="muted" style="margin:8px 0 0">Once marked as seen, a notice moves to <a href="/partner-ads/notifications">Notifications</a>.</p>`);
 }
 
-function tiles(partner, balances) {
+function tiles(partner, balances, sitesEnabled = false) {
   const approved = partner.status === "approved";
   const t = [];
   if (approved) {
+    if (sitesEnabled) t.push({ href: "/partner-ads/sites", title: "My sites", note: "Add your own website, prove it is yours and get it promoted.", go: "Manage sites" });
     t.push({ href: "/partner-ads/campaigns/new", title: "Start a campaign", note: "Pick a site and a page to promote.", go: "New campaign" });
     t.push({ href: "/partner-ads/links", title: "Links & banners", note: "Copy tracking links, QR codes and banner embed code.", go: "Open" });
     t.push({ href: "/partner-ads/reports", title: "Reports", note: "Clicks, verified visits and countries with date presets and exports.", go: "View reports" });
@@ -99,7 +100,7 @@ function campaignGlance(campaigns) {
   return card(`<div class="pcard-head"><h2>Your campaigns</h2><a href="/partner-ads/campaigns">All campaigns</a></div><p style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0">${chips.map(([st, label, tone, n]) => `<a href="/partner-ads/campaigns?status=${h(st)}" style="text-decoration:none">${chip(`${label}: ${n}`, tone)}</a>`).join("")}</p>`);
 }
 
-export function renderPartnerOverview({ partner, channels = [], unreadItems = [], unreadTotal = 0, data = null, nextStep = null, hold = "" }) {
+export function renderPartnerOverview({ sitesEnabled = false, partner, channels = [], unreadItems = [], unreadTotal = 0, data = null, nextStep = null, hold = "" }) {
   const approved = partner.status === "approved";
   const steps = onboardingSteps({ partner, campaigns: data?.campaigns || [], mfaEnabled: data?.mfaEnabled, profileCount: data?.profileCount || 0, termsAccepted: data ? data.termsAccepted : true, clicks: data?.report?.totals?.clicks || 0 });
   const list = checklist(steps, approved);
@@ -112,7 +113,7 @@ export function renderPartnerOverview({ partner, channels = [], unreadItems = []
     <table><tbody><tr><th>Email</th><td>${h(partner.email)}</td></tr><tr><th>Country</th><td>${h(partner.country)}</td></tr>${partner.business_name ? `<tr><th>Business</th><td>${h(partner.business_name)}</td></tr>` : ""}<tr><th>Submitted</th><td>${h(partner.created_at)}</td></tr></tbody></table>
     <h3>Channels</h3>${channels.length ? `<table><tbody>${channels.map((c) => `<tr><td>${h(c.kind)}</td><td>${h(c.url)}</td><td>${c.audience_size == null ? "" : h(c.audience_size)}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">No channels added.</p>`}
     <p><a href="/partner-ads/account">Edit your details</a> · <a href="/partner-ads/account?tab=channels">Channels</a> · <a href="/partner-ads/account?tab=security">Password &amp; security</a></p></details>`;
-  const body = `${KIT_CSS}${OVERVIEW_CSS}${hero}${approved && !list.next ? nbaStrip(nextStep) : ""}${unseenCard(unreadItems, unreadTotal)}${allDone ? "" : list.html}${tiles(partner, data?.balances)}${approved ? campaignGlance(data?.campaigns || []) : ""}${money}${approved ? "" : HOW}${application}`;
+  const body = `${KIT_CSS}${OVERVIEW_CSS}${hero}${approved && !list.next ? nbaStrip(nextStep) : ""}${unseenCard(unreadItems, unreadTotal)}${allDone ? "" : list.html}${tiles(partner, data?.balances, sitesEnabled)}${approved ? campaignGlance(data?.campaigns || []) : ""}${money}${approved ? "" : HOW}${application}`;
   return wrap("Overview", body);
 }
 

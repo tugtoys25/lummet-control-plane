@@ -17,6 +17,9 @@ import * as repo from "../repositories/adnet.js";
 import { reversePartnerPending } from "./earnings.js";
 import { currentStandardVersion } from "../repositories/adnet-money.js";
 import { mentionsReferrals } from "./referrals.js";
+import * as noticeRepo from "../repositories/adnet-staff-notices.js";
+import { visibleTokens } from "./staff-notices.js";
+import { renderAlerts } from "../views/pages/adnet-staff-alerts.js";
 import { renderNotBound, renderOverview, renderPartners, renderPartner, renderAudit } from "../views/pages/adnet-staff.js";
 
 const PAGE = 25;
@@ -100,8 +103,35 @@ export async function handleAdnetStaffRoute(ctx) {
   if ((a === "status" && isApi && method === "GET") || (!a && isPage && method === "GET")) {
     if (!(await can("adnet_partners", "read"))) return deny();
     const [counts, settings] = await Promise.all([repo.countByStatus(db), repo.getSettings(db, SETTING_DEFAULTS)]);
-    if (isApi) return json({ success: true, data: { counts, settings } });
-    return html(await renderOverview(env, admin, { counts, settings, canEditSettings: await can("adnet_settings", "update"), flash }));
+    const alertTokens = settings.staff_notify_inapp === "off" ? [] : await visibleTokens(env, admin).catch(() => []);
+    const unreadAlerts = alertTokens.length ? await noticeRepo.unreadCount(db, alertTokens, admin.id).catch(() => 0) : null;
+    if (isApi) return json({ success: true, data: { counts, settings, unread_alerts: unreadAlerts } });
+    return html(await renderOverview(env, admin, { counts, settings, canEditSettings: await can("adnet_settings", "update"), flash, unreadAlerts }));
+  }
+
+  // ---- alerts: the staff feed. Each person sees only what their permissions cover (see staff-notices.js).
+  if (a === "alerts") {
+    const settings = await repo.getSettings(db, SETTING_DEFAULTS);
+    const tokens = settings.staff_notify_inapp === "off" ? [] : await visibleTokens(env, admin);
+    if (!tokens.length) return deny();
+    if (!b && method === "GET") {
+      const unreadOnly = url.searchParams.get("unread") === "1";
+      const rows = await noticeRepo.listFor(db, tokens, admin.id, { unreadOnly, limit: PAGE + 1, offset: (pageNo - 1) * PAGE });
+      const unread = await noticeRepo.unreadCount(db, tokens, admin.id);
+      if (isApi) return json({ success: true, data: rows.slice(0, PAGE), unread, hasMore: rows.length > PAGE });
+      return html(await renderAlerts(env, admin, { rows: rows.slice(0, PAGE), unread, unreadOnly, page: pageNo, pageSize: PAGE, hasMore: rows.length > PAGE, flash }));
+    }
+    if (b === "read" && !c && ((method === "POST" && isPage) || (method === "POST" && isApi))) {
+      const body = await readBody();
+      if (body.all) await noticeRepo.markAllRead(db, tokens, admin.id);
+      else if (typeof body.id === "string" && body.id.length <= 120) {
+        // Only an alert this person may see can be marked (the list for their tokens is the check).
+        const mine = await noticeRepo.listFor(db, tokens, admin.id, { unreadOnly: true, limit: 200, offset: 0 });
+        if (mine.some((n) => n.id === body.id)) await noticeRepo.markRead(db, [body.id], admin.id);
+      }
+      return isApi ? json({ success: true }) : back("/platform/ads/alerts", "Marked read");
+    }
+    return null;
   }
 
   // ---- partners

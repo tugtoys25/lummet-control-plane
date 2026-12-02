@@ -15,7 +15,7 @@ export async function createSite(db, { id, tenantId, name, host }, a) {
   } catch (e) { if (/unique|constraint/i.test(String(e?.message))) return false; throw e; }
 }
 export const getSite = (db, id) => db.prepare(`SELECT * FROM adnet_sites WHERE id = ?`).bind(id).first();
-export const listSites = (db) => rows(db.prepare(`SELECT s.*, (SELECT COUNT(*) FROM adnet_site_integrations i WHERE i.site_id = s.id AND i.status = 'active') AS active_keys FROM adnet_sites s ORDER BY s.created_at DESC`));
+export const listSites = (db) => rows(db.prepare(`SELECT s.*, (SELECT COUNT(*) FROM adnet_site_integrations i WHERE i.site_id = s.id AND i.status = 'active') AS active_keys, (SELECT display_name FROM adnet_partners p WHERE p.id = s.owner_partner_id) AS owner_name, (SELECT COALESCE(SUM(l.hits), 0) FROM adnet_site_landings l WHERE l.site_id = s.id AND l.day >= date('now', '-7 days')) AS landings_7d FROM adnet_sites s ORDER BY s.created_at DESC`));
 export const listApprovedSites = (db) => rows(db.prepare(`SELECT id, name, host FROM adnet_sites WHERE status = 'approved' ORDER BY name`));
 
 /** Guarded status change with its history row. `from` is the status the caller read. */
@@ -53,6 +53,8 @@ export async function revokeIntegration(db, { id, siteId, actorId, requestId }) 
   ]);
   return Number(r[0]?.meta?.changes || 0) === 1;
 }
+/** The live snippet is alive: keeps the site's key looking connected (at most one write every ten minutes per site). */
+export const touchSnippetSeen = (db, siteId) => db.prepare(`UPDATE adnet_site_integrations SET last_seen_at = CURRENT_TIMESTAMP, last_error = NULL WHERE site_id = ? AND status = 'active' AND (last_seen_at IS NULL OR last_seen_at < datetime('now', '-10 minutes'))`).bind(siteId).run();
 export const touchIntegration = (db, id, templateVersion, error) => db.prepare(`UPDATE adnet_site_integrations SET last_seen_at = CURRENT_TIMESTAMP, template_version = COALESCE(?, template_version), last_error = ? WHERE id = ?`).bind(templateVersion || null, error || null, id).run();
 
 // ---------- pages
@@ -184,6 +186,8 @@ export const getClickContext = (db, code) => db.prepare(
 // ---------- visits
 export const insertVisit = (db, v) => db.prepare(`INSERT INTO adnet_visits (id, link_id, partner_id, campaign_id, site_id, destination_path, country, continent, referrer_host, device, ip_hash, asn, bot_score, signals, status, reason, rate_micro, rate_rule, rate_reason, ua_hash, ip_hash_prev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
   .bind(v.id, v.linkId, v.partnerId, v.campaignId, v.siteId, v.destinationPath, v.country || null, v.continent || null, v.referrerHost || null, v.device || null, v.ipHash || null, v.asn ?? null, v.botScore ?? null, v.signals || null, v.status || "new", v.reason || null, v.rateMicro || 0, v.rateRule || null, v.rateReason || null, v.uaHash || null, v.ipHashPrev || null).run();
+/** Marks a visit as reported by the live snippet (a site we do not host). Only ever moves server -> browser, once, before any verdict. */
+export const setVisitSource = (db, id, source) => db.prepare(`UPDATE adnet_visits SET source = ? WHERE id = ? AND status IN ('new', 'landed')`).bind(source, id).run();
 export const getVisit = (db, id) => db.prepare(`SELECT * FROM adnet_visits WHERE id = ?`).bind(id).first();
 /** True only for the first landing of a visit; a replay changes nothing here (the load counter is raised separately). */
 export async function markLanded(db, id, siteId) {

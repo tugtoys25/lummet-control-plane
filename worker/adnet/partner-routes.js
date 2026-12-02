@@ -10,6 +10,7 @@
 //   POST /partner-ads/logout
 //   /partner-ads/campaigns...      campaigns, links, banners (partner-campaign-routes.js)
 //   /partner-ads/payments, /security, /statements   payments, two-factor, statements (partner-payout-routes.js)
+//   /partner-ads/sites...          My sites: partners who need promotion add and prove a site they own (partner-site-routes.js, needs partner_sites_enabled)
 //   POST /partner-ads/notifications/read
 import { hasChromeMarkers, CHROME_HEADER } from "../site-chrome.js";
 import { adsDb, SETTING_DEFAULTS } from "./config.js";
@@ -21,6 +22,7 @@ import { handlePartnerMoneyRoute } from "./partner-money-routes.js";
 import { handlePartnerPayoutRoute } from "./partner-payout-routes.js";
 import { handlePartnerAssetsRoute, handlePublicBannerFile } from "./partner-assets-routes.js";
 import { handlePartnerClaimsRoute } from "./partner-claims-routes.js";
+import { handlePartnerSiteRoute } from "./partner-site-routes.js";
 import { handlePartnerAccountRoute } from "./partner-account-routes.js";
 import { partnerTurnstile } from "./turnstile.js";
 import { loadPartnerReport } from "./partner-reports.js";
@@ -198,7 +200,7 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
     } else data = { ...base, campaigns: [], report: { totals: { clicks: 0 } } };
     const hold = holdText(settings.hold_hours);
     const nextStep = partner.status === "approved" ? nextAction("overview", { status: partner.status, ...campaignStats(data.campaigns), available: data.balances.available, pending: data.balances.pending, minMicro: Math.max(Number(settings.payout_min_micro) || 0, 0), holdHours: Number(settings.hold_hours) || 0, clicks: data.report.totals.clicks, qualified: data.report.totals.qualified }) : null;
-    return page(renderPartnerOverview({ partner, channels, unreadItems: unread.rows, unreadTotal: await unreadLookup, data: partner.status === "approved" ? data : { ...data, balances: undefined }, nextStep, hold }));
+    return page(renderPartnerOverview({ sitesEnabled: settings.partner_sites_enabled === "on", partner, channels, unreadItems: unread.rows, unreadTotal: await unreadLookup, data: partner.status === "approved" ? data : { ...data, balances: undefined }, nextStep, hold }));
   }
   if (path === "/partner-ads/referrals/export" && method === "GET") {
     const u = url || new URL(request.url);
@@ -250,6 +252,7 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
   if (path === "/partner-ads/links" || path.startsWith("/partner-ads/links/") || /^\/partner-ads\/campaigns\/[^/]+\/banners\//.test(path)) return handlePartnerAssetsRoute({ db, url: url || new URL(request.url), method, path, partner });
   if (path === "/partner-ads/account" || path === "/partner-ads/account/password") return handlePartnerAccountRoute({ env, db, request, url: url || new URL(request.url), method, path, partner, requestId });
   if (path === "/partner-ads/claims" || path.startsWith("/partner-ads/claims/")) return handlePartnerClaimsRoute({ db, request, url: url || new URL(request.url), method, path, partner });
+  if (path === "/partner-ads/sites" || path.startsWith("/partner-ads/sites/")) return handlePartnerSiteRoute({ env, db, request, url: url || new URL(request.url), method, path, partner, requestId });
   if (path.startsWith("/partner-ads/campaigns") || path === "/partner-ads/reports" || path === "/partner-ads/reports.csv") return handlePartnerCampaignRoute({ db, request, url: url || new URL(request.url), method, path, partner, requestId });
   if (path === "/partner-ads/earnings" || path === "/partner-ads/earnings.csv" || path.startsWith("/partner-ads/terms")) return handlePartnerMoneyRoute({ db, request, url: url || new URL(request.url), method, path, partner, ipHash, requestId });
   if (path === "/partner-ads/payments" || path.startsWith("/partner-ads/payments/") || path === "/partner-ads/security" || path.startsWith("/partner-ads/security/") || path.startsWith("/partner-ads/statements")) return handlePartnerPayoutRoute({ env, db, request, url: url || new URL(request.url), method, path, partner, requestId });

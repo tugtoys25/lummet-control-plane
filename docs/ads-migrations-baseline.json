@@ -17,6 +17,10 @@
     "0014_adnet_method_install.sql": "6b67b903b87158a620f54e69951c8c97cbe312e1bdd68e985464aa527dd55907",
     "0015_adnet_partner_page_indexes.sql": "842a3c9d195a8480d65a43004b6d85db22d280403b535386cb3c374598089fc3",
     "0016_adnet_tier_visibility.sql": "d6a69fb5cfd6cf3a41728b1a79a99dd956801cf456fc036a466a8d4d8a74402c",
-    "0017_adnet_referrals.sql": "a7434f331464ba5ed75bb7c5448b212e4a7eebadfff19d3041699b21267d2a76"
+    "0017_adnet_referrals.sql": "a7434f331464ba5ed75bb7c5448b212e4a7eebadfff19d3041699b21267d2a76",
+    "0018_adnet_referral_growth.sql": "9809a627b25bc06f4997bca9313c646e60e3e0200fbf2f57f7c3930363bb3994",
+    "0019_adnet_site_proof.sql": "2a2ae7e60c20aa15ca67333a9c939db468d0346277fab5b79c8e86bdfe9effc4",
+    "0020_adnet_outside_sites.sql": "e34e273531ae2a15bb45ff5f44437ca9119905f53b5563bca14bcb7a7b956a6d",
+    "0021_adnet_site_fees_merge.sql": "7dff79d8a47edf7637874a3ee501cf53d1125b35f2678037e3d5530090fe6cfe"
   }
 }

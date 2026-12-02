@@ -9,7 +9,15 @@
 import { hasPermission } from "../rbac.js";
 import { syncAdsKeyToTenant, describePush } from "./site-push.js";
 import { platformSites, platformSite, platformSitesByHost, adsSitesForTenant, linkAdsSite } from "../repositories/adnet-pickers.js";
-import { createKey, ensureKeyApplied, describeConnect, connectionSteps } from "./site-connect.js";
+import { createKey, ensureKeyApplied, describeConnect, connectionSteps, ensureBrowserKey } from "./site-connect.js";
+import * as proofRepo from "../repositories/adnet-site-proof.js";
+import * as ownerRepo from "../repositories/adnet-site-owner-tools.js";
+import * as feeRepo from "../repositories/adnet-site-fees.js";
+import { feePercent, feePeriod, feeCsv, feeRows, feeTotals, FEE_ERRORS } from "./site-fees.js";
+import { costDays, costCsv, costRows, costTotals } from "./site-owner-costs.js";
+import { runProof, proofSatisfied, countsAsProof, instructions as proofInstructions, makeKeys, newToken, METHODS as PROOF_METHODS } from "./site-proof.js";
+import { notify } from "./staff-notice-write.js";
+import { afterProofPassed } from "./site-auto-approve.js";
 import { siteHealth } from "./integration-health.js";
 import { adsDb, SETTING_DEFAULTS, REASON_MAX } from "./config.js";
 import { validDestinationPath } from "./protocol.js";
@@ -19,6 +27,8 @@ import * as repo from "../repositories/adnet-ads.js";
 import * as moneyRepo from "../repositories/adnet-money.js";
 import { prepareImage, fetchRemoteImage, publicBannerUrl, MAX_BANNER_BYTES } from "./banners.js";
 import { renderSites, renderSite, renderNewKey, renderDomains, renderCampaigns, renderCampaign } from "../views/pages/adnet-staff-ads.js";
+import { renderOwnerCosts } from "../views/pages/adnet-staff-owner-costs.js";
+import { renderOwnerFees } from "../views/pages/adnet-staff-owner-fees.js";
 
 const PAGE = 25;
 const ID = /^[A-Za-z0-9-]{8,64}$/;
@@ -31,6 +41,12 @@ export const CAMPAIGN_DECISIONS = {
   resume: { from: ["paused"], to: "active", notice: { title: "Your campaign is active again" } },
   complete: { from: ["active", "paused"], to: "completed", notice: { title: "Your campaign was completed" } }
 };
+/** Everything the proof card and the JSON need for a site we do not host. Gives the site its token and public key the first time. */
+export async function loadProof(db, site, settings) {
+  const keys = await proofRepo.ensureKeys(db, site.id, makeKeys);
+  const [proofs, landing] = await Promise.all([proofRepo.listProofs(db, site.id), proofRepo.landingSummary(db, site.id)]);
+  return { proofs, landing, policy: settings.site_proof_policy, tracking: settings.outside_site_tracking, instr: proofInstructions({ host: site.host, proofToken: keys.proof_token, publicKey: keys.public_key, baseUrl: settings.ads_base_url }), gate: !proofSatisfied(settings.site_proof_policy, site, proofs) };
+}
 const clean = (v, max) => String(v ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim().slice(0, max);
 
 export async function handleAdnetSitesRoute(ctx) {
@@ -68,8 +84,11 @@ export async function handleAdnetSitesRoute(ctx) {
       if (!(await can("read"))) return deny();
       const [rawSites, keys, cfg] = await Promise.all([repo.listSites(db), repo.activeKeyHealth(db), base.getSettings(db, SETTING_DEFAULTS)]);
       const stale = Number(cfg.integration_stale_hours) || 24, now = Date.now();
-      const sites = rawSites.map((s) => ({ ...s, health: s.status === "approved" ? siteHealth(keys.filter((k) => k.site_id === s.id), now, stale) : null }));
-      return isApi ? json({ success: true, data: sites }) : html(await renderSites(env, admin, { sites, canEdit: await can("update"), flash, platform: await platformSites(env) }));
+      const all = rawSites.map((s) => ({ ...s, health: s.status === "approved" ? siteHealth(keys.filter((k) => k.site_id === s.id), now, stale) : null }));
+      // ?filter=needs_proof: sites we do not host whose ownership is not proven (or was lost) and that are not switched off.
+      const filter = url.searchParams.get("filter") === "needs_proof" ? "needs_proof" : "";
+      const sites = filter ? all.filter((s) => !s.tenant_id && s.status !== "disabled" && (!s.proof_verified_at || s.proof_lost_at)) : all;
+      return isApi ? json({ success: true, data: sites }) : html(await renderSites(env, admin, { sites, canEdit: await can("update"), flash, platform: await platformSites(env), filter, totalSites: all.length }));
     }
     if (!a && method === "POST") {
       if (!(await can("update"))) return deny();
@@ -87,6 +106,54 @@ export async function handleAdnetSitesRoute(ctx) {
       if (ok && auto) await audit("adnet_site", id, "link_auto", true, 200);
       return ok ? done(`/platform/ads/sites/${id}`, true, auto ? `Site added and linked to the Lummet site ${auto.name} (same address).` : "Site added", { id, auto_linked: auto ? auto.tenant_id : null }) : done("/platform/ads/sites", false, "host_already_added", { status: 409 });
     }
+    // Read-only statement of what promotion on partner-added sites cost Lummet (page, CSV, JSON). Nobody is charged by it.
+    if (a === "owner-costs" && method === "GET" && (!b || b === "csv") && !c) {
+      if (!(await can("read"))) return deny();
+      const days = costDays(url.searchParams.get("days"));
+      const rows = await ownerRepo.ownerCostStatement(db, days);
+      if (b === "csv") return new Response(costCsv(rows, days), { status: 200, headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="partner-site-promotion-cost-${days}d.csv"`, "x-content-type-options": "nosniff", "cache-control": "no-store" } });
+      return isApi ? json({ success: true, data: { days, sites: costRows(rows), totals: costTotals(rows) } }) : html(await renderOwnerCosts(env, admin, { rows, days }));
+    }
+    // ---- Optional monthly fee for owners of partner-added sites (setting site_fee_percent; 0 = off, nobody is charged). It moves money, so it needs the finance permission (adnet_finance), not the sites one.
+    if (a === "owner-fees") {
+      const finance = (action) => hasPermission(env, admin, "platform", "adnet_finance", action);
+      const feesHome = (period) => `/platform/ads/sites/owner-fees?period=${period}`;
+      const percent = feePercent(settings);
+      if ((!b || b === "csv") && method === "GET" && !c) {
+        if (!(await finance("read"))) return deny();
+        const period = feePeriod(url.searchParams.get("period"));
+        const fees = await feeRepo.listFees(db, { period });
+        if (b === "csv") return new Response(feeCsv(fees), { status: 200, headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="partner-site-fees-${period}.csv"`, "x-content-type-options": "nosniff", "cache-control": "no-store" } });
+        const [preview, periods, canCharge] = await Promise.all([feeRepo.previewFees(db, { period, percent }), feeRepo.feePeriods(db), finance("update")]);
+        return isApi ? json({ success: true, data: { period, percent, fees: feeRows(fees), totals: feeTotals(feeRows(fees)), not_prepared: preview } }) : html(await renderOwnerFees(env, admin, { period, percent, fees, preview, periods, canCharge, flash }));
+      }
+      if (b === "prepare" && !c && method === "POST") {
+        if (!(await finance("update"))) return deny();
+        const body = await readBody(); const period = clean(body.period, 7);
+        if (percent === 0) return done(feesHome(feePeriod("")), false, "fees_are_off_set_site_fee_percent_above_0_first", { status: 409 });
+        if (!feeRepo.PERIOD_RE.test(period) || !feeRepo.monthIsOver(period)) return done(feesHome(feePeriod("")), false, "choose_a_month_that_is_completely_over");
+        const n = await feeRepo.prepareFees(db, { period, percent, actorId: admin.id, requestId });
+        await audit("adnet_site_fee", period, "prepare", true, 200);
+        return done(feesHome(period), true, n ? `${n} fee${n === 1 ? "" : "s"} prepared for ${period}. Nobody is charged until you take each one.` : `Nothing new to prepare for ${period}.`, { prepared: n });
+      }
+      if (ID.test(b || "") && (c === "charge" || c === "waive") && method === "POST") {
+        if (!(await finance("update"))) return deny();
+        const fee = await feeRepo.getFee(db, b);
+        if (!fee) return done(feesHome(feePeriod("")), false, "no_such_fee", { status: 404 });
+        const back = feesHome(fee.period);
+        if (c === "charge") {
+          const r = await feeRepo.chargeFee(db, { feeId: b, actorId: admin.id, requestId });
+          await audit("adnet_site_fee", b, "charge", r.ok, r.ok ? 200 : 409);
+          return r.ok ? done(back, true, `Taken from ${fee.owner_name || "the owner"}'s available balance.`) : done(back, false, FEE_ERRORS[r.error] || "not_charged", { status: r.error === "not_found" ? 404 : 409 });
+        }
+        const reason = clean((await readBody()).reason, REASON_MAX);
+        if (reason.length < 10) return done(back, false, "a_written_reason_of_at_least_10_characters_is_required");
+        const ok = await feeRepo.waiveFee(db, { feeId: b, reason, actorId: admin.id, requestId });
+        await audit("adnet_site_fee", b, "waive", ok, ok ? 200 : 409);
+        return ok ? done(back, true, "Fee waived.") : done(back, false, FEE_ERRORS.not_open, { status: 409 });
+      }
+      return null;
+    }
     if (!ID.test(a || "")) return null;
     const site = await repo.getSite(db, a);
     if (!site) return isApi ? json({ success: false, error: "not_found" }, 404) : html("Not found", 404);
@@ -98,7 +165,10 @@ export async function handleAdnetSitesRoute(ctx) {
       const lummetSite = site.tenant_id ? platform.find((p) => String(p.tenant_id) === String(site.tenant_id)) || null : null;
       const connection = connectionSteps({ site, integrations, baseUrl: settings.ads_base_url, lummetSite, match });
       const shared = site.tenant_id ? await adsSitesForTenant(db, site.tenant_id, a) : [];
-      return isApi ? json({ success: true, data: { site, integrations, pages, creatives, connection, lummet_site: lummetSite, matches: match } }) : html(await renderSite(env, admin, { platform, site, integrations, pages, creatives, canEdit: await can("update"), baseUrl: settings.ads_base_url, flash, connection, match, lummetSite, shared, staleHours: Number(settings.integration_stale_hours) || 24 }));
+      const proof = site.tenant_id ? null : await loadProof(db, site, settings);
+      const mergedFrom = site.owner_partner_id ? await feeRepo.mergedSites(db, a).catch(() => []) : [];
+      const { proof_token: _hidden, ...publicSite } = site;
+      return isApi ? json({ success: true, data: { site: publicSite, integrations, pages, creatives, connection, lummet_site: lummetSite, matches: match, proof: proof && { policy: proof.policy, satisfied: !proof.gate, results: proof.proofs, landings: proof.landing, instructions: proof.instr } } }) : html(await renderSite(env, admin, { platform, mergedFrom, site, integrations, pages, creatives, canEdit: await can("update"), baseUrl: settings.ads_base_url, flash, connection, match, lummetSite, shared, proof, staleHours: Number(settings.integration_stale_hours) || 24 }));
     }
     if (method !== "POST" || !b) return null;
     if (!(await can("update"))) return deny();
@@ -149,13 +219,95 @@ export async function handleAdnetSitesRoute(ctx) {
     if (b === "status" && !c) {
       const to = String(body.to ?? "");
       if (!["approved", "disabled"].includes(to) || site.status === to) return done(home, false, "not_allowed", { status: 409 });
+      if (to === "approved" && site.merged_into) return done(home, false, "this_site_was_merged_into_another_site", { status: 409 });
       if (to === "approved" && !site.owner_consent_at) return done(home, false, "record_owner_consent_first", { status: 409 });
+      // A site we do not host must have proved it is controlled by its owner (setting site_proof_policy). Staff can still approve with a written reason, which is kept.
+      let override = "";
+      if (to === "approved" && !site.tenant_id && !proofSatisfied(settings.site_proof_policy, site, await proofRepo.listProofs(db, a))) {
+        override = clean(body.override_reason, REASON_MAX);
+        if (override.length < 10) return done(home, false, "proof_required_or_a_written_reason_of_at_least_10_characters", { status: 409 });
+      }
       const ok = await repo.changeSiteStatus(db, { id: a, from: site.status, to, reason: clean(body.reason, REASON_MAX), actorId: admin.id, requestId });
       await audit("adnet_site", a, to, ok, ok ? 200 : 409);
+      if (ok && override) {
+        await proofRepo.recordOverride(db, a, override, a0);
+        await notify(db, settings, { id: `proof-override:${a}:${requestId || Date.now()}`, kind: "feed.proof_overridden", token: "sites", title: `Site approved without proof: ${site.name}`, body: `${site.host}. Reason: ${override}`.slice(0, 380), link: home });
+      }
+      if (ok && to === "approved" && !site.tenant_id && settings.outside_site_tracking !== "off") await ensureBrowserKey(env, db, a, { a0 });
+      // The partner who owns the site (added it in My sites) is told what staff decided.
+      if (ok && site.owner_partner_id) await proofRepo.notifyPartner(db, { id: `site-decision:${a}:${to}:${requestId || Date.now()}`, partnerId: site.owner_partner_id, kind: "site.decision", title: to === "approved" ? `Your site was approved: ${site.host}` : `Your site was paused: ${site.host}`, body: to === "approved" ? "Partners can now promote the pages you listed in My sites." : "Promotion is paused. See My sites, or contact support." }).catch(() => {});
       const auto = ok && to === "approved" && site.tenant_id ? await ensureKeyApplied(env, db, a, { settings, a0, audit }) : null;
       const pushed = ok && site.tenant_id && !auto ? await syncAdsKeyToTenant(env, site.tenant_id) : null;
       const tail = auto ? `. ${describeConnect(auto)}` : pushed ? `. ${describePush(pushed)}` : "";
       return ok ? done(home, true, `Site is now ${to}${tail}`, auto ? { applied: auto.done, connect: auto } : pushed ? { applied: pushed.applied } : {}) : done(home, false, "status_changed_meanwhile", { status: 409 });
+    }
+    if (b === "proof" && !c) {
+      if (site.tenant_id) return done(home, false, "hosted_by_lummet_no_proof_needed", { status: 409 });
+      const method = String(body.method ?? "");
+      if (!PROOF_METHODS.includes(method)) return done(home, false, "unknown_method");
+      const r = await runProof(env, db, site, method, { page: clean(body.page, 200) || "/", baseUrl: settings.ads_base_url });
+      await audit("adnet_site", a, `proof_${method}_${r.ok ? "passed" : "failed"}`, r.ok, 200);
+      const day = new Date().toISOString().slice(0, 10);
+      if (r.ok && r.firstPass) await notify(db, settings, { id: `proof:${a}:${method}:passed`, kind: "feed.proof_passed", token: "sites", title: `Proof passed: ${site.host}`, body: r.detail, link: home });
+      if (!r.ok) await notify(db, settings, { id: `proof:${a}:${method}:failed:${day}`, kind: "feed.proof_failed", token: "sites", title: `Proof check failed: ${site.host}`, body: r.detail, link: home });
+      // The owner proved control, so the hand-written "owner consent" step is satisfied by the proof itself.
+      if (r.ok && countsAsProof(settings.site_proof_policy, method) && !site.owner_consent_at) await proofRepo.recordProofConsent(db, a, method);
+      if (r.ok && site.status === "approved" && settings.outside_site_tracking !== "off") await ensureBrowserKey(env, db, a, { a0 });
+      const settled = r.ok ? await afterProofPassed(env, db, settings, a, method, { a0 }).catch(() => null) : null;
+      if (settled?.approved) await audit("adnet_site", a, "auto_approved", true, 200);
+      if (isApi) return json({ success: true, passed: r.ok, detail: r.detail, auto_approved: !!settled?.approved });
+      if (settled?.approved) return back(home, `${r.detail} The site was approved automatically.`, "success");
+      return isApi ? json({ success: true, passed: r.ok, detail: r.detail }) : back(home, r.detail, r.ok ? "success" : "error");
+    }
+    if (b === "takeover" && !c) {
+      // A partner added this site in My sites and staff need to manage it themselves (for example the real owner is someone else). It leaves the partner's list; the reason is kept and the partner is told.
+      if (!site.owner_partner_id) return done(home, false, "no_partner_owns_this_site", { status: 409 });
+      const reason = clean(body.reason, REASON_MAX);
+      if (reason.length < 10) return done(home, false, "a_written_reason_of_at_least_10_characters_is_required");
+      const ok = await proofRepo.takeOverSite(db, { siteId: a, reason, actorId: admin.id, requestId });
+      await audit("adnet_site", a, "take_over", ok, ok ? 200 : 409);
+      if (ok) await proofRepo.notifyPartner(db, { id: `site-takeover:${a}:${requestId || Date.now()}`, partnerId: site.owner_partner_id, kind: "site.decision", title: `Staff took over the management of ${site.host}`, body: "It no longer appears in My sites. Contact support if you have questions." }).catch(() => {});
+      return ok ? done(home, true, "Taken over. The partner no longer owns this site.") : done(home, false, "status_changed_meanwhile", { status: 409 });
+    }
+    if (b === "transfer" && !c) {
+      // Move a partner-added site to another approved partner (for example the real owner is a different account). A written reason is kept in the history; both partners are told.
+      if (!site.owner_partner_id) return done(home, false, "no_partner_owns_this_site", { status: 409 });
+      const reason = clean(body.reason, REASON_MAX);
+      if (reason.length < 10) return done(home, false, "a_written_reason_of_at_least_10_characters_is_required");
+      const target = await ownerRepo.findPartnerRef(db, body.to_partner);
+      if (!target) return done(home, false, "no_partner_with_that_id_or_email", { status: 404 });
+      if (target.id === site.owner_partner_id) return done(home, false, "that_partner_already_owns_this_site", { status: 409 });
+      if (target.status !== "approved") return done(home, false, "the_new_owner_must_be_an_approved_partner", { status: 409 });
+      const limit = Math.max(1, Math.min(50, Number(settings.partner_site_limit) || 5));
+      const ok = await ownerRepo.transferSite(db, { siteId: a, toPartnerId: target.id, reason, actorId: admin.id, requestId, limit });
+      await audit("adnet_site", a, "transfer", ok, ok ? 200 : 409);
+      if (ok) {
+        const tag = requestId || Date.now();
+        await proofRepo.notifyPartner(db, { id: `site-transfer-out:${a}:${tag}`, partnerId: site.owner_partner_id, kind: "site.decision", title: `Staff moved ${site.host} to another partner`, body: "It no longer appears in My sites. Contact support if you have questions." }).catch(() => {});
+        await proofRepo.notifyPartner(db, { id: `site-transfer-in:${a}:${tag}`, partnerId: target.id, kind: "site.decision", title: `${site.host} was added to your My sites`, body: "Staff moved this site to you. Check its ownership proof and the pages you want promoted." }).catch(() => {});
+      }
+      return ok ? done(home, true, `Moved to ${target.display_name}.`) : done(home, false, "not_moved_the_new_owner_may_be_at_their_site_limit_or_the_site_changed", { status: 409 });
+    }
+    if (b === "merge" && !c) {
+      // Fold a partner's duplicate site into another site of the same partner (for example www.example.com into example.com). Visits, earnings, links and campaigns stay where they are; see feeRepo.mergeSites.
+      if (!site.owner_partner_id) return done(home, false, "only_partner_added_sites_can_be_merged", { status: 409 });
+      const reason = clean(body.reason, REASON_MAX);
+      if (reason.length < 10) return done(home, false, "a_written_reason_of_at_least_10_characters_is_required");
+      const target = await feeRepo.findSiteRef(db, body.into);
+      if (!target) return done(home, false, "no_site_with_that_id_or_address", { status: 404 });
+      const blocker = await feeRepo.mergeBlocker(db, a, target.id);
+      if (blocker) return done(home, false, blocker, { status: 409 });
+      const ok = await feeRepo.mergeSites(db, { sourceId: a, targetId: target.id, reason, actorId: admin.id, requestId });
+      await audit("adnet_site", a, "merge", ok, ok ? 200 : 409);
+      if (ok) await proofRepo.notifyPartner(db, { id: `site-merge:${a}:${requestId || Date.now()}`, partnerId: site.owner_partner_id, kind: "site.decision", title: `Staff merged ${site.host} into ${target.host}`, body: `Its pages and banners now belong to ${target.host}. Your earlier visits and earnings are unchanged. If ${site.host} still carries the live snippet, replace it with the snippet shown for ${target.host} in My sites.` }).catch(() => {});
+      return ok ? done(`/platform/ads/sites/${target.id}`, true, `Merged into ${target.host}.`, { into: target.id }) : done(home, false, "not_merged_the_sites_changed_meanwhile", { status: 409 });
+    }
+    if (b === "proof" && c === "rotate") {
+      if (site.tenant_id) return done(home, false, "hosted_by_lummet_no_proof_needed", { status: 409 });
+      await proofRepo.ensureKeys(db, a, makeKeys);
+      await proofRepo.rotateToken(db, a, newToken(), a0);
+      await audit("adnet_site", a, "proof_token_rotated", true, 200);
+      return done(home, true, "A new token was made. The old DNS record, file and meta tag no longer count; put the new values in place and check again.");
     }
     if (b === "integrations" && !c) {
       const key = await createKey(env, db, a, a0);

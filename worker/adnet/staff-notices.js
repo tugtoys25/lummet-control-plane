@@ -38,8 +38,8 @@ export async function visibleTokens(env, admin) {
 export async function recipients(env, token) {
   const resources = TOKENS[token]?.resources || [];
   if (!env.LUMMET_DB || !resources.length) return [];
-  const r = await env.LUMMET_DB.prepare(`SELECT DISTINCT a.email FROM lummet_admins a WHERE a.role IN ('super_admin', 'master_admin') OR EXISTS (SELECT 1 FROM lummet_admin_permissions p WHERE p.admin_id = a.id AND p.area = 'platform' AND p.action = 'read' AND p.allowed = 1 AND p.resource IN (${resources.map(() => "?").join(",")}))`).bind(...resources).all();
-  return (r.results || []).map((x) => String(x.email || "").trim().toLowerCase()).filter((e) => /^[^\s@]+@[^\s@]+$/.test(e));
+  const found = await repo.staffEmails(env.LUMMET_DB, resources);
+  return found.map((x) => String(x.email || "").trim().toLowerCase()).filter((e) => /^[^\s@]+@[^\s@]+$/.test(e));
 }
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

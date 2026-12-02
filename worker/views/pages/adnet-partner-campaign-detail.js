@@ -8,7 +8,7 @@ import { LINK_UI_CSS, copyScript, linkCell, qrBlock } from "./adnet-partner-link
 import { CHART_CSS, kpiCards, trendChart, fmt } from "./adnet-partner-charts.js";
 import { KIT_CSS, card, emptyState } from "./adnet-ui-kit.js";
 import { OVERVIEW_CSS } from "./adnet-partner-overview.js";
-import { ratesByTier } from "./adnet-partner-rates.js";
+import { ratesByTier, ratesHiddenByStaff } from "./adnet-partner-rates.js";
 import { nbaStrip } from "./adnet-partner-nba.js";
 
 const h = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -28,7 +28,7 @@ export function campaignTabs(id, active, count = {}) {
 const TAB_CSS = `<style>.pa .two-col{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 16px}.pa .two-col .pcard{margin:14px 0}</style>`;
 const intro = (text) => `<p class="muted">${text}</p>`;
 
-function resultsTab({ c, counts, earned, rates, days, preferred, nextStep }) {
+function resultsTab({ c, counts, earned, rates, days, preferred, nextStep, ratesText }) {
   const total = (Number(earned.pending) || 0) + (Number(earned.approved) || 0);
   const kpis = kpiCards([
     { label: "Clicks", value: counts.clicks, delta: false }, { label: "Reached the page", value: counts.landed, delta: false },
@@ -38,8 +38,9 @@ function resultsTab({ c, counts, earned, rates, days, preferred, nextStep }) {
   const earn = card(`<div class="pcard-head"><h2>Earnings on this campaign</h2><a class="btn-small" href="/partner-ads/earnings">Earnings</a></div>
     <p><strong>${money(total)}</strong> <span class="muted">(${money(earned.pending)} pending, ${money(earned.approved)} available)</span></p>
     <p class="muted">Pending money becomes available after the hold time. <a href="/partner-ads/help?topic=earnings">How payouts work</a></p>`);
-  const rate = rates.length
-    ? card(`<h2>What a verified visit earns</h2><p class="muted">By the visitor's country. Visits from other countries are not counted.</p>${ratesByTier(rates, money)}`)
+  const rate = ratesHiddenByStaff(rates, ratesText) ? ""
+    : rates.length
+    ? card(`<h2>What a verified visit earns</h2><p class="muted">By the visitor's country. Visits from other countries are not counted.</p>${ratesByTier(rates, money, ratesText)}`)
     : card(`<h2>What a verified visit earns</h2><p class="muted">No rates are set for this campaign yet.</p>`);
   const share = preferred ? card(`<div class="pcard-head"><h2>Your link</h2><a class="btn-small" href="/partner-ads/campaigns/${h(c.id)}?tab=links">All links</a></div><p class="muted">Share this where your audience will see it.</p>${linkCell(preferred.url)}`) : "";
   const chart = days ? `<div class="pcard">${trendChart(days, { title: "Last 30 days" })}</div>` : "";
@@ -80,12 +81,12 @@ function settingsTab({ c, canResume }) {
  * tab: one of CAMPAIGN_TABS. links: rows of the campaign's links. domains: reserved domains that can still get a link. creatives: the
  * site's active banners. days: the 30-day daily rows for the chart (Results only). linkResults: Map of link id to 30-day results.
  */
-export function renderCampaignDetail({ c, tab = "results", links = [], domains = [], creatives = [], counts, canResume, flashMessage, rates = [], earned = { pending: 0, approved: 0 }, days = null, linkResults = new Map(), nextStep = null }) {
+export function renderCampaignDetail({ c, tab = "results", links = [], domains = [], creatives = [], counts, canResume, flashMessage, rates = [], earned = { pending: 0, approved: 0 }, days = null, linkResults = new Map(), nextStep = null, ratesText = null }) {
   const active = CAMPAIGN_TABS.includes(tab) ? tab : "results";
   const rows = links.map((l) => ({ l, url: linkUrl(l, { siteHost: c.site_host, pagePath: c.page_path, domainHost: l.domain_host }) }));
   const have = new Set(links.map((l) => `${l.kind}:${l.domain_id}`));
   const makers = c.status === "active" && c.site_status === "approved" ? [{ kind: "site_long", domain_id: "" }, { kind: "site_short", domain_id: "" }, ...domains.map((d) => ({ kind: "reserved", domain_id: d.id, host: d.hostname }))].filter((o) => !have.has(`${o.kind}:${o.domain_id}`)) : [];
   const preferred = rows.find((r) => r.l.kind === "site_short") || rows[0];
-  const part = { results: () => resultsTab({ c, counts, earned, rates, days, preferred, nextStep }), links: () => linksTab({ c, rows, makers, results: linkResults }), banners: () => bannersTab({ c, creatives, preferred }), settings: () => settingsTab({ c, canResume }) }[active]();
+  const part = { results: () => resultsTab({ c, counts, earned, rates, days, preferred, nextStep, ratesText }), links: () => linksTab({ c, rows, makers, results: linkResults }), banners: () => bannersTab({ c, creatives, preferred }), settings: () => settingsTab({ c, canResume }) }[active]();
   return wrap(c.name, `${KIT_CSS}${CHART_CSS}${LINK_UI_CSS}${TAB_CSS}${copyScript()}<p class="muted"><a href="/partner-ads/campaigns">&larr; All campaigns</a></p><h1>${h(c.name)} ${tag(c.status)}</h1>${flash(flashMessage)}<p>${h(STATUS_TEXT[c.status] || "")}</p>${campaignTabs(c.id, active, { links: rows.length, banners: preferred ? creatives.length : 0 })}${part}`);
 }

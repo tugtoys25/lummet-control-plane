@@ -10,6 +10,7 @@ import * as settingsRepo from "../repositories/adnet.js";
 import { SETTING_DEFAULTS } from "./config.js";
 import { nextAction, campaignStats } from "./partner-guidance.js";
 import { ratePreviewList } from "./rates.js";
+import { ratesTextFrom } from "../views/pages/adnet-partner-rates.js";
 import { resolveRange } from "./date-range.js";
 import { spreadsheet } from "./xlsx.js";
 import { earningsCsv, EARNINGS_EXPORTS } from "./partner-earnings.js";
@@ -36,7 +37,7 @@ export async function handlePartnerMoneyRoute({ db, request, url, method, path, 
     }
     const q = { partnerId: partner.id, since: range.since, until: range.until, campaignId };
     const settings = await settingsRepo.getSettings(db, SETTING_DEFAULTS);
-    const [balances, camps, reasons, rates, totals, perDay] = await Promise.all([repo.balances(db, partner.id), repo.earnedByCampaignInRange(db, q), repo.earningReasonsInRange(db, q), ratePreviewList(db, { partnerId: partner.id, campaignId }), repo.periodTotals(db, q), repo.earnedByDay(db, q)]);
+    const [balances, camps, reasons, rates, totals, perDay] = await Promise.all([repo.balances(db, partner.id), repo.earnedByCampaignInRange(db, q), repo.earningReasonsInRange(db, q), settings.partner_rates_show === "off" ? [] : ratePreviewList(db, { partnerId: partner.id, campaignId }), repo.periodTotals(db, q), repo.earnedByDay(db, q)]);
     const have = new Map(perDay.map((d) => [d.k, d]));
     const days = [];
     for (let ms = Date.parse(`${range.from}T00:00:00Z`); ms <= Date.parse(`${range.to}T00:00:00Z`); ms += 86400000) { const k = new Date(ms).toISOString().slice(0, 10), d = have.get(k); days.push({ k, micro: Number(d?.micro || 0), visits: Number(d?.visits || 0) }); }
@@ -44,7 +45,7 @@ export async function handlePartnerMoneyRoute({ db, request, url, method, path, 
     const byCampaign = sortRows(campaignId ? camps.filter((r) => r.campaign_id === campaignId) : camps, state, { name: (r) => String(r.name).toLowerCase(), visits: (r) => Number(r.visits), pending: (r) => Number(r.pending), approved: (r) => Number(r.approved) }, "approved");
     const minMicro = Math.max(Number(settings.payout_min_micro) || 0, 0), holdHours = Number(settings.hold_hours) || 0;
     const nextStep = nextAction("earnings", { status: partner.status, ...campaignStats(mine), available: balances.available, pending: balances.pending, minMicro, holdHours, scoped: !!campaignId, id: campaignId, earned: totals.earned });
-    return page(renderEarnings({ balances, byCampaign, reasons, rates, range, totals, days, state, flashMessage: flashOf(url), campaigns: mine, campaignId, nextStep, minMicro, holdHours }));
+    return page(renderEarnings({ balances, byCampaign, reasons, rates, range, totals, days, state, flashMessage: flashOf(url), campaigns: mine, campaignId, nextStep, minMicro, holdHours, ratesText: ratesTextFrom(settings) }));
   }
   if (path === "/partner-ads/terms" && method === "GET") return page(renderTerms({ versions: (await repo.offeredVersions(db, partner.id)).map((v) => ({ ...v, accepted: !!v.accepted })), flashMessage: flashOf(url) }));
   const m = /^\/partner-ads\/terms\/([A-Za-z0-9-]{8,64})\/accept$/.exec(path);

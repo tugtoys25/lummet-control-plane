@@ -6,7 +6,7 @@ import { CHART_CSS, kpiCards, earningsChart } from "./adnet-partner-charts.js";
 import { LINK_UI_CSS, sortHead } from "./adnet-partner-link-ui.js";
 import { nbaStrip } from "./adnet-partner-nba.js";
 import { KIT_CSS, card } from "./adnet-ui-kit.js";
-import { ratesByTier } from "./adnet-partner-rates.js";
+import { ratesByTier, ratesHiddenByStaff } from "./adnet-partner-rates.js";
 import { holdText, sectionAction } from "../../adnet/partner-guidance.js";
 
 const h = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -20,7 +20,7 @@ export const EARN_SORT_LIST = EARN_SORTS;
 export const earnHref = (range, extra = {}) => `/partner-ads/earnings?${new URLSearchParams({ range: range.id, ...(range.id === "custom" ? { from: range.from, to: range.to } : {}), ...extra })}`;
 export const earnExportHref = (range, kind, format, extra = {}) => `/partner-ads/earnings.csv?${new URLSearchParams({ range: range.id, ...(range.id === "custom" ? { from: range.from, to: range.to } : {}), kind, ...(format ? { format } : {}), ...extra })}`;
 
-export function renderEarnings({ balances, byCampaign, reasons, rates, flashMessage, range, totals, days, state, campaigns = [], campaignId = "", nextStep = null, minMicro = 0, holdHours = 0 }) {
+export function renderEarnings({ balances, byCampaign, reasons, rates, flashMessage, range, totals, days, state, campaigns = [], campaignId = "", nextStep = null, minMicro = 0, holdHours = 0, ratesText = null }) {
   const scope = campaignId ? { campaign: campaignId } : {};
   const picked = campaigns.find((c) => c.id === campaignId);
   const total = balances.pending + balances.available + balances.paid;
@@ -49,7 +49,7 @@ export function renderEarnings({ balances, byCampaign, reasons, rates, flashMess
   <div class="export-row"><strong>Export:</strong> <span>Earnings per visit: <a href="${h(earnExportHref(range, "earnings", undefined, scope))}">CSV</a> · <a href="${h(earnExportHref(range, "earnings", "xlsx", scope))}">Excel</a></span><span>Balance history (ledger): <a href="${h(earnExportHref(range, "ledger", undefined, scope))}">CSV</a> · <a href="${h(earnExportHref(range, "ledger", "xlsx", scope))}">Excel</a></span><span>Monthly <a href="/partner-ads/statements">statements</a></span></div>
   <h2>By campaign</h2>${campaignTable}
   ${reasons.length ? `<h2>Verified visits that earned nothing</h2><table><tbody>${reasons.map((r) => `<tr><td>${h(whyText(r.reason))}</td><td>${h(r.n)}</td></tr>`).join("")}</tbody></table>` : ""}
-  <h2>Rates</h2>${rates.length ? `<details open><summary>Per verified visit, by country</summary>${ratesByTier(rates, money)}</details>` : `<p class="muted">No rates are set yet.</p>`}`);
+  ${ratesHiddenByStaff(rates, ratesText) ? "" : `<h2>Rates</h2>${rates.length ? `<details open><summary>Per verified visit, by country</summary>${ratesByTier(rates, money, ratesText)}</details>` : `<p class="muted">No rates are set yet.</p>`}`}`);
 }
 
 export function renderTerms({ versions, flashMessage }) {

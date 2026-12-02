@@ -11,6 +11,9 @@ import { hasChromeMarkers, CHROME_HEADER } from "../site-chrome.js";
 import * as repo from "../repositories/adnet-ads.js";
 import * as moneyRepo from "../repositories/adnet-money.js";
 import { ratePreviewList } from "./rates.js";
+import * as settingsRepo from "../repositories/adnet.js";
+import { SETTING_DEFAULTS } from "./config.js";
+import { ratesTextFrom } from "../views/pages/adnet-partner-rates.js";
 import { newLinkCode } from "./protocol.js";
 import { renderCampaignList, renderNewCampaign, CAMPAIGN_ERRORS, CAMPAIGN_STATUSES } from "../views/pages/adnet-partner-campaigns.js";
 import { renderCampaignDetail, CAMPAIGN_TABS } from "../views/pages/adnet-partner-campaign-detail.js";
@@ -113,18 +116,18 @@ export async function handlePartnerCampaignRoute({ db, request, url, method, pat
     const live = c.status === "active" || c.status === "paused";
     const month = resolveRange({ range: "30d" });
     // Every tab needs the links (the tab bar counts them) and the counts; the rest is loaded only by the tab that shows it.
-    const [links, counts] = await Promise.all([repo.listLinks(db, a), repo.visitCounts(db, { campaignId: a })]);
+    const [links, counts, settings] = await Promise.all([repo.listLinks(db, a), repo.visitCounts(db, { campaignId: a }), tab === "results" && live ? settingsRepo.getSettings(db, SETTING_DEFAULTS) : null]);
     const [creatives, domains, rates, earned, linkResults, report] = await Promise.all([
       live ? repo.listCreatives(db, c.site_id, true) : [],
       tab === "links" && c.status === "active" ? repo.listDomains(db, true) : [],
-      tab === "results" && live ? ratePreviewList(db, { partnerId: partner.id, campaignId: c.id }) : [],
+      tab === "results" && live && settings.partner_rates_show !== "off" ? ratePreviewList(db, { partnerId: partner.id, campaignId: c.id }) : [],
       moneyRepo.campaignEarned(db, c.id),
       tab === "links" ? perLinkResults(db, partner.id, month) : new Map(),
       tab === "results" ? loadPartnerReport(db, partner.id, month, { campaignId: c.id }) : null
     ]);
     const canResume = String(c.decided_by || "").startsWith("partner:");
     const nextStep = tab === "results" ? nextAction("campaign", { status: partner.status, id: c.id, cstatus: c.status, canResume, links: links.length, clicks: counts.clicks, qualified: counts.qualified }) : null;
-    return page(renderCampaignDetail({ c, tab, links, domains, creatives, counts, rates, earned, canResume, flashMessage: flashOf(url), days: report ? report.daysFilled : null, linkResults, nextStep }));
+    return page(renderCampaignDetail({ c, tab, links, domains, creatives, counts, rates, earned, canResume, flashMessage: flashOf(url), days: report ? report.daysFilled : null, linkResults, nextStep, ratesText: settings ? ratesTextFrom(settings) : null }));
   }
 
   if (b === "links" && method === "POST") {

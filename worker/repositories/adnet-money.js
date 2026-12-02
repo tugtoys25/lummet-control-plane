@@ -9,6 +9,17 @@ const changed = (r) => Number(r?.meta?.changes || 0);
 
 // ---------- tiers and country assignments
 export const listTiers = (db) => rows(db.prepare(`SELECT * FROM adnet_tiers ORDER BY sort, id`));
+/** Which tiers partners may see (display only). Before the migration is applied every tier shows. */
+export const tierVisibility = async (db) => { try { return new Map((await rows(db.prepare(`SELECT id, partner_visible FROM adnet_tiers`))).map((t) => [t.id, Number(t.partner_visible) !== 0])); } catch (_) { return new Map(); } };
+export async function setTierVisible(db, { id, visible }, a) {
+  const old = (await tierVisibility(db)).get(id);
+  if (old === undefined) return false;
+  await db.batch([
+    db.prepare(`UPDATE adnet_tiers SET partner_visible = ? WHERE id = ?`).bind(visible ? 1 : 0, id),
+    auditStatement(db, { actorType: "staff", actorId: a.actorId, action: "tier.visibility", entityType: "tier", entityId: id, oldValue: old ? "shown" : "hidden", newValue: visible ? "shown" : "hidden", requestId: a.requestId })
+  ]);
+  return true;
+}
 export const listCountryTiers = (db) => rows(db.prepare(`SELECT country, tier_id FROM adnet_country_tiers ORDER BY tier_id, country`));
 export const getCountryTier = async (db, country) => (await db.prepare(`SELECT tier_id FROM adnet_country_tiers WHERE country = ?`).bind(country).first())?.tier_id || null;
 export async function setCountryTier(db, { country, tierId }, a) {

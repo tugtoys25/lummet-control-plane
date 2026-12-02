@@ -1,19 +1,25 @@
 // Staff side of partner referrals, served through the Ad money route table (permission adnet_finance: read to look, update to change).
 //   GET  /platform/ads/referrals[?tab=overview|referrers|partners|commissions&q=&status=&page=]
-//   POST referrals/override   { partner_id, rate_percent (empty = program rate), blocked }
+//   GET  referrals/export?kind=referrers|partners|commissions[&q=&status=&review=1][&format=xlsx]   CSV or Excel, same rows as the tab (read)
+//   POST referrals/override   { partner_id, rate_percent (empty = program rate), tiers (empty = program tiers, e.g. "3:8,10:12"), blocked }
 //   POST referrals/review     { partner_id, decision: approve|reject }       a flagged sign-up (same network as the referrer)
 //   POST referrals/reassign   { partner_id, referrer_id (empty = detach), reason }
 //   POST referrals/code-reset { partner_id }
 //   POST referrals/settle     { visit_id }                                    a commission already inside a payout whose earning was reversed: debit the referrer
 // The program switches and rates are the "referrals" settings (cards on the same page, saved through POST /platform/ads/settings).
 import { SETTING_DEFAULTS } from "./config.js";
-import { newCode, programFrom } from "./referrals.js";
+import { newCode, programFrom, mentionsReferrals, monthStart, REFERRAL_CLAUSE } from "./referrals.js";
+import { parseTiers } from "./referral-tiers.js";
+import { currentStandardVersion } from "../repositories/adnet-money.js";
+import { spreadsheet } from "./xlsx.js";
+import { staffReferrersCsv, staffRelationshipsCsv, staffCommissionsCsv, EXPORT_MAX } from "./referral-export.js";
 import * as base from "../repositories/adnet.js";
 import * as repo from "../repositories/adnet-referrals.js";
 import { addAdjustment } from "../repositories/adnet-payouts.js";
 import { renderStaffReferrals, STAFF_TABS } from "../views/pages/adnet-staff-referrals.js";
 
 const PAGE = 25;
+const program_ = (s) => programFrom(s);
 const ID = /^[A-Za-z0-9-]{8,64}$/;
 const clean = (v, max) => String(v ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim().slice(0, max);
 
@@ -31,9 +37,27 @@ export async function handleStaffReferrals(c) {
     if (tab === "referrers") data.referrers = await repo.listReferrers(db, { q, limit: PAGE + 1, offset: off });
     if (tab === "partners") { data.relationships = await repo.listRelationships(db, { q, review: url.searchParams.get("review") === "1", limit: PAGE + 1, offset: off }); data.choices = await repo.referrerChoices(db); }
     if (tab === "commissions") data.commissions = await repo.listCommissionsStaff(db, { status, limit: PAGE + 1, offset: off });
+    if (tab === "overview") {
+      const terms = await currentStandardVersion(db).catch(() => null);
+      data.terms = { version: terms ? terms.version : null, mentions: terms ? mentionsReferrals(terms.body) : false, ack: settings.referral_terms_ack === "on", clause: REFERRAL_CLAUSE };
+      data.month = { spent: await repo.creditedSince(db, monthStart(new Date())), waiting: await repo.countUndecided(db, program_(settings).minReferredMicro) };
+    }
     if (tab === "overview") { data.review = await repo.listRelationships(db, { review: true, limit: 10, offset: 0 }); data.clawReview = await repo.listCommissionsStaff(db, { status: "clawback_review", limit: 10, offset: 0 }); }
     for (const k of ["referrers", "relationships", "commissions"]) if (data[k]) { data.hasMore = data[k].length > PAGE; data[k] = data[k].slice(0, PAGE); }
     return isApi ? json({ success: true, data: { totals: data.totals, program: data.program, rows: data.referrers || data.relationships || data.commissions || [] } }) : html(await renderStaffReferrals(env, admin, { ...data, flash: c.flash }));
+  }
+  if (a === "export" && method === "GET") {
+    if (!(await can("read"))) return deny();
+    const kind = ["referrers", "partners", "commissions"].includes(url.searchParams.get("kind")) ? url.searchParams.get("kind") : "commissions";
+    const q = clean(url.searchParams.get("q"), 80);
+    const status = ["credited", "clawed_back", "clawback_review"].includes(url.searchParams.get("status")) ? url.searchParams.get("status") : "";
+    const lim = { limit: EXPORT_MAX, offset: 0 };
+    let list; let csv;
+    if (kind === "referrers") { list = await repo.listReferrers(db, { q, ...lim }); csv = staffReferrersCsv(list); }
+    else if (kind === "partners") { list = await repo.listRelationships(db, { q, review: url.searchParams.get("review") === "1", ...lim }); csv = staffRelationshipsCsv(list); }
+    else { list = await repo.listCommissionsStaff(db, { status, ...lim }); csv = staffCommissionsCsv(list); }
+    await audit("adnet_referral", kind, "export", true, 200);
+    return spreadsheet(url, new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="referral-${kind}-${new Date().toISOString().slice(0, 10)}.csv"`, "cache-control": "no-store", "x-export-truncated": list.length >= EXPORT_MAX ? "yes" : "no" } }));
   }
   if (method !== "POST") return null;
   if (!(await can("update"))) return deny();
@@ -45,7 +69,9 @@ export async function handleStaffReferrals(c) {
     const raw = clean(body.rate_percent, 8);
     let bps = null;
     if (raw !== "") { const n = Number(raw); if (!/^\d{1,2}(\.\d{1,2})?$/.test(raw) || !Number.isFinite(n) || n > 50) return done(false, "rate_must_be_0_to_50_percent", {}, `${to}?tab=referrers`); bps = Math.round(n * 100); }
-    if (!(await repo.setOverride(db, { id: pid, rateBps: bps, blocked: body.blocked === "on" || body.blocked === "1" }, a0))) return done(false, "unknown_partner", { status: 404 }, `${to}?tab=referrers`);
+    const tiers = parseTiers(clean(body.tiers, 200));
+    if (!tiers.ok) return done(false, tiers.error, {}, `${to}?tab=referrers`);
+    if (!(await repo.setOverride(db, { id: pid, rateBps: bps, tiers: tiers.value, blocked: body.blocked === "on" || body.blocked === "1" }, a0))) return done(false, "unknown_partner", { status: 404 }, `${to}?tab=referrers`);
     await audit("adnet_referral", pid, "override", true, 200);
     return done(true, "Referrer settings saved", {}, `${to}?tab=referrers`);
   }

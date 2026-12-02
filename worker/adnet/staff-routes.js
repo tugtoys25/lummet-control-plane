@@ -15,6 +15,8 @@ import { adsDb, SETTING_DEFAULTS, ADNET_SETTINGS, DECISIONS, REASON_MAX, PARTNER
 import { validateDecision } from "./validate.js";
 import * as repo from "../repositories/adnet.js";
 import { reversePartnerPending } from "./earnings.js";
+import { currentStandardVersion } from "../repositories/adnet-money.js";
+import { mentionsReferrals } from "./referrals.js";
 import { renderNotBound, renderOverview, renderPartners, renderPartner, renderAudit } from "../views/pages/adnet-staff.js";
 
 const PAGE = 25;
@@ -59,15 +61,24 @@ export async function handleAdnetStaffRoute(ctx) {
 
   // ---- settings
   if (a === "settings" && !b) {
-    if (method === "GET" && isApi) { if (!(await can("adnet_settings", "read")) && !(await can("adnet_rules", "read")) && !(await can("adnet_finance", "read")) && !(await can("adnet_payouts", "read"))) return deny(); return json({ success: true, data: await repo.getSettings(db, SETTING_DEFAULTS) }); }
+    if (method === "GET" && isApi) { if (!(await can("adnet_settings", "read")) && !(await can("adnet_rules", "read")) && !(await can("adnet_finance", "read")) && !(await can("adnet_referrals", "read")) && !(await can("adnet_payouts", "read"))) return deny(); return json({ success: true, data: await repo.getSettings(db, SETTING_DEFAULTS) }); }
     if ((method === "POST" && isPage) || (method === "PUT" && isApi)) {
       const body = await readBody();
       const key = String(body.key ?? "");
       const group = ADNET_SETTINGS[key]?.group; const verification = group === "verification"; // verification rules, money and payout settings have their own permissions
-      if (!(await can(group === "money" || group === "referrals" ? "adnet_finance" : group === "payouts" ? "adnet_payouts" : verification ? "adnet_rules" : "adnet_settings", "update"))) return deny();
+      const allowed = group === "referrals" ? (await can("adnet_referrals", "update")) || (await can("adnet_finance", "update")) : await can(group === "money" ? "adnet_finance" : group === "payouts" ? "adnet_payouts" : verification ? "adnet_rules" : "adnet_settings", "update");
+      if (!allowed) return deny();
       const home = group === "referrals" ? "/platform/ads/referrals" : group === "money" ? "/platform/ads/finance" : group === "payouts" ? "/platform/ads/payouts" : verification ? "/platform/ads/rules" : "/platform/ads";
       const norm = normalizeSettingValue(key, body.value);
       if (!norm.ok) return isApi ? json({ success: false, error: norm.error }, 422) : back(home, `Could not save: ${String(norm.error).replace(SAFE_CODE, "")}`, "error");
+      // Referrals cannot be switched on until the published partner terms mention referral commissions (or staff confirm they are agreed another way).
+      if (key === "referral_enabled" && norm.value === "on") {
+        const current = await repo.getSettings(db, SETTING_DEFAULTS);
+        if (current.referral_terms_ack !== "on") {
+          const terms = await currentStandardVersion(db).catch(() => null);
+          if (!terms || !mentionsReferrals(terms.body)) return isApi ? json({ success: false, error: "publish_partner_terms_that_mention_referrals_first" }, 422) : back(home, "Could not save: publish partner terms that mention referral commissions first, or confirm they are agreed another way (referral_terms_ack)", "error");
+        }
+      }
       // Payouts cannot be switched on until staff confirm that open decisions 1 to 5 are answered (docs/PLACEHOLDERS.md).
       if (key === "payouts_enabled" && norm.value === "on" && (await repo.getSettings(db, SETTING_DEFAULTS)).payouts_go_live_ack !== "on") return isApi ? json({ success: false, error: "confirm_open_decisions_first" }, 422) : back(home, "Could not save: confirm the open decisions first (payouts_go_live_ack)", "error");
       await repo.setSetting(db, key, norm.value, { actorId: admin.id, requestId, secret: ADNET_SETTINGS[key]?.type === "webhook" });

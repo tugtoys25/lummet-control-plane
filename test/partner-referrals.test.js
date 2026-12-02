@@ -7,7 +7,11 @@ import { maskName } from '../worker/views/pages/adnet-partner-referrals.js';
 import { balances } from '../worker/repositories/adnet-money.js';
 
 const FORM = (email, extra = {}) => ({ email, password: 'a-long-passphrase', display_name: 'Bob Builder', country: 'US', phone: '201 555 0199', contact_channel: 'whatsapp', contact_value: '+1 201 555 0199', terms: 'on', strategy: 'A newsletter about casino news.', accurate: 'on', channel_kind_0: 'website', channel_url_0: 'https://bob.example.com', ...extra });
-const setSetting = (t, key, value) => t.staff('PUT', '/api/platform/ads/settings', { json: { key, value } });
+const setSetting = async (t, key, value) => {
+  // Phase 24: the program cannot be switched on until the published terms mention referrals, or staff confirm they are agreed another way.
+  if (key === 'referral_enabled' && value === 'on') await t.staff('PUT', '/api/platform/ads/settings', { json: { key: 'referral_terms_ack', value: 'on' } });
+  return t.staff('PUT', '/api/platform/ads/settings', { json: { key, value } });
+};
 const newPartner = (t, id, o = {}) => t.ads.prepare(`INSERT INTO adnet_partners (id, email, password_hash, display_name, country, strategy, declared_accurate_at, status, referred_by, referred_at, referral_review) VALUES (?, ?, 'x', ?, 'US', 's', CURRENT_TIMESTAMP, ?, ?, ?, ?)`).bind(id, `${id}@example.com`, o.name || `Partner ${id}`, o.status || 'approved', o.referredBy ?? null, o.referredAt ?? null, o.review ? 1 : 0).run();
 const earning = (t, visit, partner, micro, o = {}) => t.ads.prepare(`INSERT INTO adnet_earnings (visit_id, partner_id, campaign_id, site_id, amount_micro, state, released_at) VALUES (?, ?, 'camp-1', 'site-1', ?, ?, ?)`).bind(visit, partner, micro, o.state || 'approved', o.at || '2026-12-01 10:00:00').run();
 const NOW = new Date('2026-12-02T12:00:00Z');

@@ -1,19 +1,22 @@
 {
- "note": "Shipped ADS_DB migrations. Add a line when a new one ships; never change an existing one.",
- "migrations": {
-  "0001_adnet_foundation.sql": "40f36d0f3ee98b4d85a8b36b32898bd19c8ca0928419ebbd5d5fb9b42d5cf5e7",
-  "0002_adnet_sites_campaigns_links.sql": "06e632ab157b071fc2fa030ca6b48826d2ec529b1070a6430ed20564d8a01e7c",
-  "0003_adnet_verification.sql": "d749fb7ff290be0ecd3bdbb83b6375884c10b9bfcc9cdfd25005bcd279da7252",
-  "0004_adnet_money.sql": "599c4c64b81f51df2305e962c562ee485c054af7a52126891f16bfa445e0c616",
-  "0005_adnet_payouts.sql": "69dfda0248c986a28b751aaf97ebbfa41d703ea5918b16546392921c7ea19f4c",
-  "0006_adnet_reach.sql": "d22ca80be5f5441c2212312c63784bbf309c4cb300548a888a2212851c46256c",
-  "0007_adnet_browser_match.sql": "d59e427cd89269508f6df7e386b21ab3617bb42a1427feb1e4552c117c168ddf",
-  "0008_adnet_retention.sql": "d58f3b5baaaf7944d3460eca428baf9538d658d584019625f6fca08335086a22",
-  "0009_adnet_contact.sql": "141cb43ac78363f8bd9d592620d1c3dbe38860beba1b197d51b006d054e6f3b0",
-  "0010_adnet_claims_networks.sql": "908b8d5788cdb295ff144c2780f6ea61e6ba716bdfd4daa11fe1dccb1e94a070",
-  "0011_adnet_claims_banners_alerts.sql": "c133ce8dd40ad768f0c8d6d880948cc4b018bba64e48a1dee23150296c64f868",
-  "0012_adnet_ipintel.sql": "e32e21ddd67ffc8993bb8ddc3ae64e92587f5d21fbeffda23b3b14b49d1de2b5",
-  "0013_adnet_password_reset.sql": "253be95c8a413ecff4949716aa1fd2996034152565cbcc3026c2cfe4389a5d87",
-  "0014_adnet_method_install.sql": "6b67b903b87158a620f54e69951c8c97cbe312e1bdd68e985464aa527dd55907"
- }
+  "note": "Shipped ADS_DB migrations. Add a line when a new one ships; never change an existing one.",
+  "migrations": {
+    "0001_adnet_foundation.sql": "40f36d0f3ee98b4d85a8b36b32898bd19c8ca0928419ebbd5d5fb9b42d5cf5e7",
+    "0002_adnet_sites_campaigns_links.sql": "06e632ab157b071fc2fa030ca6b48826d2ec529b1070a6430ed20564d8a01e7c",
+    "0003_adnet_verification.sql": "d749fb7ff290be0ecd3bdbb83b6375884c10b9bfcc9cdfd25005bcd279da7252",
+    "0004_adnet_money.sql": "599c4c64b81f51df2305e962c562ee485c054af7a52126891f16bfa445e0c616",
+    "0005_adnet_payouts.sql": "69dfda0248c986a28b751aaf97ebbfa41d703ea5918b16546392921c7ea19f4c",
+    "0006_adnet_reach.sql": "d22ca80be5f5441c2212312c63784bbf309c4cb300548a888a2212851c46256c",
+    "0007_adnet_browser_match.sql": "d59e427cd89269508f6df7e386b21ab3617bb42a1427feb1e4552c117c168ddf",
+    "0008_adnet_retention.sql": "d58f3b5baaaf7944d3460eca428baf9538d658d584019625f6fca08335086a22",
+    "0009_adnet_contact.sql": "141cb43ac78363f8bd9d592620d1c3dbe38860beba1b197d51b006d054e6f3b0",
+    "0010_adnet_claims_networks.sql": "908b8d5788cdb295ff144c2780f6ea61e6ba716bdfd4daa11fe1dccb1e94a070",
+    "0011_adnet_claims_banners_alerts.sql": "c133ce8dd40ad768f0c8d6d880948cc4b018bba64e48a1dee23150296c64f868",
+    "0012_adnet_ipintel.sql": "e32e21ddd67ffc8993bb8ddc3ae64e92587f5d21fbeffda23b3b14b49d1de2b5",
+    "0013_adnet_password_reset.sql": "253be95c8a413ecff4949716aa1fd2996034152565cbcc3026c2cfe4389a5d87",
+    "0014_adnet_method_install.sql": "6b67b903b87158a620f54e69951c8c97cbe312e1bdd68e985464aa527dd55907",
+    "0015_adnet_partner_page_indexes.sql": "842a3c9d195a8480d65a43004b6d85db22d280403b535386cb3c374598089fc3",
+    "0016_adnet_tier_visibility.sql": "d6a69fb5cfd6cf3a41728b1a79a99dd956801cf456fc036a466a8d4d8a74402c",
+    "0017_adnet_referrals.sql": "a7434f331464ba5ed75bb7c5448b212e4a7eebadfff19d3041699b21267d2a76"
+  }
 }

@@ -17,6 +17,7 @@ import { reverseVisitEarning, sweepMoney } from "./earnings.js";
 import * as base from "../repositories/adnet.js";
 import * as ads from "../repositories/adnet-ads.js";
 import * as repo from "../repositories/adnet-money.js";
+import { handleStaffReferrals } from "./staff-referral-routes.js";
 import { renderRates, renderAgreements, renderAgreement, renderFinance, renderLedger } from "../views/pages/adnet-staff-money.js";
 
 const PAGE = 25;
@@ -28,11 +29,11 @@ const validDay = (s) => DAY.test(s) && new Date(`${s}T00:00:00Z`).toISOString().
 
 export async function handleAdnetMoneyRoute(ctx) {
   const { env, request, url, method, path, admin, requestId, logAudit, json, html } = ctx;
-  const m = /^\/(api\/)?platform\/ads\/(rates|agreements|finance)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(path);
+  const m = /^\/(api\/)?platform\/ads\/(rates|agreements|finance|referrals)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(path);
   if (!m) return null;
   const isApi = !!m[1];
   const [, , area, a, b, c] = m;
-  const resource = { rates: "adnet_rates", agreements: "adnet_agreements", finance: "adnet_finance" }[area];
+  const resource = { rates: "adnet_rates", agreements: "adnet_agreements", finance: "adnet_finance", referrals: "adnet_finance" }[area];
   const can = (action) => hasPermission(env, admin, "platform", resource, action);
   const deny = () => (isApi ? json({ success: false, error: "forbidden" }, 403) : html(`<!DOCTYPE html><html><body style="font-family:sans-serif;padding:40px"><h1>403 — Forbidden</h1><p>You don't have access to this. Ask a super admin to grant it.</p><a href="/dashboard">Back to dashboard</a></body></html>`, 403));
   const db = adsDb(env);
@@ -155,6 +156,8 @@ export async function handleAdnetMoneyRoute(ctx) {
     }
     return null;
   }
+
+  if (area === "referrals") return handleStaffReferrals({ env, admin, db, method, a, url, pageNo, isApi, json, html, can, deny, done, readBody, audit, a0, flash });
 
   // ================= finance
   if (!a && method === "GET") {

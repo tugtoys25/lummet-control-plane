@@ -277,6 +277,7 @@ const NAV = [
       { label: "Rates", href: "/platform/ads/rates", key: "ads-rates", area: "platform", resource: "adnet_rates" },
       { label: "Agreements", href: "/platform/ads/agreements", key: "ads-agreements", area: "platform", resource: "adnet_agreements" },
       { label: "Finance", href: "/platform/ads/finance", key: "ads-finance", area: "platform", resource: "adnet_finance" },
+      { label: "Referrals", href: "/platform/ads/referrals", key: "ads-referrals", area: "platform", resource: "adnet_finance" },
       { label: "Payouts", href: "/platform/ads/payouts", key: "ads-payouts", area: "platform", resource: "adnet_payouts" }
     ]
   },

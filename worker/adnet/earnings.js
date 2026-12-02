@@ -3,6 +3,7 @@
 // Everything that moves money is a guarded batch in worker/repositories/adnet-money.js. Nothing here pays anyone: payouts are Phase 5.
 import * as repo from "../repositories/adnet-ads.js";
 import * as base from "../repositories/adnet.js";
+import { sweepReferrals } from "./referrals.js";
 import * as money from "../repositories/adnet-money.js";
 import { SETTING_DEFAULTS } from "./config.js";
 import { periodKey } from "./money.js";
@@ -96,5 +97,7 @@ export async function sweepMoney(db, { now = new Date(), limit = 200 } = {}) {
   const out = { decided: 0, released: 0 };
   for (const row of await money.listQualifiedWithoutEarning(db, limit)) { const r = await earnVisit(db, row.id, { now }); if (r.changed) out.decided += 1; }
   for (const e of await money.listDueHolds(db, sqlTime(now.getTime()), limit)) if (await money.releaseHold(db, e)) out.released += 1;
+  // Referral commissions follow released earnings. A problem here (for example the migration is not applied yet) must never stop the money sweep above.
+  try { await sweepReferrals(db, { now, limit }); } catch (err) { console.error(JSON.stringify({ level: "error", event: "referral_sweep_failed", message: String(err && err.message).slice(0, 200) })); }
   return out;
 }

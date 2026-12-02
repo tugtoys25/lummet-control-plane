@@ -35,6 +35,9 @@ import { TURNSTILE_HEADER } from "../csp.js";
 import { renderPublicTerms, renderRegister, renderRegistered, renderLogin, renderForgotPassword, renderResetPassword } from "../views/pages/adnet-partner.js";
 import { renderPartnerOverview, renderNotifications } from "../views/pages/adnet-partner-overview.js";
 import { renderHelp } from "../views/pages/adnet-partner-help.js";
+import { renderReferrals, referralTab } from "../views/pages/adnet-partner-referrals.js";
+import * as referralRepo from "../repositories/adnet-referrals.js";
+import { programFrom, ensureCode, attachReferral, normalizeCode, rateFor, percentText, REFERRAL_COOKIE } from "./referrals.js";
 import { helpFacts, blockerList } from "./partner-help-facts.js";
 import { nextAction, campaignStats, holdText } from "./partner-guidance.js";
 import { payoutOverview } from "./payout-service.js";
@@ -83,8 +86,17 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
   if (path === "/partner-ads/register") {
     const check = partnerTurnstile(env, settings, "register");
     const privacyUrl = PRIVACY_URL;
-    const form_ = (options) => renderRegister({ ...options, turnstileSiteKey: check.siteKey, privacyUrl });
-    if (method === "GET") return page(form_({ open: registrationOpen }));
+    const program = programFrom(settings);
+    const cookieRef = normalizeCode((/(?:^|;\s*)pa_ref=([A-Za-z0-9]+)/.exec(request.headers.get("cookie") || "") || [])[1]);
+    const linkRef = normalizeCode((url || new URL(request.url)).searchParams.get("ref"));
+    const ref = program.enabled ? linkRef || cookieRef : "";
+    const form_ = (options) => renderRegister({ ...options, turnstileSiteKey: check.siteKey, privacyUrl, refCode: ref, referralsOn: program.enabled });
+    if (method === "GET") {
+      const res = page(form_({ open: registrationOpen }));
+      // The invitation is remembered for 30 days, so reading the terms first does not lose it.
+      if (program.enabled && linkRef) res.headers.append("Set-Cookie", `${REFERRAL_COOKIE}=${linkRef}; Path=/partner-ads; Max-Age=2592000; HttpOnly; SameSite=Lax; Secure`);
+      return res;
+    }
     if (method !== "POST") return null;
     if (!registrationOpen) return page(renderRegister({ open: false }), 403);
     const form = await readForm();
@@ -94,6 +106,10 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
     const human = await check.verify(request, form);
     if (!human.ok) return page(form_({ values: { ...input, password: "" }, errors: { form: human.error } , flashMessage: human.error === "turnstile_required" ? "Please complete the security check." : "The security check could not be completed. Try again." }), human.status);
     const res = await svc.register(env, db, input, { ipHash, requestId });
+    if (res.ok && res.id) {
+      // Remember the network, and link the referrer when the invitation is valid. Never allowed to fail the application itself.
+      try { await attachReferral(db, { partnerId: res.id, code: normalizeCode(form.get("referral_code")) || ref, ipHash }); } catch (err) { console.error(JSON.stringify({ level: "error", event: "referral_attach_failed", message: String(err && err.message).slice(0, 200) })); }
+    }
     if (res.ok) return page(renderRegistered());
     const values = { ...input, password: "" };
     return page(form_({ values, errors: res.errors || { form: res.error }, flashMessage: res.error ? "Too many attempts. Try again later." : null }), res.status || 400);
@@ -175,6 +191,26 @@ export async function handlePartnerRoute({ env, request, url, method, path, ipHa
     const hold = holdText(settings.hold_hours);
     const nextStep = partner.status === "approved" ? nextAction("overview", { status: partner.status, ...campaignStats(data.campaigns), available: data.balances.available, pending: data.balances.pending, minMicro: Math.max(Number(settings.payout_min_micro) || 0, 0), holdHours: Number(settings.hold_hours) || 0, clicks: data.report.totals.clicks, qualified: data.report.totals.qualified }) : null;
     return page(renderPartnerOverview({ partner, channels, unreadItems: unread.rows, unreadTotal: await unreadLookup, data: partner.status === "approved" ? data : { ...data, balances: undefined }, nextStep, hold }));
+  }
+  if (path === "/partner-ads/referrals" && method === "GET") {
+    const u = url || new URL(request.url);
+    const program = programFrom(settings);
+    const tab = referralTab(u.searchParams.get("tab"));
+    const pg = Math.min(Math.max(parseInt(u.searchParams.get("page"), 10) || 0, 0), 400);
+    try {
+      const prof = await referralRepo.profile(db, partner.id);
+      const blocked = !!prof.referral_blocked;
+      const code = program.enabled && partner.status === "approved" && !blocked ? await ensureCode(db, partner.id) : prof.referral_code || null;
+      const totals = await referralRepo.referrerTotals(db, partner.id);
+      let referred = []; let commissions = []; let hasMore = false;
+      if (tab === "partners") { const r = await referralRepo.listReferred(db, partner.id, { limit: 26, offset: pg * 25 }); hasMore = r.length > 25; referred = r.slice(0, 25); }
+      if (tab === "commissions") { const r = await referralRepo.listCommissions(db, partner.id, { limit: 26, offset: pg * 25 }); hasMore = r.length > 25; commissions = r.slice(0, 25); }
+      return page(renderReferrals({ partner, program, ratePercent: percentText(rateFor(prof, program)), code, link: code ? `${u.origin}/partner-ads/register?ref=${code}` : "", totals, tab, referred, commissions, page: pg, hasMore, registrationOpen, blocked }));
+    } catch (err) {
+      // For example the migration is not applied yet: say so plainly instead of failing the page.
+      console.error(JSON.stringify({ level: "error", event: "referrals_page_failed", message: String(err && err.message).slice(0, 200) }));
+      return page(renderReferrals({ partner, program: { ...program, enabled: false }, ratePercent: "", code: null, link: "", totals: {}, tab, registrationOpen }));
+    }
   }
   if (path === "/partner-ads/help" && method === "GET") {
     const topic = (url || new URL(request.url)).searchParams.get("topic");

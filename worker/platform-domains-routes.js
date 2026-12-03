@@ -30,6 +30,7 @@ import { createSiteDomainMoveService } from "./site-domain-moves.js";
 import * as movesRepo from "./repositories/site-domain-moves.js";
 import { isCustomHosted } from "./custom-hosting.js";
 import { handlePlatformHostBindingsRoute } from "./platform-host-bindings-routes.js";
+import { handleStaffCustomerSitesRoute } from "./staff-customer-sites-routes.js";
 
 export const PERMISSION = { area: "platform", resource: "platform_domains", read: "read", manage: "update" };
 
@@ -42,6 +43,8 @@ export async function handlePlatformDomainsRoute(ctx, deps = {}) {
   const { env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit } = ctx;
   // Platform host bindings (migration 0116): a separate permission and its own handler; nothing below changes for other paths.
   if (path.startsWith("/api/platform/host-bindings") || path === "/platform/host-bindings") return handlePlatformHostBindingsRoute(ctx, deps);
+  // Staff create/assign sites for customers (migration 0117): its own permission (platform / customer_sites) and handler.
+  if (path.startsWith("/api/platform/customer-sites")) return handleStaffCustomerSitesRoute(ctx, deps);
   const isPage = method === "GET" && path === "/platform/domains";
   const isMove = path.startsWith("/api/platform/sites/") || path.startsWith("/api/platform/site-moves/");
   if (!isPage && !isMove && !path.startsWith("/api/platform/domains")) return null;

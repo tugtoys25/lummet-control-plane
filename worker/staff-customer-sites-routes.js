@@ -9,11 +9,13 @@
 //   GET  /api/platform/customer-sites/assign/preview?siteId=&organizationId=|userId=   what would happen, what blocks it    (read)
 //   POST /api/platform/customer-sites/assign                    { siteId, organizationId|userId, reason, confirmSiteName }  (update)
 //   GET  /api/platform/customer-sites/assignments?siteId=       history                                                     (read)
+//   .../lifecycle/*                                             site status, provision, retry, deploy (staff-site-lifecycle-routes.js)
 //
 // Every write goes through logAudit (staff id, the organization touched, the written reason).
 import { hasPermission } from "./rbac.js";
 import * as svc from "./staff-customer-sites.js";
 import { handleStaffCustomerSitesUiRoute } from "./staff-customer-sites-ui-routes.js";
+import { handleStaffSiteLifecycleRoute } from "./staff-site-lifecycle-routes.js";
 import { hostingInfra as customHostingInfra } from "./custom-hosting-transfer.js";
 
 const { PERMISSION } = svc;
@@ -42,6 +44,10 @@ export async function handleStaffCustomerSitesRoute(ctx, deps = {}) {
   // The screen and the read endpoints it needs (setup options, address check, custom hosting accounts) live in their own file.
   const ui = await handleStaffCustomerSitesUiRoute(ctx, deps);
   if (ui) return ui;
+
+  // Carry a site to live and see why it is not (provision, retry, deploy, per-site overrides): its own file, same permission.
+  const lifecycle = await handleStaffSiteLifecycleRoute(ctx, deps, { can, forbidden, audit });
+  if (lifecycle) return lifecycle;
 
   if (method === "GET" && path === "/api/platform/customer-sites/customers") {
     const r = await service.searchCustomers(env, q("q"));

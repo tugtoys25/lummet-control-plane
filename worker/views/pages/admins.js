@@ -194,7 +194,7 @@ export async function renderAdminDetail(env, admin, targetId, flash) {
   const platformResources = [
     ["platform_domains", "Platform domains", "The shared domains customers' sites are served from."],
     ["platform_host_bindings", "Host bindings", "Serving a site from a platform domain root or a portal subdomain."],
-    ["customer_sites", "Customer sites", "Read: search and history. Create: make a site for any customer. Update: move a site to another customer."],
+    ["customer_sites", "Customer sites", "Read: search, history and site status. Create: make a site for any customer, set it up, retry it or deploy it. Update: move a site to another customer."],
     ["custom_hosting", "Customer hosting", "Customers' own Cloudflare accounts and the sites that run in them."],
     ["customer_access", "View as customer", "Read: open the screen and see your own support sessions. Create: open a customer's dashboard as them (short, audited). Update: see and end everyone's sessions."],
     ["customer_access_sensitive", "View as customer: sensitive actions", "Create: may start a support session in which passwords, two-factor, ownership, security settings and API keys can be changed. Give this to very few people."]

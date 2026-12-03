@@ -32,6 +32,7 @@ import * as cloudflareProvider from "./infra-cloudflare.js";
 import * as jobsModule from "./jobs.js";
 import * as tenantTemplate from "./tenant-template.js";
 import { evaluateWriteGate, refusalFor } from "./access.js";
+import * as staffOverrides from "./staff-site-overrides.js";
 import { buildSiteBindings } from "./site-bindings.js";
 import * as siteResources from "./repositories/site-resources.js";
 import * as sites from "./sites.js";
@@ -131,7 +132,7 @@ export function createDeploymentService(infra, { templateService = tenantTemplat
     const site = await sites.getSite(env, siteId);
     if (!site) return { ok: false, status: 404, error: "site_not_found" };
     const accessGate = await evaluateWriteGate(env, { organizationId: site.organization_id, method: "POST", subPath: `/sites/${siteId}/deployments` });
-    if (accessGate.blocked) return { ok: false, status: 402, ...refusalFor(accessGate.access) };
+    if (accessGate.blocked && !(await staffOverrides.billingBypassed(env, siteId))) return { ok: false, status: 402, ...refusalFor(accessGate.access) };
     if (site.status === "suspended") return { ok: false, status: 409, error: "site_suspended", reasonCode: "site_suspended" };
     if (!["provisioned", "active"].includes(site.status)) {
       return { ok: false, status: 409, error: "site_not_deployable", currentStatus: site.status };

@@ -1,0 +1,27 @@
+# Staff site lifecycle (migration 0120)
+
+Gap this closes: a site created by staff (or assigned) was only a `pending` row. Starting provisioning existed only as the customer's
+dashboard button, and staff had no equivalent. Overrides chosen at create time (plan site limit, billing restriction) were not
+remembered, so provisioning's `validate_entitlement` step and the first deploy refused the site again.
+
+## What is added (nothing existing is removed)
+- `migrations/0120_staff_site_overrides.sql`: one table, `staff_site_overrides` (site, two flags, reason, staff id).
+- `worker/staff-site-overrides.js`: get / set / clear. No row, or no table, means the original checks apply unchanged.
+- `worker/provisioning.js` (start + `validate_entitlement` step) and `worker/deployments.js` (`startDeployment`): each refusal now first asks whether staff lifted that one check for that one site.
+- `worker/staff-site-lifecycle.js` + `-routes.js` + repository: status (why a site is not live, last job and steps, blockers, next step), and provision / retry / deploy using the same service calls as the customer buttons. Retry also gives a dead-lettered job a fresh set of automatic retries.
+- `staff-customer-sites.js`: records the override when a site is created with the limit or billing override; clears it when a site is assigned elsewhere.
+- `worker/index.js`: only passes `dispatchJob` to the staff platform routes.
+- `worker/retention-policy.js`: registers the new table.
+
+## API (permission platform / customer_sites; read = status, create = actions)
+- GET  /api/platform/customer-sites/lifecycle?organizationId= | siteId=
+- POST /api/platform/customer-sites/lifecycle/provision | retry | deploy   { siteId, reason, overrideLimit?, bypassBilling? }
+- POST /api/platform/customer-sites/lifecycle/override/clear               { siteId, reason }
+Every write is audited with the staff id, organization and reason.
+
+## Not in this patch
+The screen tab and a "Provision now" button on the create result, the permission-card wording, and tests for the new service.
+
+## Screen
+
+Customer sites > **Sites and status** (needs the `customer_sites` read grant; the action buttons need create). Pick an organization to see each site's state, the failed step with its error, what blocks it, any staff override, and the one next step. **Set up now**, **Retry setup**, **Deploy release** and **Remove override** each ask for a written reason. After **Create site** the screen offers **Set up now** straight away. While a site is being worked on the list refreshes by itself every few seconds.

@@ -87,6 +87,7 @@ export const SITE_DELETE = [
   ["custom_hosting_secrets", "owner_type = 'site' AND owner_id = ?"], // the site's encrypted Turnstile secret and custom variables (customer-owned Cloudflare hosting)
   ["site_custom_hosting", "site_id = ?"],          // which customer Cloudflare account the site ran on and its hostname (no personal data)
   ["site_platform_address", "site_id = ?"],         // staff turned the site's platform address off: hostnames and the mode only, no content
+  ["staff_site_overrides", "site_id = ?"],         // staff lifted the plan limit and/or billing restriction for one site: flags, the written reason and the staff id; no content
   ["site_assignments", "site_id = ?"],             // staff moved the site between organizations: organization, person and staff ids and the written reason; no content
   ["site_setup_requests", "site_id = ?"]            // Phase 9: first-configuration requests (preset or clone source ids, short error codes; no content). Rows for a manually registered tenant have no site and stay with the tenant registry
 ];

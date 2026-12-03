@@ -21,6 +21,7 @@ import * as plans from "./plans.js";
 import { evaluateWriteGate } from "./access.js";
 import { enqueueSiteAccessPush } from "./site-access.js";
 import { isCustomHosted } from "./custom-hosting.js";
+import * as siteOverrides from "./staff-site-overrides.js";
 
 export const PERMISSION = { area: "platform", resource: "customer_sites", read: "read", create: "create", update: "update" };
 export const REASON_MIN = 5;
@@ -109,7 +110,14 @@ export async function createForCustomer(env, input = {}) {
     staff: { adminId, bypassWriteGate: !!bypassBilling }
   });
   if (!result.ok) return result;
-  return { ...result, organization: { id: organizationId, name: t.organization.name }, overrodeLimit: overLimit, bypassedBilling: !!bypassBilling };
+  // The decision to lift the site limit and/or the billing restriction must follow the site through provisioning and its first deploy
+  // (staff-site-overrides.js), otherwise it is created and then refused at the next step. A failure to record it never loses the site: it is reported.
+  let overrideRecorded = true;
+  if (overLimit || bypassBilling) {
+    try { overrideRecorded = !!(await siteOverrides.setOverride(env, { siteId: result.siteId, overrideLimit: overLimit, bypassBilling: !!bypassBilling, reason, adminId })).ok; }
+    catch (_) { overrideRecorded = false; }
+  }
+  return { ...result, organization: { id: organizationId, name: t.organization.name }, overrodeLimit: overLimit, bypassedBilling: !!bypassBilling, overrideRecorded };
 }
 
 /** What an assignment would do and what stops it. Writes nothing. */
@@ -179,6 +187,12 @@ export async function assignSite(env, { siteId, organizationId, userId, reason: 
     toUserId: preview.to.userId, reason, assignedBy: `staff:${adminId}`, summary
   });
   if (!applied) return { ok: false, status: 409, error: "site_changed" };
+
+  // A per-site override staff set for the OLD organization does not carry to the new one; lifting the target's limit was a choice made now.
+  try {
+    await siteOverrides.clearOverride(env, preview.site.id);
+    if (preview.warnings.some((w) => w.code === "target_site_limit_overridden")) await siteOverrides.setOverride(env, { siteId: preview.site.id, overrideLimit: true, reason, adminId });
+  } catch (_) { /* never undoes the assignment */ }
 
   // The new organization decides whether the site serves: tell the tenant. A failure never undoes the assignment (staff can retry
   // the access push from the site's page); it is reported.

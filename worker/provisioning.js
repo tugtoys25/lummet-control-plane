@@ -31,6 +31,7 @@ import * as webhooks from "./webhooks.js";
 import { deployments as realDeployments } from "./deployments.js";
 import * as tenantTemplate from "./tenant-template.js";
 import { evaluateWriteGate, refusalFor } from "./access.js";
+import * as staffOverrides from "./staff-site-overrides.js";
 import * as siteSetupService from "./site-setup.js";
 import { getDomainForSite, envFallbackDomain, hostFor } from "./platform-domains.js";
 import * as platformDomainsRepo from "./repositories/platform-domains.js";
@@ -113,14 +114,15 @@ export function createProvisioningService(infra, { deploymentService = realDeplo
     const site = await sites.getSite(env, siteId);
     if (!site) return { ok: false, status: 404, error: "site_not_found" };
     const accessGate = await evaluateWriteGate(env, { organizationId: site.organization_id, method: "POST", subPath: `/sites/${siteId}/provision` });
-    if (accessGate.blocked) return { ok: false, status: 402, ...refusalFor(accessGate.access) };
+    // A staff member may have lifted the billing restriction for this one site (staff-site-overrides.js); without that row nothing changes.
+    if (accessGate.blocked && !(await staffOverrides.billingBypassed(env, siteId))) return { ok: false, status: 402, ...refusalFor(accessGate.access) };
     if (site.status !== "pending") {
       return { ok: false, status: 409, error: "site_not_provisionable", currentStatus: site.status };
     }
 
     const maxSites = await entitlementsService.checkEntitlement(env, site.organization_id, "sites.max");
     const activeCount = await sites.countActiveSitesForOrganization(env, site.organization_id);
-    if (typeof maxSites === "number" && activeCount > maxSites) {
+    if (typeof maxSites === "number" && activeCount > maxSites && !(await staffOverrides.limitOverridden(env, siteId))) {
       return { ok: false, status: 403, error: "site_limit_reached", limit: maxSites };
     }
 
@@ -206,7 +208,7 @@ export function createProvisioningService(infra, { deploymentService = realDeplo
           case "validate_entitlement": {
             const maxSites = await entitlementsService.checkEntitlement(env, site.organization_id, "sites.max");
             const activeCount = await sites.countActiveSitesForOrganization(env, site.organization_id);
-            if (typeof maxSites === "number" && activeCount > maxSites) {
+            if (typeof maxSites === "number" && activeCount > maxSites && !(await staffOverrides.limitOverridden(env, site.id))) {
               throw new Error(
                 `organization ${site.organization_id} exceeds its sites.max entitlement (${activeCount} > ${maxSites})`
               );

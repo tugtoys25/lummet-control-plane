@@ -7,6 +7,7 @@
 //   POST   /api/platform/host-bindings                { siteId, hostname, makePrimary?, confirmHostname }   (manage)
 //   POST   /api/platform/host-bindings/:id/verify     retry the remaining steps (after "pending"/"failed")  (manage)
 //   DELETE /api/platform/host-bindings/:id            { confirmHostname }                                   (manage)
+//   Transfer, change primary, re-check, history and bulk bind/remove: see platform-host-binding-ops-routes.js.
 //
 // Permission: area "platform", resource "platform_host_bindings": action "read" views, action "update" manages.
 // Super admins pass every check (rbac.js). Every write goes through logAudit.
@@ -15,8 +16,11 @@ import { hasPermission } from "./rbac.js";
 import { createPlatformHostBindingService, PERMISSION } from "./platform-host-bindings.js";
 import * as bindingsRepo from "./repositories/platform-host-bindings.js";
 import { renderPlatformHostBindingsPage } from "./views/pages/platform-host-bindings.js";
+import { createPlatformHostBindingOps } from "./platform-host-binding-ops.js";
+import { handleHostBindingOpsRoute } from "./platform-host-binding-ops-routes.js";
 
 let defaultService = null;
+let defaultOps = null;
 const ID = "([A-Za-z0-9_-]{1,64})";
 
 export async function handlePlatformHostBindingsRoute(ctx, deps = {}) {
@@ -75,5 +79,11 @@ export async function handlePlatformHostBindingsRoute(ctx, deps = {}) {
     await audit(m[1], "remove", r);
     return answer(r);
   }
+  // Transfer, change primary, re-check, history and bulk (platform-host-binding-ops*.js). Anything they do not match falls through to the 404 below.
+  const ops = deps.hostBindingOps || (deps.hostBindingService
+    ? createPlatformHostBindingOps({ infra: deps.hostBindingInfra || cloudflareProvider, redeploy: ctx.redeploy, service: svc })
+    : (defaultOps ||= createPlatformHostBindingOps({ infra: cloudflareProvider, redeploy: ctx.redeploy, service: svc })));
+  const extra = await handleHostBindingOpsRoute({ env, admin, method, path, url, request, json, needManage, audit, answer }, ops);
+  if (extra) return extra;
   return json({ success: false, error: "not_found" }, 404);
 }

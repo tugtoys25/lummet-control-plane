@@ -30,6 +30,8 @@
  * @property {(env: Object, params: {name: string}) => Promise<{resourceId: string, metadata: ?Object}>} createDatabase
  * @property {(env: Object, params: {pattern: string, workerName: string, zoneId?: string}) => Promise<{routeId: string}>} ensureWorkerRoute
  * @property {(env: Object, routeId: string, options?: {zoneId?: string}) => Promise<{ok: boolean}>} deleteWorkerRoute
+ * @property {(env: Object, routeId: string, params: {pattern: string, workerName: string, zoneId?: string}) => Promise<{routeId: string}>} [repointWorkerRoute]
+ *   Optional (platform host bindings, transfer). Points the route with this id at another Worker; refuses when the route no longer has `pattern`.
  * @property {(env: Object, name: string) => Promise<?{zoneId: string, name: string, cfStatus: string, status: 'active'|'pending'}>} findZoneByName
  *   Looks a zone up by exact name in the platform account. null = no such zone. Never creates one.
  * @property {(env: Object, zoneId: string) => Promise<{ok: boolean, missing: string[]}>} probeZoneAccess

@@ -8,7 +8,11 @@ const gone = /not found|does not exist|10007/i;
 
 export async function releaseBindingsForSite(infra, env, siteId) {
   let released = 0;
-  for (const b of await repo.list(env, { siteId, includeRemoved: false, limit: 500 })) {
+  // Runs on every site deletion. If migration 0116 has not been applied yet the table is missing: that means no bindings, never a failed deletion.
+  let live;
+  try { live = await repo.list(env, { siteId, includeRemoved: false, limit: 500 }); }
+  catch (e) { if (/no such table|does not exist/i.test(String(e?.message))) return 0; throw e; }
+  for (const b of live) {
     if (b.route_created && b.route_id) {
       try { await infra.deleteWorkerRoute(env, b.route_id, { zoneId: b.zone_id }); }
       catch (e) { if (!gone.test(String(e?.message))) throw new Error(`host binding route ${b.hostname}: ${String(e?.message || e).slice(0, 160)}`); }

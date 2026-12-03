@@ -44,7 +44,7 @@ export async function handlePlatformDomainsRoute(ctx, deps = {}) {
   // Platform host bindings (migration 0116): a separate permission and its own handler; nothing below changes for other paths.
   if (path.startsWith("/api/platform/host-bindings") || path === "/platform/host-bindings") return handlePlatformHostBindingsRoute(ctx, deps);
   // Staff create/assign sites for customers (migration 0117): its own permission (platform / customer_sites) and handler.
-  if (path.startsWith("/api/platform/customer-sites")) return handleStaffCustomerSitesRoute(ctx, deps);
+  if (path.startsWith("/api/platform/customer-sites") || (method === "GET" && path === "/platform/customer-sites")) return handleStaffCustomerSitesRoute(ctx, deps);
   const isPage = method === "GET" && path === "/platform/domains";
   const isMove = path.startsWith("/api/platform/sites/") || path.startsWith("/api/platform/site-moves/");
   if (!isPage && !isMove && !path.startsWith("/api/platform/domains")) return null;

@@ -672,7 +672,11 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
       {
         const supportGate = await staffViewAsGate(request, env, { path, method, requestId, hashIP: () => hashIP(request) });
         if (supportGate.response) return supportGate.response;
-        if (supportGate.impersonation) holder.viewAs = supportGate.impersonation;
+        if (supportGate.impersonation) {
+          holder.viewAs = supportGate.impersonation;
+          // A copy, never the shared env: the audit writer reads SUPPORT_ACTOR to attribute this request's customer-side rows to the staff member.
+          env = { ...env, SUPPORT_ACTOR: { adminId: supportGate.impersonation.adminId, impersonationId: supportGate.impersonation.id } };
+        }
       }
 
       // ---------------------------------------------

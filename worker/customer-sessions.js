@@ -79,7 +79,8 @@ export async function listSessions(env, { organizationId, actorUserId, actorSess
   for (const r of pageRows) {
     data.push({
       handle: await sessionHandle(r.user_id, r.id), userId: r.user_id, email: r.email, fullName: r.full_name || null, role: r.role,
-      createdAt: r.created_at, expiresAt: r.expires_at, current: !!actorSessionId && r.id === actorSessionId
+      createdAt: r.created_at, expiresAt: r.expires_at, current: !!actorSessionId && r.id === actorSessionId,
+      ...(r.support ? { support: true } : {})   // a staff support session (migration 0119); the key is absent for ordinary sessions
     });
   }
   return { ok: true, data, nextCursor: more ? String(pageRows[pageRows.length - 1].rid) : null, mode };

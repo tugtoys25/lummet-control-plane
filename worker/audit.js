@@ -9,6 +9,13 @@
 import { streamAudit } from "./audit-stream.js";
 
 export async function logAudit(env, entry) {
+  // Staff "view as customer" (migration 0119): worker/index.js puts SUPPORT_ACTOR on the per-request env for a live support session. A row the
+  // customer-side code writes for that request (actorType customer_user) then also carries the staff member and is marked support_session, so
+  // a change made through a support session is never indistinguishable from the customer's own. Every other row is untouched.
+  const support = env && env.SUPPORT_ACTOR;
+  if (support && support.adminId != null && entry && entry.actorType === "customer_user") {
+    entry = { ...entry, adminId: entry.adminId || support.adminId, initiatedBy: entry.initiatedBy || "support_session" };
+  }
   streamAudit(env, entry);   // AUDIT_LOG_STREAM=on only; independent of the D1 insert below
   try {
     await env.LUMMET_DB.prepare(

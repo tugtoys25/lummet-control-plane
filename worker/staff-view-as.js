@@ -80,7 +80,12 @@ export const RESTRICTED_RULES = [
   { code: "ownership", test: (m, p) => m === "POST" && new RegExp(`${ORG}/transfer-ownership$`).test(p), text: "Ownership cannot be transferred in a support session." },
   { code: "organization_lifecycle", test: (m, p) => m === "POST" && new RegExp(`${ORG}/(deactivate|request-deletion)$`).test(p), text: "The organization cannot be deactivated or deleted in a support session." },
   { code: "organization_security", test: (m, p) => (m === "PUT" && new RegExp(`${ORG}/(security-policy|ip-allowlist|sso-requirement)$`).test(p)) || (m !== "GET" && new RegExp(`${ORG}/(sso|scim)(/|$)`).test(p)), text: "Security policy, SSO and provisioning cannot be changed in a support session." },
-  { code: "api_keys", test: (m, p) => m !== "GET" && new RegExp(`${ORG}/api-keys(/|$)`).test(p), text: "API keys cannot be created or changed in a support session." }
+  { code: "api_keys", test: (m, p) => m !== "GET" && new RegExp(`${ORG}/api-keys(/|$)`).test(p), text: "API keys cannot be created or changed in a support session." },
+  // Added in the hardening patch: anything that could leave staff (or someone staff names) with access after the session ends, or move data out.
+  { code: "members", test: (m, p) => m !== "GET" && new RegExp(`${ORG}/(members|invitations)(/|$)`).test(p), text: "Members and invitations cannot be added, removed or changed in a support session." },
+  { code: "organization_export", test: (m, p) => new RegExp(`${ORG}/export$`).test(p), text: "Exporting the organization's data is not available in a support session." },
+  { code: "billing_portal", test: (m, p) => new RegExp(`${ORG}/billing/portal$`).test(p), text: "The payment portal cannot be opened in a support session." },
+  { code: "outbound", test: (m, p) => m !== "GET" && new RegExp(`${ORG}/(webhooks|integrations)(/|$)`).test(p), text: "Webhooks and integrations cannot be created or changed in a support session." }
 ];
 
 /** The first rule a request breaks, or null. Pure. Paths are compared as given (no query string). */

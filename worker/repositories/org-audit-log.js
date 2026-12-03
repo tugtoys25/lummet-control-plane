@@ -7,7 +7,7 @@ export async function page(env, { organizationId, limit, beforeId }) {
   const r = await env.LUMMET_DB.prepare(
     `SELECT id, created_at, actor_type, customer_user_id, action, resource, resource_id, endpoint, method, success, status_code, error_message, reason, request_id
        FROM lummet_audit_logs
-      WHERE organization_id = ?${paged ? " AND id < ?" : ""}
+      WHERE organization_id = ? AND (action IS NULL OR action NOT LIKE 'view_as_request%')${paged ? " AND id < ?" : ""}
       ORDER BY id DESC LIMIT ?`
   ).bind(...[organizationId, ...(paged ? [beforeId] : []), limit]).all();
   return r.results || [];

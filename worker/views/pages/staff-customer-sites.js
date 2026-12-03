@@ -559,7 +559,7 @@ function csAssign() {
     if (!d.success) { csAssignGate(); return csFlash(out, 'bad', csErr(d), (d.blockers || []).map(function (b) { return CS_TEXT.blockers[b.code] || b.code; })); }
     var items = ['From ' + d.from.name + ' to ' + d.to.name];
     (d.warnings || []).forEach(function (w) { if (CS_TEXT.warnings[w.code]) items.push(CS_TEXT.warnings[w.code]); });
-    if (d.accessPush === 'failed') items.push('The site could not be told about its new owner yet. It will be retried from the site access page.');
+    if (d.accessPush === 'failed') items.push('The site could not be told about its new owner yet. It retries by itself; you can also retry it under Site access > Push failures.');
     csFlash(out, 'ok', 'The site now belongs to ' + d.to.name, items);
     cs.previewOk = false; cs.site.organization_id = d.to.id; cs.site.organization_name = d.to.name;
     csClear(csId('cs-preview-out')); csId('cs-confirm-step').style.display = 'none';
@@ -582,6 +582,7 @@ function csVaLoad() {
     var r = csEl(box, 'div', null, 'csx-hint'); csEl(r, 'strong', 'Always blocked in a support session: ');
     csEl(r, 'span', i.restrictions.map(function (x) { return x.text.replace(/ in a support session\.$/, ''); }).join('; ') + '.');
     csVaGate(); csVaSessions();
+    if (cs.viewas.t) csVaPicked();   // a customer chosen by a link before the facts arrived
   });
 }
 function csVaPicked() {
@@ -653,10 +654,17 @@ function csHistory(siteId) {
     });
   });
 }
-(function () { var t = '__TAB__'; if (t === 'history') csHistory(''); if (t === 'viewas') csVaLoad(); })();
+var CS_PREFILL = __PREFILL__;
+(function () {
+  var t = '__TAB__';
+  if (t === 'history') csHistory('');
+  if (t === 'viewas') csVaLoad();
+  // Opened from a staff organization page: the organization is already chosen (create, assign and view-as pick the same way a search result does).
+  if (CS_PREFILL && (t === 'create' || t === 'assign' || t === 'viewas') && csId('cs-picked-' + t)) csPick(t, { organizationId: CS_PREFILL.organizationId, userId: '', label: CS_PREFILL.label });
+})();
 `;
 
-export async function renderStaffCustomerSitesPage(env, admin, { canRead = true, canCreate = false, canAssign = false, canViewAs = false, tab = "" } = {}) {
+export async function renderStaffCustomerSitesPage(env, admin, { canRead = true, canCreate = false, canAssign = false, canViewAs = false, tab = "", prefill = null } = {}) {
   const wanted = ["create", "assign", "history", "viewas"].includes(tab) ? tab : "";
   const available = [canCreate ? "create" : null, canAssign ? "assign" : null, canRead ? "history" : null, canViewAs ? "viewas" : null].filter(Boolean);
   const first = available.includes(wanted) ? wanted : (available[0] || "history");
@@ -667,6 +675,7 @@ export async function renderStaffCustomerSitesPage(env, admin, { canRead = true,
   const note = !canCreate && !canAssign && !canViewAs ? `<div class="csx-flash">You have read-only access: you can see the assignment history. Creating sites needs the <code>customer_sites</code> create permission and assigning needs update.</div>` : "";
   const script = SCRIPT
     .replace("__TEXT__", () => JSON.stringify(TEXT))
+    .replace("__PREFILL__", () => (prefill && prefill.organizationId ? JSON.stringify({ organizationId: String(prefill.organizationId), label: String(prefill.label || prefill.organizationId) }).replace(/</g, "\\u003c") : "null"))
     .replace("__TAB__", () => first);
   return renderShell({
     title: "Customer sites", activeKey: "platform-customer-sites", admin, env,

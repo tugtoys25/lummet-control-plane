@@ -37,7 +37,7 @@ export async function recentDeployments(env, siteIds, limit = 8) {
 export async function recentOrgAudit(env, organizationId, limit = 8) {
   return (await env.LUMMET_DB.prepare(
     `SELECT created_at, actor_type, action, resource, success FROM lummet_audit_logs
-      WHERE organization_id = ? AND success = 1 AND action IS NOT NULL AND action NOT IN ('read','view','list') ORDER BY id DESC LIMIT ${Number(limit) | 0}`
+      WHERE organization_id = ? AND success = 1 AND action IS NOT NULL AND action NOT IN ('read','view','list') AND action NOT LIKE 'view_as_request%' ORDER BY id DESC LIMIT ${Number(limit) | 0}`
   ).bind(organizationId).all()).results || [];
 }
 

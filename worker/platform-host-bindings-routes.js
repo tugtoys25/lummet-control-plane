@@ -8,6 +8,7 @@
 //   POST   /api/platform/host-bindings/:id/verify     retry the remaining steps (after "pending"/"failed")  (manage)
 //   DELETE /api/platform/host-bindings/:id            { confirmHostname }                                   (manage)
 //   Transfer, change primary, re-check, history and bulk bind/remove: see platform-host-binding-ops-routes.js.
+//   The platform address switch (turn a site's platform address off / on): see platform-address-routes.js.
 //
 // Permission: area "platform", resource "platform_host_bindings": action "read" views, action "update" manages.
 // Super admins pass every check (rbac.js). Every write goes through logAudit.
@@ -18,9 +19,12 @@ import * as bindingsRepo from "./repositories/platform-host-bindings.js";
 import { renderPlatformHostBindingsPage } from "./views/pages/platform-host-bindings.js";
 import { createPlatformHostBindingOps } from "./platform-host-binding-ops.js";
 import { handleHostBindingOpsRoute } from "./platform-host-binding-ops-routes.js";
+import { createPlatformAddressService } from "./platform-address.js";
+import { handlePlatformAddressRoute } from "./platform-address-routes.js";
 
 let defaultService = null;
 let defaultOps = null;
+let defaultAddress = null;
 const ID = "([A-Za-z0-9_-]{1,64})";
 
 export async function handlePlatformHostBindingsRoute(ctx, deps = {}) {
@@ -79,6 +83,10 @@ export async function handlePlatformHostBindingsRoute(ctx, deps = {}) {
     await audit(m[1], "remove", r);
     return answer(r);
   }
+  // The platform address switch (platform-address*.js): turn a site's platform address off or on while it is served from a binding.
+  const address = deps.platformAddressService || (defaultAddress ||= createPlatformAddressService({ infra: deps.hostBindingInfra || cloudflareProvider }));
+  const addressAnswer = await handlePlatformAddressRoute({ env, admin, method, path, url, request, json, needManage, audit }, address);
+  if (addressAnswer) return addressAnswer;
   // Transfer, change primary, re-check, history and bulk (platform-host-binding-ops*.js). Anything they do not match falls through to the 404 below.
   const ops = deps.hostBindingOps || (deps.hostBindingService
     ? createPlatformHostBindingOps({ infra: deps.hostBindingInfra || cloudflareProvider, redeploy: ctx.redeploy, service: svc })

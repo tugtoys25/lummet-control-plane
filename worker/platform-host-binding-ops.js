@@ -18,6 +18,8 @@ import { isCustomHosted } from "./custom-hosting.js";
 import { resolveResourceNames } from "./provisioning.js";
 import { safeMessage } from "./platform-domains-admin.js";
 import { normalizeBindingHost } from "./platform-host-bindings.js";
+import { probeBindingHost } from "./platform-host-probe.js";
+import { addressIsOff } from "./repositories/platform-address.js";
 
 export const MAX_BULK = 10;
 export const CHECK_BATCH = 20;
@@ -141,6 +143,7 @@ export function createPlatformHostBindingOps({ infra, redeploy = async () => ({ 
 
     // ---- the primary address of both sites
     const restoreOld = !!(b.made_primary && oldSite && oldSite.status !== "deleted" && oldSite.primary_domain === b.hostname);
+    if (restoreOld && await addressIsOff(env, oldSite.id)) blockers.push(blocker("platform_address_off", `${oldSite.name}'s platform address is turned off, and this transfer would make it primary again. Turn that address on first.`));
     const wantPrimary = site.status === "active" && site.tenant_id ? await primaryDecision(env, site, makePrimary, warnings) : false;
 
     const effects = [
@@ -180,7 +183,8 @@ export function createPlatformHostBindingOps({ infra, redeploy = async () => ({ 
       if (!r?.ok) warnings.push(`Redeploy ${e.oldSite.name} so it learns its address again (${r?.error || "it did not start"}).`);
     }
     // 4. the host must answer before the new site is told it is primary (the same order bind() uses)
-    const probe = await infra.checkHealth(env, { url: `https://${b.hostname}/` });
+    const probe = await probeBindingHost(infra, env, b);
+    if (probe.note) warnings.push(probe.note);
     if (!probe.ok) {
       const detail = `https://${b.hostname}/ did not answer yet (status ${probe.statusCode ?? "unreachable"}). The route now points at the new site. Verify again shortly${e.wantPrimary ? "; the primary address is set then" : ""}.`;
       await ops.setState(env, id, { status: "pending", lastError: `check: ${detail}`.slice(0, 300) });
@@ -221,6 +225,8 @@ export function createPlatformHostBindingOps({ infra, redeploy = async () => ({ 
     } else if (!isPrimaryNow) {
       unchanged = true;
       effects.push(`${b.hostname} is not the site's primary address. Nothing changes.`);
+    } else if (await addressIsOff(env, b.site_id)) {
+      blockers.push(blocker("platform_address_off", "The site's platform address is turned off. Turn it on first; giving it back as the primary address would announce an address that no longer serves the site."));
     } else if (!b.made_primary) {
       blockers.push(blocker("primary_not_set_by_binding", `${b.hostname} was made the primary address outside this binding, so it is not reverted from here.`));
     } else {
@@ -283,8 +289,9 @@ export function createPlatformHostBindingOps({ infra, redeploy = async () => ({ 
       else if (b.dns_created && b.dns_record_id && !zone.records.some((r) => r.id === b.dns_record_id)) findings.push(finding("warning", "dns_record_replaced", "The DNS record this binding created was deleted, but another record covers the host."));
     }
 
-    const probe = await infra.checkHealth(env, { url: `https://${b.hostname}/` });
-    if (!probe.ok) findings.push(finding("error", "not_answering", `https://${b.hostname}/ answered with status ${probe.statusCode ?? "unreachable"}${probe.access ? ` (access: ${probe.access})` : ""}.`));
+    const probe = await probeBindingHost(infra, env, b);
+    if (probe.ok && probe.note) findings.push(finding("info", "verified_by_configuration", probe.note));
+    else if (!probe.ok) findings.push(finding("error", "not_answering", probe.problems?.length ? probe.problems.join(" ") : `https://${b.hostname}/ answered with status ${probe.statusCode ?? "unreachable"}${probe.access ? ` (access: ${probe.access})` : ""}.`));
 
     if (site && b.made_primary && site.primary_domain !== b.hostname) findings.push(finding("warning", "primary_changed", `The site's primary address is ${site.primary_domain || "empty"}, no longer this host.`));
     return { bindingId: b.id, hostname: b.hostname, siteId: b.site_id, siteName: site?.name || null, status: b.status, healthy: !findings.some((f) => f.severity === "error"), findings };

@@ -26,6 +26,8 @@
 // against the CURRENT (forward-migrated) schema.
 // =====================================================
 
+import * as bindingsRepo from "./repositories/platform-host-bindings.js";
+import { isControlPlaneZone } from "./platform-host-probe.js";
 import * as cloudflareProvider from "./infra-cloudflare.js";
 import * as jobsModule from "./jobs.js";
 import * as tenantTemplate from "./tenant-template.js";
@@ -67,6 +69,16 @@ function reachableUrl(site, workerName, env, path = "/") {
   if (site.primary_domain) return `https://${site.primary_domain}${path}`;
   const subdomain = env.CF_WORKERS_DEV_SUBDOMAIN || "workers";
   return `https://${workerName}.${subdomain}.workers.dev${path}`;
+}
+
+/** The site as the health check should see it: a primary host that is a platform host binding in the control plane's own zone is replaced by the platform address. */
+export async function healthSiteFor(env, site, platformHost) {
+  try {
+    if (!site.primary_domain || site.primary_domain === platformHost) return site;
+    const binding = await bindingsRepo.findLiveByHost(env, site.primary_domain);
+    if (binding && isControlPlaneZone(env, binding.zone_name)) return { ...site, primary_domain: platformHost };
+  } catch (_) { /* no bindings table yet: nothing to adjust */ }
+  return site;
 }
 
 export function createDeploymentService(infra, { templateService = tenantTemplate } = {}) {
@@ -374,7 +386,9 @@ export function createDeploymentService(infra, { templateService = tenantTemplat
             await updateDeploymentStatus(env, deploymentId, "checking");
             // A site in the customer's account is checked on workers.dev (always served; a new custom hostname's certificate
             // can take a few minutes). Its own hostname is checked too, and reported, without failing the deployment.
-            const url = hosting ? customHosting.healthUrl(hosting, names.workerName, profile.healthPath) : reachableUrl(site, names.workerName, env, profile.healthPath);
+            // A primary host in the control plane's own Cloudflare zone cannot be requested from here (see platform-host-probe.js): check the platform address instead.
+            const healthSite = hosting ? site : await healthSiteFor(env, site, names.host);
+            const url = hosting ? customHosting.healthUrl(hosting, names.workerName, profile.healthPath) : reachableUrl(healthSite, names.workerName, env, profile.healthPath);
             const result = await infra.checkHealth(cfEnv, { url });
             if (!result.ok) {
               throw new Error(`health check failed for ${url} (status ${result.statusCode ?? "unreachable"})`);

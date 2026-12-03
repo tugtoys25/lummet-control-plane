@@ -16,6 +16,7 @@ import * as pd from "./platform-domains.js";
 import * as siteLabels from "./site-labels.js";
 import * as domainsRepo from "./repositories/platform-domains.js";
 import { safeMessage } from "./platform-domains-admin.js";
+import { addressIsOff } from "./repositories/platform-address.js";
 
 export const DEFAULT_REDIRECT_DAYS = 30;
 const MAX_REDIRECT_DAYS = 365;
@@ -57,6 +58,7 @@ export function createSiteDomainMoveService({ infra, redeploy }) {
       if (current.id && target.id === current.id) blockers.push("The site is already on that domain.");
     }
     if (await repo.findOpenMove(env, siteId)) blockers.push("An earlier move of this site is unfinished. Resume or roll it back first.");
+    if (await addressIsOff(env, siteId)) blockers.push("The site's platform address is turned off (Host bindings > Platform address). Turn it on before moving the site.");
     // The label must be free on the target domain (another customer may already hold it there): the unique index would refuse the switch anyway.
     if (target && target.status === "active" && (site.host_label || site.slug)) {
       const free = await siteLabels.checkLabel(env, { label: site.host_label || site.slug, domain: target, excludeSiteId: siteId });

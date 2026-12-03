@@ -109,6 +109,42 @@ hosts exactly as the preview shows them. At most one host can be primary (`prima
 it still has exactly that pattern, then points it at the Worker. `ensureWorkerRoute` (which can take a route over) is not used for bindings.
 Providers without it get the blocker `transfer_unsupported`; every other operation works without it.
 
+## Hosts in the control plane's own zone (the 522 that was not a problem)
+
+A name in the same Cloudflare zone as the portal (`reviews.lummet.com` while the portal is `lummet.com`) cannot be requested over HTTP *by the
+control plane*: Cloudflare does not run Worker routes for a subrequest a Worker sends to its own zone, so the request skips the site's route and
+reaches the proxied placeholder record, which answers **522**, while every visitor's browser gets the site. Verify, Transfer and Re-check therefore
+prove such a host by **configuration** instead (`worker/platform-host-probe.js`): the route `<host>/*` exists and points at the site's Worker, and a
+proxied DNS record covers the name. The binding becomes `active`, the page/response says so, and Re-check shows an `info` finding
+(`verified_by_configuration`). Hosts in any other zone (for example the root of `lummet.app`) are still proven by a real request. A missing route or
+DNS record is still reported as a problem. The deploy health check uses the platform address when the primary host is such a binding.
+
+## Platform address switch (migration 0118)
+
+A site served from a binding still answers on its platform address (`reviews.lummet.app`). **Host bindings > Platform address** (per binding row) turns that
+address off and on, or removes its route, without touching the site, its binding or its data. A row exists in `site_platform_address` only while it is off.
+
+| mode | what visitors get |
+|---|---|
+| `on` | normal |
+| `redirect` | `302` (GET/HEAD) or `307` to the site's primary host, same path and query |
+| `gone` | `410 Gone` |
+| `removed` | the route is deleted; nothing answers until it is turned on (the route is recreated and re-recorded) |
+
+The control plane manages every site with signed requests to `<platform address>/en/api/super/*`. Before the address goes off, a narrower route
+`<platform address>/en/api/super/*` is kept on the site's own Worker (Cloudflare uses the most specific route), so management never stops. Only routes this feature
+created are deleted. Turning off is refused while the platform address is the site's primary address, while a platform-domain move is unfinished, or when Cloudflare
+no longer matches what was recorded. While it is off, removing the primary binding, reverting the primary address, transferring such a binding and moving the site
+are refused (turn it on first). Deleting a site releases the row and the management route (existing `stop_routing` step).
+
+| | |
+|---|---|
+| `GET /api/platform/host-bindings/address/:siteId` | the address and its state (`read`) |
+| `GET /api/platform/host-bindings/address/:siteId/preview?mode=redirect\|gone\|removed\|on` | effects, warnings and every blocker; changes nothing (`read`) |
+| `POST /api/platform/host-bindings/address/:siteId` `{ mode, confirmHostname }` | apply; `confirmHostname` must equal the platform address (not needed for `on`) (`update`, audited as `platform_host_binding` / `address`) |
+
+Not verified against real Cloudflare: the fake provider models routes; stage it on one site first.
+
 ## Not covered / open
 
 * A `www` to apex redirect is not created; bind both names, or add a redirect rule in Cloudflare.

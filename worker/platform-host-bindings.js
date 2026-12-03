@@ -23,6 +23,8 @@ import { cnameTargetFor } from "./zone-domains.js";
 import { isCustomHosted } from "./custom-hosting.js";
 import { resolveResourceNames } from "./provisioning.js";
 import { safeMessage } from "./platform-domains-admin.js";
+import { probeBindingHost } from "./platform-host-probe.js";
+import { addressIsOff } from "./repositories/platform-address.js";
 
 export const PERMISSION = { area: "platform", resource: "platform_host_bindings", read: "read", manage: "update" };
 
@@ -230,9 +232,12 @@ export function createPlatformHostBindingService({ infra, redeploy = async () =>
       }
     }
 
-    const probe = await infra.checkHealth(env, { url: `https://${b.hostname}/` });
+    const probe = await probeBindingHost(infra, env, b);
+    if (probe.note) warnings.push(probe.note);
     if (!probe.ok) {
-      const detail = `https://${b.hostname}/ did not answer yet (status ${probe.statusCode ?? "unreachable"}). The route is in place; DNS and the certificate can take a few minutes. Verify again shortly.`;
+      const detail = probe.problems?.length
+        ? `${probe.problems.join(" ")} Verify again after fixing it.`
+        : `https://${b.hostname}/ did not answer yet (status ${probe.statusCode ?? "unreachable"}). The route is in place; DNS and the certificate can take a few minutes. Verify again shortly.`;
       await repo.update(env, id, { status: "pending", last_error: `check: ${detail}`.slice(0, 300) });
       return { ok: true, state: "pending", bindingId: id, detail, warnings };
     }
@@ -264,6 +269,9 @@ export function createPlatformHostBindingService({ infra, redeploy = async () =>
     if (String(confirmHostname || "").trim().toLowerCase() !== b.hostname) return fail("confirmation_required", 422, { detail: `Type the host (${b.hostname}) to confirm.` });
     const warnings = [];
     const site = await repo.getSite(env, b.site_id);
+    if (site && site.status !== "deleted" && b.made_primary && site.primary_domain === b.hostname && await addressIsOff(env, b.site_id)) {
+      return fail("platform_address_off", 409, { detail: "The site's platform address is turned off, and removing this host would make that address primary again. Turn the platform address back on first." });
+    }
 
     // 1. the site stops announcing this host as its own address (only if it still does), before anything is taken away
     if (site && site.status !== "deleted" && b.made_primary && site.primary_domain === b.hostname) {

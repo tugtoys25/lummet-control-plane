@@ -117,6 +117,7 @@ import { handleAdnetMoneyRoute } from "./adnet/staff-money-routes.js";
 import { handleAdnetPayoutRoute } from "./adnet/staff-payout-routes.js";
 import * as platformDomainsModule from "./platform-domains.js";
 import { createSiteDomainMoveService, redirectResponseFor } from "./site-domain-moves.js";
+import { platformAddressResponseFor } from "./platform-address.js";
 import * as cloudflareInfra from "./infra-cloudflare.js";
 import { applySiteChrome, hasChromeMarkers, CHROME_HEADER } from "./site-chrome.js";
 import { staffTurnstileSiteKey, verifyStaffTurnstile } from "./staff-turnstile.js";
@@ -607,6 +608,8 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
     if (portalHostname && url.hostname !== portalHostname && !url.hostname.endsWith(".workers.dev")) {
       const moved = await redirectResponseFor(env, request).catch(() => null);
       if (moved) return moved;
+      const switchedOff = await platformAddressResponseFor(env, request).catch(() => null);
+      if (switchedOff) return switchedOff;
     }
     const isApiRoute = path.startsWith("/api/");
 

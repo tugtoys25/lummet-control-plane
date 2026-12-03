@@ -85,6 +85,7 @@ export const SITE_DELETE = [
   ["site_hosting_transfers", "site_id = ?"],      // moving a site into the customer's own Cloudflare account: resource ids, hostnames, copy counters, short error text
   ["custom_hosting_secrets", "owner_type = 'site' AND owner_id = ?"], // the site's encrypted Turnstile secret and custom variables (customer-owned Cloudflare hosting)
   ["site_custom_hosting", "site_id = ?"],          // which customer Cloudflare account the site ran on and its hostname (no personal data)
+  ["site_platform_address", "site_id = ?"],         // staff turned the site's platform address off: hostnames and the mode only, no content
   ["site_assignments", "site_id = ?"],             // staff moved the site between organizations: organization, person and staff ids and the written reason; no content
   ["site_setup_requests", "site_id = ?"]            // Phase 9: first-configuration requests (preset or clone source ids, short error codes; no content). Rows for a manually registered tenant have no site and stay with the tenant registry
 ];
@@ -131,6 +132,7 @@ export const OUT_OF_SCOPE = {
   tenant_health: "removed with the tenant registry row", tenant_template_releases: "platform releases", staff_api_tokens: "staff data: CI credentials, stored hashed", tenant_rollouts: "platform releases: which release went to which sites, no personal data", tenant_rollout_items: "erased per site (see SITE_DELETE) and cascades with tenant_rollouts", domain_events: "cascades with domains", domain_zone_events: "cascades with domain_zones",
   site_preset_defaults: "platform settings: which preset new sites start from, per plan or product; staff ids only",
   platform_domains: "platform settings: the domains new sites can run on; staff ids only, no customer data",
+  site_platform_address: "platform settings: whether a site's platform address is switched off (hostnames and the mode only); erased per site (see SITE_DELETE)",
   platform_host_bindings: "platform settings: hostnames staff attached to a site (apex of a platform domain, portal-zone subdomains); hostnames and staff ids only",
   announcements: "platform messages written by staff to groups of people; the text holds no personal data about one customer; per-person rows (recipients, reads) are removed by eraseUser",
   webhook_deliveries: "cascades with webhooks", support_messages: "cascade with support_tickets (removed by ORG_DELETE); a person's own messages are anonymised by eraseUser", job_steps: "cascades with jobs", tenants: "removed per site, see eraseOrganization"

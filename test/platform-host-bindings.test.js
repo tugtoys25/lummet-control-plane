@@ -243,3 +243,39 @@ test('staff API: own permission, read vs manage, audited', async () => {
   assert.equal((await call(manager, 'DELETE', `/api/platform/host-bindings/${ok.body.bindingId}`, { confirmHostname: 'lummet.app' })).status, 200);
   assert.deepEqual(audits.map((a) => `${a.resource}:${a.action}:${a.success}`), ['platform_host_binding:bind:false', 'platform_host_binding:bind:true', 'platform_host_binding:remove:true']);
 });
+
+test('staff page: own permission, lists bindings, escapes data, hides write controls from read-only staff, nav entry present', async () => {
+  const t = await setup();
+  const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+  const page = async (admin) => {
+    const request = new Request('https://portal.test/platform/host-bindings');
+    const res = await handlePlatformDomainsRoute({ env: t.env, request, url: new URL(request.url), method: 'GET', path: '/platform/host-bindings', admin, requestId: 'r', ipHash: 'ip', json, html: (c) => new Response(c, { headers: { 'content-type': 'text/html' } }), logAudit: async () => {} }, { hostBindingService: t.svc });
+    return { status: res.status, text: await res.text() };
+  };
+  const mk = async (name, resource, actions) => {
+    const r = await t.env.LUMMET_DB.prepare(`INSERT INTO lummet_admins (email, password_hash, role) VALUES (?, 'x', 'admin')`).bind(`${name}@x.test`).run();
+    for (const a of actions) await setPermission(t.env, Number(r.meta.last_row_id), 'platform', resource, a, true);
+    return { id: Number(r.meta.last_row_id), role: 'admin' };
+  };
+  assert.equal((await page(await mk('none', 'platform_host_bindings', []))).status, 403);
+  assert.equal((await page(await mk('domainsonly', 'platform_domains', ['read', 'update']))).status, 403);
+
+  assert.equal((await bind(t, 'lummet.app')).ok, true);
+  await t.env.LUMMET_DB.prepare(`UPDATE sites SET name = ? WHERE id = 's1'`).bind('<img src=x onerror=alert(1)>').run();
+
+  const reader = await page(await mk('reader', 'platform_host_bindings', ['read']));
+  assert.equal(reader.status, 200);
+  assert.match(reader.text, /lummet\.app/);
+  assert.doesNotMatch(reader.text, /<img src=x/);
+  assert.match(reader.text, /&lt;img src=x/);
+  assert.doesNotMatch(reader.text, />Remove</);          // no write controls for read-only staff
+  assert.match(reader.text, /read-only access/);
+
+  const manager = await page(await mk('manager', 'platform_host_bindings', ['update']));
+  assert.equal(manager.status, 200);
+  assert.match(manager.text, />Remove</);
+  assert.match(manager.text, /Preview/);
+
+  const nav = readFileSync(new URL('../worker/views/layout.js', import.meta.url), 'utf8');
+  assert.match(nav, /href: "\/platform\/host-bindings"[^}]*resource: "platform_host_bindings"/);
+});

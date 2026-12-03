@@ -288,7 +288,8 @@ const NAV = [
     section: "Platform domains",
     icon: "platform",
     items: [
-      { label: "Platform domains", href: "/platform/domains", key: "platform-domains", area: "platform", resource: "platform_domains" }
+      { label: "Platform domains", href: "/platform/domains", key: "platform-domains", area: "platform", resource: "platform_domains" },
+      { label: "Host bindings", href: "/platform/host-bindings", key: "platform-host-bindings", area: "platform", resource: "platform_host_bindings" }
     ]
   },
   {

@@ -1,6 +1,7 @@
 // Staff routes for platform host bindings (migration 0116). Called from handlePlatformDomainsRoute, which already runs
 // inside the authenticated staff section of worker/index.js, so there is nothing new to wire in index.js.
 //
+//   GET    /platform/host-bindings                    staff page                                             (read)
 //   GET    /api/platform/host-bindings?siteId=&includeRemoved=1        list                                   (read)
 //   GET    /api/platform/host-bindings/preview?siteId=&hostname=&makePrimary=   what would happen, what blocks it (read)
 //   POST   /api/platform/host-bindings                { siteId, hostname, makePrimary?, confirmHostname }   (manage)
@@ -12,18 +13,21 @@
 import * as cloudflareProvider from "./infra-cloudflare.js";
 import { hasPermission } from "./rbac.js";
 import { createPlatformHostBindingService, PERMISSION } from "./platform-host-bindings.js";
+import { renderPlatformHostBindingsPage } from "./views/pages/platform-host-bindings.js";
 
 let defaultService = null;
 const ID = "([A-Za-z0-9_-]{1,64})";
 
 export async function handlePlatformHostBindingsRoute(ctx, deps = {}) {
-  const { env, request, url, method, path, admin, requestId, ipHash, json, logAudit } = ctx;
-  if (!path.startsWith("/api/platform/host-bindings")) return null;
+  const { env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit } = ctx;
+  const isPage = method === "GET" && path === "/platform/host-bindings";
+  if (!isPage && !path.startsWith("/api/platform/host-bindings")) return null;
   const svc = deps.hostBindingService || (defaultService ||= createPlatformHostBindingService({ infra: cloudflareProvider, redeploy: ctx.redeploy }));
   const canManage = await hasPermission(env, admin, PERMISSION.area, PERMISSION.resource, PERMISSION.manage);
   const canRead = canManage || await hasPermission(env, admin, PERMISSION.area, PERMISSION.resource, PERMISSION.read);
   if (!canRead) return json({ success: false, error: "forbidden" }, 403);
   const needManage = () => (canManage ? null : json({ success: false, error: "forbidden" }, 403));
+  if (isPage) return html(await renderPlatformHostBindingsPage(env, admin, { canManage, bindings: await svc.list(env, {}) }));
   const body = async () => (method === "GET" ? {} : await request.json().catch(() => ({})));
   const audit = (resourceId, action, result, reason = "") => logAudit(env, {
     adminId: admin.id, endpoint: path, method, resource: "platform_host_binding", resourceId, action,

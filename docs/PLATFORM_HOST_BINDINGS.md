@@ -24,6 +24,13 @@ Area `platform`, resource `platform_host_bindings`: action **read** views and pr
 verifies and removes. Super admins have both. It is deliberately separate from `platform_domains`: holding that permission
 does not grant this one. Every write is audited (`platform_host_binding`: bind / verify / remove).
 
+## Staff page
+
+**Platform domains → Host bindings** (`/platform/host-bindings`), shown to staff with `platform_host_bindings` read. Lists live bindings with status and
+last error. Staff with manage can **Preview** (site id, hostname, make-primary; changes nothing, shows effects, warnings and
+blockers), then **Bind** (type the hostname to confirm), and per row **Verify** (pending/failed) and **Remove** (type the hostname).
+It calls the API below; nothing else is added.
+
 ## API
 
 | | |
@@ -53,7 +60,6 @@ feature created. A route or record that existed before the binding is left alone
 
 ## Not covered / open
 
-* No staff page yet: API only.
 * Deleting or erasing a site does not release its binding automatically; remove the binding first (its route disappears with
   the Worker, the row stays until removed).
 * A `www` to apex redirect is not created; bind both names to the site, or add a redirect rule in Cloudflare.

@@ -371,3 +371,9 @@ test('page: site picker lists sites (escaped); removed bindings hidden unless as
   assert.match(await get('/platform/host-bindings?removed=1'), /<strong>lummet\.app<\/strong>/);
   assert.match(await get('/platform/host-bindings?removed=1&page=2'), /No host bindings yet/);
 });
+
+test('releasing on site deletion is a no-op when migration 0116 has not run (the table is missing), so deletion never breaks', async () => {
+  const t = await setup();
+  await t.env.LUMMET_DB.prepare('DROP TABLE platform_host_bindings').run();
+  assert.equal(await releaseBindingsForSite(t.infra, t.env, 's1'), 0);
+});

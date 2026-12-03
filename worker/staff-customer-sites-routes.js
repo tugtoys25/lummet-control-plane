@@ -33,7 +33,11 @@ export async function handleStaffCustomerSitesRoute(ctx, deps = {}) {
   });
 
   const isRead = method === "GET";
-  if (isRead && !(await can(PERMISSION.read))) return forbidden();
+  if (isRead && !(await can(PERMISSION.read))) {
+    // Someone who may only open customers' dashboards (platform / customer_access) still reaches the page, which then shows just that tab.
+    const viewAsOnly = path === "/platform/customer-sites" && (await hasPermission(env, admin, "platform", "customer_access", "read"));
+    if (!viewAsOnly) return forbidden();
+  }
 
   // The screen and the read endpoints it needs (setup options, address check, custom hosting accounts) live in their own file.
   const ui = await handleStaffCustomerSitesUiRoute(ctx, deps);

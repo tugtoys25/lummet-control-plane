@@ -290,7 +290,7 @@ const NAV = [
     items: [
       { label: "Platform domains", href: "/platform/domains", key: "platform-domains", area: "platform", resource: "platform_domains" },
       { label: "Host bindings", href: "/platform/host-bindings", key: "platform-host-bindings", area: "platform", resource: "platform_host_bindings" },
-      { label: "Customer sites", href: "/platform/customer-sites", key: "platform-customer-sites", area: "platform", resource: "customer_sites" }
+      { label: "Customer sites", href: "/platform/customer-sites", key: "platform-customer-sites", area: "platform", resource: "customer_sites", alsoResource: "customer_access" }
     ]
   },
   {

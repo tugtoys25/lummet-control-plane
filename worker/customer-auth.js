@@ -16,6 +16,7 @@ import { updateCustomerPasswordHash } from "./repositories/password-hashes.js";
 import { createOrganization } from "./organizations.js";
 import { getTotpStatus, verifyFactorForLogin } from "./totp.js";
 import { evaluateSessionUse } from "./org-security-policy.js";
+import { viewAsMode, endSession as endViewAsSession } from "./staff-view-as.js";
 import * as commercialRepo from "./repositories/commercial.js";
 import { cryptoReady } from "./billing-gateways.js";
 
@@ -385,6 +386,7 @@ export async function getCustomerSession(request, env) {
   // disabled user all end in "no customer", and the last two also delete the session row.
   const row = await env.LUMMET_DB.prepare(
     `SELECT s.expires_at AS session_expires_at, s.active_organization_id AS session_active_organization_id, s.auth_method AS session_auth_method,
+            s.impersonator_admin_id AS session_impersonator_admin_id, s.impersonation_id AS session_impersonation_id, s.impersonation_reason AS session_impersonation_reason,
             u.id AS user_id, u.email AS user_email, u.full_name AS user_full_name, u.status AS user_status,
             u.email_verified_at AS user_email_verified_at
      FROM customer_sessions s
@@ -407,6 +409,25 @@ export async function getCustomerSession(request, env) {
 
   const user = { id: row.user_id, email: row.user_email, full_name: row.user_full_name, status: row.user_status, email_verified_at: row.user_email_verified_at };
   const session = { active_organization_id: row.session_active_organization_id };
+
+  // Staff "view as customer" (migration 0119). A support session is honoured only while STAFF_VIEW_AS is not off; with the flag off it is
+  // ended here, so the feature can be switched off instantly. The organization 2FA policy is skipped for it (the staff member passed their
+  // own staff sign-in); the per-request checks, audit and restrictions live in staff-view-as.js and run from worker/index.js.
+  // An ordinary session has NULL in these columns and takes the unchanged path below.
+  if (row.session_impersonator_admin_id != null) {
+    if (viewAsMode(env) === "off") {
+      if (row.session_impersonation_id) await endViewAsSession(env, { impersonationId: row.session_impersonation_id, endedReason: "flag_off" });
+      else await env.LUMMET_DB.prepare(`DELETE FROM customer_sessions WHERE id = ?`).bind(sessionId).run();
+      return none;
+    }
+    return {
+      customer: {
+        ...user, sessionId, activeOrganizationId: session.active_organization_id || null,
+        impersonation: { id: row.session_impersonation_id, adminId: row.session_impersonator_admin_id, reason: row.session_impersonation_reason || null }
+      },
+      policy: { mode: "off", blocked: false, wouldBlock: false, reason: null, organizationIds: [] }
+    };
+  }
 
   const policy = await evaluateSessionUse(env, user.id, { authMethod: row.session_auth_method || null, activeOrganizationId: session.active_organization_id || null });
   return { customer: { ...user, sessionId, activeOrganizationId: session.active_organization_id || null }, policy };

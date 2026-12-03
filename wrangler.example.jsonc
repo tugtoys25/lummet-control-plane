@@ -204,6 +204,9 @@
     // Organization security policy (6.4A): off, shadow (report only), enforce (org-wide 2FA blocks members without it).
     "ORG_SECURITY_POLICY": "off",
     "CUSTOMER_SESSION_ADMIN": "off",
+    // Staff view-as-customer support sessions (migration 0119): off (default), shadow (checks and records a start, opens nothing), on. Also needs the platform / customer_access grant on each staff member who may use it.
+    "STAFF_VIEW_AS": "off",
+    "STAFF_VIEW_AS_TTL_MINUTES": "60",
     "CUSTOMER_AUDIT_CSV": "off",
     "CUSTOMER_2FA_ENROLL_PAGE": "off",
     "PASSWORD_HASH_FORMAT": "legacy",

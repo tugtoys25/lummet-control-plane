@@ -42,8 +42,11 @@ export async function handleStaffCustomerSitesUiRoute(ctx, deps = {}) {
   const fail = (r) => json({ success: false, error: r.error, ...(r.organizations ? { organizations: r.organizations } : {}), ...(r.message ? { message: r.message } : {}) }, r.status || 400);
 
   if (isPage) {
-    const [canCreate, canAssign] = await Promise.all([can(PERMISSION.create), can(PERMISSION.update)]);
-    return html(await renderStaffCustomerSitesPage(env, admin, { canCreate, canAssign, tab: url.searchParams.get("tab") || "" }));
+    const [canRead, canCreate, canAssign, canViewAs] = await Promise.all([
+      can(PERMISSION.read), can(PERMISSION.create), can(PERMISSION.update),
+      hasPermission(env, admin, "platform", "customer_access", "read")
+    ]);
+    return html(await renderStaffCustomerSitesPage(env, admin, { canRead, canCreate, canAssign, canViewAs, tab: url.searchParams.get("tab") || "" }));
   }
 
   const target = { organizationId: q("organizationId"), userId: q("userId") };

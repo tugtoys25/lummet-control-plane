@@ -70,6 +70,8 @@ export const SETTINGS = [
   def("ORG_2FA_PASSKEY_COUNTS", "Security", "enum", { options: ON_OFF, default: "off", help: "on = a passkey sign-in that verified the person satisfies an organization 2FA requirement." }),
   def("ORG_2FA_SCOPE", "Security", "enum", { options: ["any_org", "active_org"], default: "any_org", help: "any_org: one organization requiring 2FA restricts the whole session. active_org: only that organization is restricted." }),
   def("CUSTOMER_SESSION_ADMIN", "Security", "enum", { options: TRI, default: "off", help: "Customer session list and revoke. shadow makes a revoke a dry run." }),
+  def("STAFF_VIEW_AS", "Security", "enum", { options: TRI, default: "off", help: "Staff view-as-customer support sessions. shadow checks and records a start but opens nothing; on opens a short, audited session. Set to off to end every open support session on its next request." }),
+  def("STAFF_VIEW_AS_TTL_MINUTES", "Security", "int", { min: 5, max: 240, default: "60", help: "How long a support session lasts, in minutes (5 to 240)." }),
   def("CUSTOMER_AUDIT_CSV", "Security", "enum", { options: ON_OFF, default: "off", help: "Customer audit-log CSV export route." }),
   def("CUSTOMER_2FA_ENROLL_PAGE", "Security", "enum", { options: ON_OFF, default: "off", help: "The /app/security/2fa enrollment page." }),
   def("SYNTHETIC_MONITORS", "Security", "enum", { options: TRI, default: "off", help: "Synthetic monitors: off, shadow (probe and record) or on (a failing monitor pages you)." }),

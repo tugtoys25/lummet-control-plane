@@ -41,7 +41,7 @@ const ID = "([A-Za-z0-9_-]{1,64})";
 export async function handlePlatformDomainsRoute(ctx, deps = {}) {
   const { env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit } = ctx;
   // Platform host bindings (migration 0116): a separate permission and its own handler; nothing below changes for other paths.
-  if (path.startsWith("/api/platform/host-bindings")) return handlePlatformHostBindingsRoute(ctx, deps);
+  if (path.startsWith("/api/platform/host-bindings") || path === "/platform/host-bindings") return handlePlatformHostBindingsRoute(ctx, deps);
   const isPage = method === "GET" && path === "/platform/domains";
   const isMove = path.startsWith("/api/platform/sites/") || path.startsWith("/api/platform/site-moves/");
   if (!isPage && !isMove && !path.startsWith("/api/platform/domains")) return null;

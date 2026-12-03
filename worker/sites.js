@@ -86,8 +86,10 @@ async function labelRefusal(env, { organizationId, label, domain, reason }) {
  * customer; it is not a fake success for a deployment that hasn't
  * happened.
  */
-export async function createSite(env, { organizationId, name, productId, actorUserId, preset, cloneFromSiteId, cloneFromTenantId, sections, platformDomainId, subdomain, hosting = null, hostingInfra = undefined }) {
-  const gate = await evaluateWriteGate(env, { organizationId, method: "POST", subPath: "/sites" });
+export async function createSite(env, { organizationId, name, productId, actorUserId, preset, cloneFromSiteId, cloneFromTenantId, sections, platformDomainId, subdomain, hosting = null, hostingInfra = undefined, staff = null }) {
+  // `staff` ({ adminId, bypassWriteGate }) is passed only by the staff "create a site for a customer" route (staff-customer-sites.js). Without it
+  // (every customer call, every existing caller) nothing below behaves differently.
+  const gate = staff?.bypassWriteGate ? { blocked: false } : await evaluateWriteGate(env, { organizationId, method: "POST", subPath: "/sites" });
   if (gate.blocked) return { ok: false, status: 402, ...refusalFor(gate.access) };
   const trimmedName = (name || "").trim();
   if (!trimmedName) return { ok: false, status: 422, error: "name_required" };
@@ -102,7 +104,7 @@ export async function createSite(env, { organizationId, name, productId, actorUs
   // With no choice the request carries the default for the plan or product, and "full" when there is none: every new site starts the wizard.
   // Only the casino application has a first-run wizard and presets; a brokerage site is set up by its own administrator.
   const hasWizard = (product.template_line || "casino") === "casino";
-  const planned = hasWizard ? await planSetup(env, { preset, cloneFromSiteId, cloneFromTenantId, sections, organizationId, productId, staff: false }) : null;
+  const planned = hasWizard ? await planSetup(env, { preset, cloneFromSiteId, cloneFromTenantId, sections, organizationId, productId, staff: !!staff }) : null;
   if (planned && !planned.ok) return { ok: false, status: planned.status, error: planned.error };
 
   // Optional: the site runs in the customer's OWN Cloudflare account (custom-hosting.js). Everything about it is validated here,
@@ -160,14 +162,14 @@ export async function createSite(env, { organizationId, name, productId, actorUs
     siteId: id,
     fromStatus: null,
     toStatus: "pending",
-    actorType: "customer_user",
-    actorId: actorUserId
+    actorType: staff ? "lummet_admin" : "customer_user",
+    actorId: staff ? `staff:${staff.adminId}` : actorUserId
   });
 
   // The site exists either way: a failure to record the request must not lose it (the first-deploy seed still starts the wizard).
   let setupRequestId = null;
   try {
-    if (planned) setupRequestId = await storeSetupRequest(env, { siteId: id, plan: planned.plan, requestedBy: actorUserId });
+    if (planned) setupRequestId = await storeSetupRequest(env, { siteId: id, plan: planned.plan, requestedBy: staff ? `staff:${staff.adminId}` : actorUserId });
   } catch (_) { /* fail-open */ }
 
   await webhooks.dispatchEvent(env, organizationId, "site.created", { siteId: id, name: trimmedName, slug });

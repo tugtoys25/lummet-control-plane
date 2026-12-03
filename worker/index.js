@@ -4955,7 +4955,7 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
 
         {
           // Platform domains (migration 0085): own permission (platform / platform_domains), read-only for support roles.
-          const platformDomainsResponse = await handlePlatformDomainsRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit, redeploy: makeMoveRedeploy(env, ctx) });
+          const platformDomainsResponse = await handlePlatformDomainsRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit, redeploy: makeMoveRedeploy(env, ctx), dispatchJob: (jobId) => jobRunner.dispatchJob(env, ctx, jobId) });
           if (platformDomainsResponse) return platformDomainsResponse;
           // Custom Cloudflare hosting (custom-hosting-routes.js): own permission (platform / custom_hosting).
           const customHostingResponse = await handleCustomHostingRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit, dispatchJob: (jobId) => jobRunner.dispatchJob(env, ctx, jobId) });
@@ -6109,7 +6109,7 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
       if (method === "POST" && path === "/api/platform/saas/credit-packs/reconcile") { const guard=requireSuperAdmin(); if(guard)return guard; const result=await commercial.reconcileCreditPacks(env); await logAudit(env,{adminId:admin.id,endpoint:path,method,resource:'credit_pack_grants',action:'reconcile',success:result.ok,statusCode:result.ok? 200:502,requestId,ipHash}); return json({success:true,data:result}); }
       {
         // Platform domains (migration 0085): own permission (platform / platform_domains), read-only for support roles.
-        const platformDomainsResponse = await handlePlatformDomainsRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit, redeploy: makeMoveRedeploy(env, ctx) });
+        const platformDomainsResponse = await handlePlatformDomainsRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit, redeploy: makeMoveRedeploy(env, ctx), dispatchJob: (jobId) => jobRunner.dispatchJob(env, ctx, jobId) });
         if (platformDomainsResponse) return platformDomainsResponse;
         // Custom Cloudflare hosting (custom-hosting-routes.js): own permission (platform / custom_hosting).
         const customHostingResponse = await handleCustomHostingRoute({ env, request, url, method, path, admin, requestId, ipHash, json, html, logAudit, dispatchJob: (jobId) => jobRunner.dispatchJob(env, ctx, jobId) });

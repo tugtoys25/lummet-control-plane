@@ -190,6 +190,24 @@ export async function renderAdminDetail(env, admin, targetId, flash) {
 
   const tenantResourceKeys = Object.keys(RESOURCES).concat(["settings", "seo_pages", "postback_configs", "ai_tools"]);
   const cmsResourceKeys = Object.keys(CMS_RESOURCES).concat(["site_settings"]);
+  // Platform resources with their own permission (area "platform"). These had no screen: grants could only be set by hand.
+  const platformResources = [
+    ["platform_domains", "Platform domains", "The shared domains customers' sites are served from."],
+    ["platform_host_bindings", "Host bindings", "Serving a site from a platform domain root or a portal subdomain."],
+    ["customer_sites", "Customer sites", "Read: search and history. Create: make a site for any customer. Update: move a site to another customer."],
+    ["custom_hosting", "Customer hosting", "Customers' own Cloudflare accounts and the sites that run in them."]
+  ];
+  const platformMatrix = `<div style="overflow-x:auto;">
+      <table>
+        <thead><tr><th>Resource</th><th>Actions</th></tr></thead>
+        <tbody>
+          ${platformResources.map(([key, label, hint]) => `<tr><td>${escapeHtml(label)}<br /><span style="font-size:12px;color:var(--text-dim);">${escapeHtml(hint)}</span></td><td style="white-space:nowrap;">${ACTIONS.map((a) => {
+            const allowed = permMap === null ? true : !!permMap?.platform?.[key]?.[a];
+            return `<label class="perm-toggle" title="${escapeHtml(a)}"><input type="checkbox" data-area="platform" data-resource="${escapeHtml(key)}" data-action="${escapeHtml(a)}" ${allowed ? "checked" : ""} ${targetIsSuper ? "disabled" : ""} /><span>${a[0].toUpperCase()}</span></label>`;
+          }).join("")}</td></tr>`).join("")}
+        </tbody>
+      </table>
+    </div>`;
 
   const body = `
     <h1>${escapeHtml(target.email)}</h1>
@@ -225,6 +243,12 @@ export async function renderAdminDetail(env, admin, targetId, flash) {
         <h3 style="margin-top:0;">Content &amp; System access (per active tenant)</h3>
         <p style="font-size:13px;color:var(--text-dim);margin-top:0;">Same resources as the tenant's own Content/System nav. Applies to whichever tenant this admin has switched to.</p>
         ${matrixTable("tenant", tenantResourceKeys)}
+      </div>
+
+      <div class="card" id="platformAccessCard">
+        <h3 style="margin-top:0;">Platform access</h3>
+        <p style="font-size:13px;color:var(--text-dim);margin-top:0;">Platform-wide tools with their own permission. Super admins always have all of it; anyone else needs a grant here. C = create, R = read, U = update, D = delete.</p>
+        ${platformMatrix}
       </div>
 
       <div class="card">

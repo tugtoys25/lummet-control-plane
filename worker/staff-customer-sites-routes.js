@@ -13,17 +13,19 @@
 // Every write goes through logAudit (staff id, the organization touched, the written reason).
 import { hasPermission } from "./rbac.js";
 import * as svc from "./staff-customer-sites.js";
+import { handleStaffCustomerSitesUiRoute } from "./staff-customer-sites-ui-routes.js";
+import { hostingInfra as customHostingInfra } from "./custom-hosting-transfer.js";
 
 const { PERMISSION } = svc;
 
 export async function handleStaffCustomerSitesRoute(ctx, deps = {}) {
   const { env, request, url, method, path, admin, requestId, ipHash, json, logAudit } = ctx;
-  if (!path.startsWith("/api/platform/customer-sites")) return null;
+  if (!path.startsWith("/api/platform/customer-sites") && !(method === "GET" && path === "/platform/customer-sites")) return null;
   const service = deps.staffCustomerSites || svc;
   const can = (action) => hasPermission(env, admin, PERMISSION.area, PERMISSION.resource, action);
   const forbidden = () => json({ success: false, error: "forbidden" }, 403);
   const q = (name) => url.searchParams.get(name) || "";
-  const fail = (r) => json({ success: false, error: r.error, ...(r.blockers ? { blockers: r.blockers } : {}), ...(r.organizations ? { organizations: r.organizations } : {}), ...(r.limit !== undefined ? { limit: r.limit, current: r.current } : {}), ...(r.reason ? { reason: r.reason, message: r.message, label: r.label, host: r.host, suggestions: r.suggestions || [], otherDomains: r.otherDomains || [] } : {}) }, r.status || 400);
+  const fail = (r) => json({ success: false, error: r.error, ...(r.blockers ? { blockers: r.blockers } : {}), ...(r.organizations ? { organizations: r.organizations } : {}), ...(r.limit !== undefined ? { limit: r.limit, current: r.current } : {}), ...(r.message ? { message: r.message } : {}), ...(r.reason ? { reason: r.reason, message: r.message, label: r.label, host: r.host, suggestions: r.suggestions || [], otherDomains: r.otherDomains || [] } : {}) }, r.status || 400);
   const audit = (organizationId, resource, resourceId, action, result, reason) => logAudit(env, {
     adminId: admin.id, organizationId: organizationId || null, endpoint: path, method, resource, resourceId, action,
     reason: String(reason || "").slice(0, 500), success: !!result.ok, statusCode: result.ok ? 200 : result.status || 400,
@@ -32,6 +34,10 @@ export async function handleStaffCustomerSitesRoute(ctx, deps = {}) {
 
   const isRead = method === "GET";
   if (isRead && !(await can(PERMISSION.read))) return forbidden();
+
+  // The screen and the read endpoints it needs (setup options, address check, custom hosting accounts) live in their own file.
+  const ui = await handleStaffCustomerSitesUiRoute(ctx, deps);
+  if (ui) return ui;
 
   if (method === "GET" && path === "/api/platform/customer-sites/customers") {
     const r = await service.searchCustomers(env, q("q"));
@@ -56,7 +62,7 @@ export async function handleStaffCustomerSitesRoute(ctx, deps = {}) {
   if (method === "POST" && path === "/api/platform/customer-sites") {
     if (!(await can(PERMISSION.create))) return forbidden();
     const b = await request.json().catch(() => ({}));
-    const r = await service.createForCustomer(env, { ...b, adminId: admin.id });
+    const r = await service.createForCustomer(env, { ...b, hostingInfra: deps.hostingInfra || customHostingInfra, adminId: admin.id });
     await audit(r.organization?.id || b.organizationId, "site", r.ok ? r.siteId : null, "staff_create_for_customer", r, `${b.reason || ""}${r.ok && r.overrodeLimit ? " [site limit overridden]" : ""}${r.ok && r.bypassedBilling ? " [billing gate bypassed]" : ""}`);
     if (!r.ok) return fail(r);
     return json({ success: true, siteId: r.siteId, slug: r.slug, label: r.label, host: r.hosting?.host || r.platformDomain?.host || null, organization: r.organization, overrodeLimit: r.overrodeLimit, setup: r.setup ? { kind: r.setup.kind, presetId: r.setup.presetId, status: r.setup.status } : null, ...(r.hosting ? { hosting: r.hosting } : {}) });

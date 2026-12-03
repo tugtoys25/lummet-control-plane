@@ -2,6 +2,7 @@
 // Everything that comes from data is escaped with h() on the server or inserted with textContent in the browser.
 import { renderShell, escapeHtml as h } from "../layout.js";
 import { nonceToken, onClick, onSubmit, onInput, onChange } from "../../csp.js";
+import { hasPermission } from "../../rbac.js";
 
 const STATUS_HELP = {
   active: "Live: the host answers and routes to the site.",
@@ -102,6 +103,12 @@ function sitePicker(sites) {
       <div class="hbx-sites">${items}</div>
       <div class="hbx-none" id="hb-pick-empty">No site matches that search.</div>
       <div class="hbx-picked" id="hb-picked"></div>`;
+}
+
+// Shortcut to the other Platform page, shown only to staff who may open it.
+async function relatedLinks(env, admin) {
+  const ok = await hasPermission(env, admin, "platform", "customer_sites", "read").catch(() => false);
+  return ok ? `<p class="hbx-hint" style="margin:0 0 12px">Related: <a href="/platform/customer-sites">Customer sites</a> - create a site for a customer or move a site to another customer.</p>` : "";
 }
 
 export async function renderPlatformHostBindingsPage(env, admin, { canManage, bindings, hasNext = false, page = 1, includeRemoved = false, sites = [] }) {
@@ -429,6 +436,7 @@ function hbBulkSite(el) { if (el.form && el.form.siteId) el.form.siteId.value = 
       <div class="hbx-hero"><div class="hbx-hero-ic">${GLOBE}</div><div><h1>Platform host bindings</h1>
       <p>Serve a site from a name customers can never claim: the root of a platform domain (<code>lummet.app</code>, <code>www.lummet.app</code>) or a name in the portal's own zone (<code>shop.lummet.com</code>). The site keeps its platform address.</p>
       <div class="hbx-pills"><span class="hbx-pill">lummet.app</span><span class="hbx-pill">www.lummet.app</span><span class="hbx-pill">shop.lummet.com</span></div></div></div>
+      ${await relatedLinks(env, admin)}
       ${statTiles(bindings)}
       ${nav}
       ${tableHtml}

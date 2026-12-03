@@ -13,9 +13,11 @@ const withBundle = (html) => html + "\n" + STYLES + "\n" + CLIENT_SCRIPT;
 // (v7A: plus the SaaS console links, which the SaaS merge added to the staff nav.)
 // (Platform domains: plus /platform/domains, its own group because it has its own permission. Same for /platform/custom-hosting.)
 // (Host bindings: plus /platform/host-bindings, in the Platform domains group.)
+// (Customer sites: plus /platform/customer-sites, in the Platform domains group.)
 const PREVIOUS_HREFS = [
   "/platform/domains",
   "/platform/host-bindings",
+  "/platform/customer-sites",
   "/platform/custom-hosting",
   "/dashboard",
   "/platform/saas",

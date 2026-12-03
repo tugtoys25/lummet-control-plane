@@ -24,7 +24,7 @@ function actionsCell(b) {
 function moreActionsCell(b, canManage) {
   if (b.status === "removed") return `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px"><button class="btn"${onClick("hbHistory", [b.id])}>History</button></div>`;
   const btn = (label, fn, args) => `<button class="btn"${onClick(fn, args)}>${label}</button>`;
-  const out = [btn("Re-check", "hbCheck", [b.id]), btn("History", "hbHistory", [b.id])];
+  const out = [btn("Re-check", "hbCheck", [b.id]), btn("History", "hbHistory", [b.id]), btn("Platform address", "hbAddress", [b.site_id])];
   if (canManage) {
     out.push(btn("Transfer", "hbTransfer", [b.id, b.hostname]));
     const isPrimary = b.site_primary_domain === b.hostname;
@@ -168,6 +168,7 @@ export async function renderPlatformHostBindingsPage(env, admin, { canManage, bi
   const script = `<script nonce="${nonceToken()}">
 var HB = '/api/platform/host-bindings';
 var hbLast = null;
+var HB_CAN = ${canManage ? "true" : "false"};
 function hbCall(method, url, body) {
   return fetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
     .then(function (r) { return r.json(); });
@@ -348,6 +349,45 @@ function hbBulkPreview(f) {
         var rl = hbText(res, 'button', 'Refresh the list'); rl.className = 'btn'; rl.style.marginTop = '8px';
         rl.addEventListener('click', function () { location.reload(); });
       });
+    });
+  }).catch(function () { box.textContent = 'Could not reach the server.'; });
+}
+var HB_ADDR_LABEL = { on: 'ON: the address serves the site', redirect: 'OFF: redirects visitors to the primary host', gone: 'OFF: answers 410 Gone', removed: 'REMOVED: its route is deleted, nothing answers there' };
+function hbAddress(siteId) {
+  var card = hbDetail('Platform address'); var out = hbText(card, 'div', 'Loading...');
+  hbCall('GET', HB + '/address/' + encodeURIComponent(siteId)).then(function (d) {
+    out.textContent = '';
+    if (!d.success) return hbFail(d);
+    var s = d.data;
+    hbText(out, 'div', (s.siteName || siteId) + ': ' + (s.platformHost || 'no platform address'), 'font-weight:600');
+    hbText(out, 'div', (HB_ADDR_LABEL[s.state] || s.state) + (s.redirectTo ? ' (to ' + s.redirectTo + ')' : ''), 'margin:4px 0');
+    hbText(out, 'div', 'Primary address: ' + (s.primaryHost || 'none') + '. The control plane keeps managing the site through the platform address; only public visitors are switched.', 'color:var(--text-dim);font-size:12px;margin-bottom:8px');
+    if (!HB_CAN) return;
+    var row = hbText(out, 'div', '', 'display:flex;gap:6px;flex-wrap:wrap');
+    var modes = s.state === 'on' ? [['redirect', 'Turn off (redirect)'], ['gone', 'Turn off (410 Gone)'], ['removed', 'Remove route']]
+      : [['on', 'Turn on'], ['redirect', 'Redirect'], ['gone', '410 Gone'], ['removed', 'Remove route']].filter(function (m) { return m[0] !== s.state; });
+    modes.forEach(function (m) {
+      var b = hbText(row, 'button', m[1]); b.className = 'btn';
+      b.addEventListener('click', function () { hbAddressPreview(siteId, m[0], s.platformHost, out); });
+    });
+    hbText(out, 'div', '', 'margin-top:8px').id = 'hb-addr-out';
+  }).catch(function () { out.textContent = 'Could not reach the server.'; });
+}
+function hbAddressPreview(siteId, mode, host, scope) {
+  var box = document.getElementById('hb-addr-out'); box.textContent = 'Checking...';
+  hbCall('GET', HB + '/address/' + encodeURIComponent(siteId) + '/preview?mode=' + mode).then(function (d) {
+    box.textContent = '';
+    if (!d.success) return hbFail(d);
+    var p = d.data;
+    hbList(box, 'Will happen', p.effects, '#2e9e5b');
+    hbList(box, 'Warnings', p.warnings, '#d98e04');
+    hbList(box, 'Blocked by', p.blockers, '#e5484d');
+    if (p.unchanged || (p.blockers && p.blockers.length)) return;
+    var b = hbText(box, 'button', mode === 'on' ? 'Turn on ' + host : 'Confirm: ' + mode); b.className = 'btn'; b.style.marginTop = '8px';
+    b.addEventListener('click', function () {
+      var v = '';
+      if (mode !== 'on') { v = prompt('Type ' + host + ' to confirm.'); if (!v) return; }
+      hbCall('POST', HB + '/address/' + encodeURIComponent(siteId), { mode: mode, confirmHostname: v }).then(hbDone);
     });
   }).catch(function () { box.textContent = 'Could not reach the server.'; });
 }

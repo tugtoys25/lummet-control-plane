@@ -30,6 +30,7 @@ import { routeZoneId } from "./repositories/site-resources.js";
 import * as repo from "./repositories/site-teardown.js";
 import * as customHosting from "./custom-hosting.js";
 import { releaseBindingsForSite } from "./platform-host-binding-release.js";
+import { releaseAddressForSite } from "./platform-address.js";
 
 export const TEARDOWN_STEPS = ["stop_routing", "remove_custom_domains", "delete_worker", "delete_database", "delete_kv", "delete_r2", "delete_backups", "finalize"];
 export const JOB_TYPE = "site_teardown";
@@ -100,6 +101,7 @@ export function createSiteTeardownService(infra, { zoneService = null } = {}) {
       }
       // Platform host bindings (migration 0116): release them with the site. Provider calls use the platform account (baseEnv).
       const bindings = await releaseBindingsForSite(infra, baseEnv, site.id);
+      await releaseAddressForSite(infra, baseEnv, site.id);
       return bindings ? { routes, bindings } : { routes };
     },
     async remove_custom_domains(env, site, baseEnv = env) {

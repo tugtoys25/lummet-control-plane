@@ -167,7 +167,7 @@ test('create route: a hostingInfra in the request body is ignored; a refusal kee
 
 test('page script: parses, every id and handler it uses exists, no innerHTML, and every service code has plain text', async () => {
   const t = await setup();
-  const page = await renderStaffCustomerSitesPage(t.env, root, { canCreate: true, canAssign: true });
+  const page = await renderStaffCustomerSitesPage(t.env, root, { canCreate: true, canAssign: true, canViewAs: true });
   const src = [...page.matchAll(/<script nonce="[^"]*">([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((x) => x.includes('var CS ='));
   assert.ok(src); assert.doesNotThrow(() => new Function(src));
   assert.doesNotMatch(src, /innerHTML/);

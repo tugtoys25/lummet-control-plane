@@ -48,6 +48,13 @@ const TEXT = {
     cloudflare_error: "Cloudflare did not answer as expected. Try again in a moment.",
     account_not_found: "That Cloudflare account no longer exists.",
     custom_hosting_not_available: "Own-Cloudflare hosting is not enabled for this organization.",
+    not_available: "Support sessions are switched off on this platform (STAFF_VIEW_AS). An owner must set it to shadow or on.",
+    sensitive_not_permitted: "You do not have the separate permission for sensitive actions. Untick that box.",
+    too_many_open_sessions: "You already have the maximum number of open support sessions. End one below first.",
+    organization_has_no_owner: "That organization has no owner to open it as. Pick one of its members instead.",
+    session_not_found: "That support session no longer exists.",
+    invalid_id: "That session id is not valid.",
+    support_session_ended: "That support session has already ended.",
     not_found: "Not found."
   },
   blockers: {
@@ -228,10 +235,38 @@ function historyPanel(on) {
   </div></section>`;
 }
 
+function viewAsPanel(on) {
+  return `
+  <section class="csx-panel${on ? " is-on" : ""}" id="cs-panel-viewas" role="tabpanel">
+  <div class="csx-card">
+    <h2>View as a customer</h2>
+    <p class="csx-sub">Open a customer's real dashboard as them, to help or investigate. It is the same dashboard and the same actions the customer has. The session is short, a red banner is always visible, and every request is recorded under your name with your reason. A few actions (passwords, two-factor, account deletion, ownership, security settings, API keys) stay blocked.</p>
+    <div id="cs-va-status" aria-live="polite"></div>
+    <div class="csx-step"><span class="csx-num">1</span><div class="csx-body">${customerPicker("viewas", "Pick the person, or an organization (its owner is used). Searching by a person lists the organizations they are in.")}<div id="cs-pick-err-viewas"></div></div></div>
+    <div id="cs-va-rest" style="display:none">
+      <div class="csx-step"><span class="csx-num">2</span><div class="csx-body">
+        <label class="csx-label" for="cs-va-reason">Reason</label>
+        <p class="csx-hint">At least 5 characters, for example the ticket number and what you are checking. It is shown to the customer in the banner and saved with the audit record.</p>
+        <textarea id="cs-va-reason" rows="2" maxlength="500"${onInput("csVaGate", [])}></textarea>
+        <div class="csx-check" id="cs-va-sensitive-wrap" style="display:none"><input type="checkbox" id="cs-va-sensitive" /><label for="cs-va-sensitive">Also allow the blocked sensitive actions in this session (needs the separate sensitive-actions permission).</label></div>
+      </div></div>
+      <div class="csx-actions"><button class="btn btn-primary" type="button" id="cs-va-btn" disabled${onClick("csVaStart", [])}>Open the dashboard as this customer</button></div>
+    </div>
+    <div id="cs-va-out"></div>
+  </div>
+  <div class="csx-card">
+    <h2>Support sessions</h2>
+    <p class="csx-sub">Who opened whose dashboard, when, why and how it ended. You see your own; staff with update access see everyone's.</p>
+    <div class="csx-actions"><button class="btn btn-secondary" type="button"${onClick("csVaSessions", [])}>Refresh</button></div>
+    <div id="cs-va-list" style="margin-top:10px"></div>
+  </div></section>`;
+}
+
 const SCRIPT = `
 var CS = '${API}';
 var CS_TEXT = __TEXT__;
-var cs = { create: { t: null }, assign: { t: null }, site: null, products: [], hosting: { enabled: false, accounts: [] }, labelTouched: false, labelOk: null, seq: 0, timers: {}, previewOk: false };
+var CA = '/api/platform/customer-access';
+var cs = { create: { t: null }, assign: { t: null }, viewas: { t: null }, va: { info: null }, site: null, products: [], hosting: { enabled: false, accounts: [] }, labelTouched: false, labelOk: null, seq: 0, timers: {}, previewOk: false };
 function csCall(method, url, body) {
   return fetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
     .then(function (r) { return r.json().catch(function () { return { success: false, error: 'bad_response' }; }); });
@@ -246,12 +281,13 @@ function csFlash(box, kind, title, items) {
   if (items && items.length) { var ul = csEl(f, 'ul'); items.forEach(function (i) { csEl(ul, 'li', i); }); }
 }
 function csTab(name) {
-  ['create', 'assign', 'history'].forEach(function (n) {
+  ['create', 'assign', 'history', 'viewas'].forEach(function (n) {
     var p = csId('cs-panel-' + n), b = csId('cs-tab-' + n);
     if (p) p.classList.toggle('is-on', n === name);
     if (b) { b.classList.toggle('is-on', n === name); b.setAttribute('aria-selected', n === name ? 'true' : 'false'); }
   });
   if (name === 'history') csHistory('');
+  if (name === 'viewas') csVaLoad();
 }
 
 /* ---------- customer picker (both tabs) ---------- */
@@ -260,7 +296,7 @@ function csSearch(input, panel) {
   var box = csId('cs-results-' + panel), term = (input.value || '').trim();
   if (term.length < 2) { csClear(box); return; }
   cs.timers[panel] = setTimeout(function () {
-    csCall('GET', CS + '/customers?q=' + encodeURIComponent(term)).then(function (d) {
+    csCall('GET', (panel === 'viewas' ? CA : CS) + '/customers?q=' + encodeURIComponent(term)).then(function (d) {
       if ((input.value || '').trim() !== term) return;
       csClear(box);
       if (!d.success) { csEl(box, 'div', csErr(d), 'csx-hint'); return; }
@@ -285,14 +321,14 @@ function csRenderCustomers(panel, box, data) {
     var list = u.organizations || [];
     if (!list.length) csEl(card, 'small', 'Not in any organization yet.');
     list.forEach(function (o) {
-      var ok = u.status !== 'disabled' && o.status === 'active';
+      var ok = u.status !== 'disabled' && (o.status === 'active' || panel === 'viewas');
       csOptButton(card, panel, o.name, o.role + (o.status !== 'active' ? ' - ' + o.status : ''), { organizationId: o.id, userId: u.id, label: o.name + ' (' + (u.full_name || u.email) + ', ' + o.role + ')' }, !ok);
     });
   });
   if (orgs.length) csEl(box, 'div', 'Organizations', 'csx-group');
   orgs.forEach(function (o) {
     var sub = (o.owner_email ? 'Owner: ' + o.owner_email + ' - ' : '') + o.site_count + ' site' + (o.site_count === 1 ? '' : 's') + (o.status !== 'active' ? ' - ' + o.status : '');
-    csOptButton(box, panel, o.name, sub, { organizationId: o.id, userId: '', label: o.name }, o.status !== 'active');
+    csOptButton(box, panel, o.name, sub, { organizationId: o.id, userId: '', label: o.name }, o.status !== 'active' && panel !== 'viewas');
   });
 }
 function csPick(panel, target) {
@@ -303,11 +339,13 @@ function csPick(panel, target) {
   var b = csEl(chip, 'button', 'Change', 'btn btn-secondary'); b.type = 'button'; b.addEventListener('click', function () { csUnpick(panel); });
   if (panel === 'create') csLoadCreate();
   if (panel === 'assign') csAssignOptionChanged();
+  if (panel === 'viewas') csVaPicked();
 }
 function csUnpick(panel) {
   cs[panel].t = null; csId('cs-picked-' + panel).style.display = 'none';
   if (panel === 'create') csId('cs-create-rest').style.display = 'none';
   if (panel === 'assign') csAssignOptionChanged();
+  if (panel === 'viewas') { csId('cs-va-rest').style.display = 'none'; csClear(csId('cs-va-out')); }
 }
 function csQuery(panel) {
   var t = cs[panel].t; if (!t) return '';
@@ -529,6 +567,72 @@ function csAssign() {
   });
 }
 
+/* ---------- view as customer (support access) ---------- */
+function csGo(url) { window.location.assign(url); }
+function csAsk(text) { return typeof confirm === 'function' ? confirm(text) : true; }
+function csVaLoad() {
+  var box = csId('cs-va-status');
+  csCall('GET', CA + '/status').then(function (d) {
+    csClear(box);
+    if (!d.success) { csFlash(box, 'bad', csErr(d)); return; }
+    cs.va.info = d.data; var i = d.data;
+    if (!i.enabled) csFlash(box, 'warn', 'Support sessions are switched off.', ['An owner must set STAFF_VIEW_AS to shadow (dry run) or on. Nothing can be opened until then.']);
+    else if (i.dryRun) csFlash(box, 'warn', 'Dry run (shadow mode).', ['Everything is checked and recorded, but no session is opened.']);
+    else csFlash(box, 'ok', 'Support sessions are on.', ['A session lasts at most ' + i.ttlMinutes + ' minutes. Everything you do in it is recorded under your name and the customer sees a permanent banner on every page of it.']);
+    var r = csEl(box, 'div', null, 'csx-hint'); csEl(r, 'strong', 'Always blocked in a support session: ');
+    csEl(r, 'span', i.restrictions.map(function (x) { return x.text.replace(/ in a support session\.$/, ''); }).join('; ') + '.');
+    csVaGate(); csVaSessions();
+  });
+}
+function csVaPicked() {
+  csId('cs-va-rest').style.display = ''; csClear(csId('cs-va-out'));
+  var i = cs.va.info; csId('cs-va-sensitive-wrap').style.display = i && i.canSensitive ? '' : 'none';
+  csVaGate();
+}
+function csVaGate() {
+  var i = cs.va.info, reason = (csId('cs-va-reason').value || '').trim();
+  csId('cs-va-btn').disabled = !(i && i.enabled && i.canStart && cs.viewas.t && reason.length >= i.reasonMin);
+}
+function csVaStart() {
+  var t = cs.viewas.t, i = cs.va.info, out = csId('cs-va-out'); if (!t || !i) return;
+  var reason = (csId('cs-va-reason').value || '').trim();
+  if (!csAsk('Open ' + t.label + ' as this customer? Everything you do will be recorded under your name.')) return;
+  csId('cs-va-btn').disabled = true;
+  csCall('POST', CA + '/start', { userId: t.userId || '', organizationId: t.organizationId, reason: reason, allowSensitive: !!csId('cs-va-sensitive').checked }).then(function (d) {
+    if (!d.success) { csVaGate(); csFlash(out, 'bad', csErr(d)); return; }
+    if (d.shadow) { csVaGate(); csFlash(out, 'ok', 'Dry run complete: nothing was opened.', ['It would have opened ' + (d.user ? d.user.email : 'the customer') + (d.organization ? ' in ' + d.organization.name : '') + '.']); csVaSessions(); return; }
+    csFlash(out, 'ok', 'Opening the customer dashboard...', ['Use "Exit support view" in the red banner to come back here.']);
+    csGo(d.redirectTo || '/app/overview');
+  });
+}
+function csVaSessions() {
+  var out = csId('cs-va-list'); csClear(out); csEl(out, 'div', 'Loading...', 'csx-hint');
+  csCall('GET', CA + '/sessions').then(function (d) {
+    csClear(out);
+    if (!d.success) return csFlash(out, 'bad', csErr(d));
+    var rows = d.data || [];
+    if (!rows.length) { csEl(out, 'div', 'No support session yet.', 'csx-empty'); return; }
+    var wrap = csEl(out, 'div', null, 'csx-scroll'), tbl = csEl(wrap, 'table'), hr = csEl(csEl(tbl, 'thead'), 'tr');
+    ['Started', 'Staff', 'Customer', 'Organization', 'Reason', 'State', ''].forEach(function (c) { csEl(hr, 'th', c); });
+    var tb = csEl(tbl, 'tbody');
+    rows.forEach(function (r) {
+      var tr = csEl(tb, 'tr');
+      csEl(tr, 'td', r.startedAt || ''); csEl(tr, 'td', r.staff || ''); csEl(tr, 'td', r.customer || ''); csEl(tr, 'td', r.organization || '');
+      csEl(tr, 'td', r.reason + (r.sensitiveAllowed ? ' [sensitive allowed]' : ''));
+      csEl(tr, 'td', r.state + (r.endedReason ? ' (' + r.endedReason + ')' : ''));
+      var act = csEl(tr, 'td');
+      if (r.state === 'active') { var b = csEl(act, 'button', 'End', 'btn btn-secondary'); b.type = 'button'; b.addEventListener('click', function () { csVaEnd(r.id); }); }
+    });
+  });
+}
+function csVaEnd(id) {
+  if (!csAsk('End this support session now?')) return;
+  csCall('POST', CA + '/sessions/' + encodeURIComponent(id) + '/end', {}).then(function (d) {
+    if (!d.success) csFlash(csId('cs-va-out'), 'bad', csErr(d));
+    csVaSessions();
+  });
+}
+
 /* ---------- history ---------- */
 function csHistoryForPicked() { csHistory(cs.site ? cs.site.id : ''); }
 function csHistory(siteId) {
@@ -549,18 +653,18 @@ function csHistory(siteId) {
     });
   });
 }
-(function () { var t = '__TAB__'; if (t === 'history') csHistory(''); })();
+(function () { var t = '__TAB__'; if (t === 'history') csHistory(''); if (t === 'viewas') csVaLoad(); })();
 `;
 
-export async function renderStaffCustomerSitesPage(env, admin, { canCreate = false, canAssign = false, tab = "" } = {}) {
-  const wanted = ["create", "assign", "history"].includes(tab) ? tab : "";
-  const available = [canCreate ? "create" : null, canAssign ? "assign" : null, "history"].filter(Boolean);
-  const first = available.includes(wanted) ? wanted : available[0];
+export async function renderStaffCustomerSitesPage(env, admin, { canRead = true, canCreate = false, canAssign = false, canViewAs = false, tab = "" } = {}) {
+  const wanted = ["create", "assign", "history", "viewas"].includes(tab) ? tab : "";
+  const available = [canCreate ? "create" : null, canAssign ? "assign" : null, canRead ? "history" : null, canViewAs ? "viewas" : null].filter(Boolean);
+  const first = available.includes(wanted) ? wanted : (available[0] || "history");
   const bindingsLink = (await hasPermission(env, admin, "platform", "platform_host_bindings", "read").catch(() => false))
     ? `<p class="csx-hint" style="margin:0 0 12px">Related: <a href="/platform/host-bindings">Host bindings</a> - serve a site from a platform domain.</p>` : "";
   const tabBtn = (id, label) => `<button type="button" role="tab" aria-selected="${id === first}" aria-controls="cs-panel-${id}" class="csx-tab${id === first ? " is-on" : ""}" id="cs-tab-${id}"${onClick("csTab", [id])}>${h(label)}</button>`;
-  const tabs = [canCreate ? tabBtn("create", "Create a site") : "", canAssign ? tabBtn("assign", "Assign a site") : "", tabBtn("history", "History")].join("");
-  const note = !canCreate && !canAssign ? `<div class="csx-flash">You have read-only access: you can see the assignment history. Creating sites needs the <code>customer_sites</code> create permission and assigning needs update.</div>` : "";
+  const tabs = [canCreate ? tabBtn("create", "Create a site") : "", canAssign ? tabBtn("assign", "Assign a site") : "", canRead ? tabBtn("history", "History") : "", canViewAs ? tabBtn("viewas", "View as customer") : ""].join("");
+  const note = !canCreate && !canAssign && !canViewAs ? `<div class="csx-flash">You have read-only access: you can see the assignment history. Creating sites needs the <code>customer_sites</code> create permission and assigning needs update.</div>` : "";
   const script = SCRIPT
     .replace("__TEXT__", () => JSON.stringify(TEXT))
     .replace("__TAB__", () => first);
@@ -568,10 +672,10 @@ export async function renderStaffCustomerSitesPage(env, admin, { canCreate = fal
     title: "Customer sites", activeKey: "platform-customer-sites", admin, env,
     bodyHtml: `<style>${PAGE_STYLE}</style><div class="csx">
       <div class="csx-hero"><div class="csx-hero-ic">${ICON}</div><div><h1>Customer sites</h1>
-      <p>Create a site for any customer with everything they get themselves, and move a site to another customer's organization at any time. Every action asks for a written reason, is checked before anything changes, and is recorded in the audit log under your name.</p></div></div>
+      <p>Create a site for any customer with everything they get themselves, and move a site to another customer's organization at any time. Every action asks for a written reason, is checked before anything changes, and is recorded in the audit log under your name.${canViewAs ? " You can also open a customer's dashboard as them for a short, audited support session." : ""}</p></div></div>
       ${bindingsLink}${note}
       <div class="csx-tabs" role="tablist">${tabs}</div>
-      ${canCreate ? createPanel(first === "create") : ""}${canAssign ? assignPanel(first === "assign") : ""}${historyPanel(first === "history")}
+      ${canCreate ? createPanel(first === "create") : ""}${canAssign ? assignPanel(first === "assign") : ""}${canRead ? historyPanel(first === "history") : ""}${canViewAs ? viewAsPanel(first === "viewas") : ""}
     </div><script nonce="${nonceToken()}">${script}</script>`
   });
 }

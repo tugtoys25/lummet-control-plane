@@ -108,6 +108,8 @@ import * as platformSettings from "./platform-settings.js";
 import { handlePublicBrandingRoute } from "./portal-branding.js";
 import { handlePortalBrandingRoute } from "./portal-branding-routes.js";
 import { handlePlatformDomainsRoute } from "./platform-domains-routes.js";
+import { staffViewAsGate } from "./staff-view-as-gate.js";
+import { applyBanner as applyViewAsBanner, sweepExpired as sweepExpiredViewAs } from "./staff-view-as.js";
 import { handleCustomHostingRoute } from "./custom-hosting-routes.js";
 import { handlePartnerRoute } from "./adnet/partner-routes.js";
 import { handleAdnetStaffRoute } from "./adnet/staff-routes.js";
@@ -556,6 +558,7 @@ export default {
     const d1 = withD1Session(rawEnv, request);
     const env = d1.env;
     let response = await handleRequest(request, env, ctx, requestId, holder);
+    if (holder.viewAs) response = await applyViewAsBanner(response, holder.viewAs);   // support session: permanent banner, never cached
     response = await applySiteChrome(response, env, request);   // swaps <!--lummet:...--> markers (shared header/footer/cookie banner)
     if (holder.hostedBase) response = await absolutizeLinks(response, holder.hostedBase);   // Lummet links on a for-sale domain lead to Lummet
     response = applyD1Bookmark(response, d1);
@@ -658,6 +661,18 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
         else if (origin === "null") bad = fetchSite !== "same-origin"; // no-referrer makes browsers send Origin: null on same-origin form posts                                   // sandboxed/opaque origins
         else if (fetchSite && !["same-origin", "none"].includes(fetchSite)) bad = true;
         if (bad) { console.warn("csrf_blocked", JSON.stringify({ origin, fetchSite, host: url.host })); return json({ success: false, error: "cross_site_request_blocked" }, 403); }
+      }
+
+      // ---------------------------------------------
+      // Staff "view as customer" (migration 0119, worker/staff-view-as-gate.js). Off by default (STAFF_VIEW_AS): with the flag off this
+      // returns at once with no database work. Otherwise a request carrying a support session is re-checked here on EVERY request (staff
+      // permission and account, expiry, the restricted actions), audited with the staff id and the customer id, and finally handed to the
+      // ordinary customer routes below, which need no change. The banner is added to HTML in fetch(), through holder.viewAs.
+      // ---------------------------------------------
+      {
+        const supportGate = await staffViewAsGate(request, env, { path, method, requestId, hashIP: () => hashIP(request) });
+        if (supportGate.response) return supportGate.response;
+        if (supportGate.impersonation) holder.viewAs = supportGate.impersonation;
       }
 
       // ---------------------------------------------
@@ -6275,6 +6290,11 @@ async function runScheduled(event, env, ctx) {
     ctx.waitUntil(createSiteDomainMoveService({ infra: cloudflareInfra, redeploy: async () => ({ ok: false }) }).sweepExpiredRedirects(env).then((r) => {
       if (r.removed || r.failed.length) console.log(JSON.stringify({ msg: "site_move_redirect_sweep", removed: r.removed, failed: r.failed.length }));
     }).catch((error) => console.error(JSON.stringify({ msg: "site_move_redirect_sweep_failed", error: error?.message || String(error) }))));
+    // Staff view-as (migration 0119): stamp support sessions past their expiry and delete their session rows. Expired rows are already
+    // refused on every request, so this is housekeeping only; it is a no-op when no support session ever existed.
+    ctx.waitUntil(sweepExpiredViewAs(env).then((r) => {
+      if (r.closed || r.deleted) console.log(JSON.stringify({ msg: "staff_view_as_sweep", closed: r.closed, deleted: r.deleted }));
+    }).catch((error) => console.error(JSON.stringify({ msg: "staff_view_as_sweep_failed", error: error?.message || String(error) }))));
     ctx.waitUntil(captureDailyUsageSnapshots(env).then((result) => {
       console.log(JSON.stringify({ msg: "usage_snapshots_completed", organizations: result.organizations, metrics: result.metrics }));
     }).catch((error) => {

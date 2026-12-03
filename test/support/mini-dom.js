@@ -30,7 +30,7 @@ export class El {
 }
 
 /** Runs the page script found in `html` with a fake document and a fetch you provide. Returns { el, fn, sleep }. */
-export function mountPage(html, fetchImpl, marker = 'var CS =') {
+export function mountPage(html, fetchImpl, marker = 'var CS =', extraGlobals = {}) {
   const byId = {};
   for (const m of html.matchAll(/<(select|input|textarea|button|div|span|dl|p|section|strong|form|label)\b([^>]*?)\sid="([^"]+)"([^>]*)>/g)) {
     byId[m[3]] = new El(m[1], m[3]);
@@ -38,7 +38,7 @@ export function mountPage(html, fetchImpl, marker = 'var CS =') {
   }
   const src = [...html.matchAll(/<script nonce="[^"]*">([\s\S]*?)<\/script>/g)].map((x) => x[1]).find((x) => x.includes(marker));
   const document = { getElementById: (i) => byId[i] || null, createElement: (t) => new El(t) };
-  const ctx = vm.createContext({ document, fetch: fetchImpl, setTimeout, clearTimeout, encodeURIComponent, console, Promise });
+  const ctx = vm.createContext({ document, fetch: fetchImpl, setTimeout, clearTimeout, encodeURIComponent, console, Promise, ...extraGlobals });
   vm.runInContext(src, ctx);
   return { el: (id) => byId[id], fn: (n) => ctx[n], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) };
 }

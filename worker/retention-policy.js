@@ -64,7 +64,8 @@ export const ORG_DELETE = [
   ["lummet_aftermarket_domains", "organization_id = ?"],   // domains the organization listed for sale (its Cloudflare zone is deleted first, see erasure.js); admin-listed rows have no organization
   ["lummet_listing_images", "organization_id = ?"],         // rows only; the files are removed from the media library first (erasure.js)
   ["lummet_listings", "organization_id = ?"],               // business listings the organization created for sale; admin-listed rows have no organization
-  ["billing_save_offers", "organization_id = ?"]           // cancellation save-flow offers shown to the customer; no financial effect on their own
+  ["billing_save_offers", "organization_id = ?"],          // cancellation save-flow offers shown to the customer; no financial effect on their own
+  ["staff_view_as_sessions", "organization_id = ?"]    // staff support sessions (migration 0119): staff id, customer and organization ids, the written reason and times; no content, no session secret
 ];
 
 /** Rows removed for each of the organization's sites. */
@@ -114,7 +115,8 @@ export const USER_DELETE = [
   ["customer_webauthn_credentials", "user_id = ?"],
   ["organization_users", "user_id = ?"],
   ["announcement_recipients", "user_id = ?"],
-  ["announcement_reads", "user_id = ?"]
+  ["announcement_reads", "user_id = ?"],
+  ["staff_view_as_sessions", "customer_user_id = ?"]   // staff support sessions opened as this person (migration 0119); the audit rows stay, anonymised
 ];
 
 /**

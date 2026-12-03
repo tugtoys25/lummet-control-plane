@@ -279,3 +279,17 @@ test('staff page: own permission, lists bindings, escapes data, hides write cont
   const nav = readFileSync(new URL('../worker/views/layout.js', import.meta.url), 'utf8');
   assert.match(nav, /href: "\/platform\/host-bindings"[^}]*resource: "platform_host_bindings"/);
 });
+
+test('staff page script is valid JS and emits real newlines and ellipses, not literal escapes; makePrimary is omitted when automatic', async () => {
+  const t = await setup();
+  const { renderPlatformHostBindingsPage } = await import('../worker/views/pages/platform-host-bindings.js');
+  const page = await renderPlatformHostBindingsPage(t.env, { id: 1, role: 'super_admin' }, { canManage: true, bindings: [] });
+  const src = [...page.matchAll(/<script nonce="[^"]*">([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((x) => x.includes('var HB ='));
+  assert.ok(src, 'page script found');
+  assert.doesNotThrow(() => new Function(src));
+  assert.doesNotMatch(src, /\\\\[nu]/);                       // no doubled escapes
+  assert.match(src, /'Checking\\u2026'/);
+  assert.match(src, /join\('\\n'\)/);
+  assert.match(src, /mp === 'auto' \? ''/);
+  assert.match(page, /<option value="auto">/);
+});

@@ -86,6 +86,21 @@ export async function deleteWorkerRoute(env, routeId, { zoneId } = {}) {
   return { ok: true };
 }
 
+/**
+ * Points ONE existing route at another Worker (PUT on that route's id). Unlike ensureWorkerRoute it never searches for a route
+ * by pattern and never takes one over: the caller names the route id it created itself, and the route must still carry exactly
+ * `pattern`, or nothing is changed. Used by platform host bindings (transfer to another site).
+ */
+export async function repointWorkerRoute(env, routeId, { pattern, workerName, zoneId } = {}) {
+  const zone = zoneId || env.CF_ZONE_ID;
+  if (!zone) throw new Error("CF_ZONE_ID is not configured on this Worker");
+  if (!routeId || !pattern || !workerName) throw new Error("repointWorkerRoute needs a route id, a pattern and a Worker name");
+  const current = (await cloudflareRequest(env, "GET", `/zones/${zone}/workers/routes/${routeId}`)) || {};
+  if (current.pattern !== pattern) throw new Error(`route ${routeId} no longer has the pattern ${pattern}; it was not changed`);
+  await cloudflareRequest(env, "PUT", `/zones/${zone}/workers/routes/${routeId}`, { pattern, script: workerName });
+  return { routeId };
+}
+
 // ---- Platform domains (staff "Add domain" checks). Read-mostly calls on a zone that must already exist in the platform account.
 
 /** Finds an existing zone in the platform account by its exact name. Never creates one. Returns null when there is none. */

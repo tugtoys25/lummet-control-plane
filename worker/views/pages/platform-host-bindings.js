@@ -20,6 +20,20 @@ function actionsCell(b) {
   return `<div style="display:flex;gap:4px;flex-wrap:wrap">${out.join("")}</div>`;
 }
 
+// Re-check and History for everyone who can read; Transfer and the primary-address change for managers. Added next to actionsCell, which is unchanged.
+function moreActionsCell(b, canManage) {
+  if (b.status === "removed") return `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px"><button class="btn"${onClick("hbHistory", [b.id])}>History</button></div>`;
+  const btn = (label, fn, args) => `<button class="btn"${onClick(fn, args)}>${label}</button>`;
+  const out = [btn("Re-check", "hbCheck", [b.id]), btn("History", "hbHistory", [b.id])];
+  if (canManage) {
+    out.push(btn("Transfer", "hbTransfer", [b.id, b.hostname]));
+    const isPrimary = b.site_primary_domain === b.hostname;
+    if (isPrimary && b.made_primary) out.push(btn("Revert primary", "hbPrimary", [b.id, b.hostname, false]));
+    else if (!isPrimary && b.status === "active") out.push(btn("Make primary", "hbPrimary", [b.id, b.hostname, true]));
+  }
+  return `<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">${out.join("")}</div>`;
+}
+
 export async function renderPlatformHostBindingsPage(env, admin, { canManage, bindings, hasNext = false, page = 1, includeRemoved = false, sites = [] }) {
   const rows = bindings.map((b) => `<tr>
     <td><strong>${h(b.hostname)}</strong>${dim(b.zone_name || "")}</td>
@@ -27,13 +41,14 @@ export async function renderPlatformHostBindingsPage(env, admin, { canManage, bi
     <td>${badge(b.status)}${b.last_error ? dim(b.last_error) : ""}</td>
     <td>${b.made_primary ? "yes" : "no"}${b.made_primary && b.previous_primary ? dim(`was ${b.previous_primary}`) : ""}</td>
     <td>${h(b.created_at || "")}</td>
-    <td>${canManage ? actionsCell(b) : ""}</td></tr>`);
+    <td>${canManage ? actionsCell(b) : ""}${moreActionsCell(b, canManage)}</td></tr>`);
   const q = (n, rm) => `/platform/host-bindings?${rm ? "removed=1&" : ""}page=${n}`;
   const nav = `<div style="display:flex;gap:8px;align-items:center;margin:8px 0">
     <a class="btn" href="/platform/host-bindings${includeRemoved ? "" : "?removed=1"}">${includeRemoved ? "Hide removed" : "Show removed"}</a>
     ${page > 1 ? `<a class="btn" href="${q(page - 1, includeRemoved)}">Previous</a>` : ""}
     <span style="color:var(--text-dim)">Page ${page}</span>
-    ${hasNext ? `<a class="btn" href="${q(page + 1, includeRemoved)}">Next</a>` : ""}</div>`;
+    ${hasNext ? `<a class="btn" href="${q(page + 1, includeRemoved)}">Next</a>` : ""}
+    <button class="btn"${onClick("hbCheckAll", [])}>Re-check all</button></div>`;
   const tableHtml = rows.length
     ? `<table><thead><tr><th>Host</th><th>Site</th><th>Status</th><th>Primary</th><th>Created</th><th>${canManage ? "Actions" : ""}</th></tr></thead><tbody>${rows.join("")}</tbody></table>`
     : `<p style="color:var(--text-dim)">No host bindings yet.</p>`;
@@ -50,6 +65,17 @@ export async function renderPlatformHostBindingsPage(env, admin, { canManage, bi
     </form>
     <div id="hb-bind" style="margin-bottom:12px"></div>`
     : `<p style="color:var(--text-dim)">You have read-only access to host bindings.</p>`;
+  const bulk = canManage ? `
+    <h2>Bulk bind or remove</h2>
+    <p style="color:var(--text-dim);max-width:720px">Several hosts at once, for example the apex and <code>www</code>. Preview first: nothing is created unless every host passes. At most one host can become the primary address (the optional field). Up to 10 hosts, one per line.</p>
+    <form${onSubmit("hbBulkPreview", ["$el"], { prevent: true })} style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;margin-bottom:12px">
+      <select name="action"><option value="bind">Bind to a site</option><option value="remove">Remove bindings</option></select>
+      <input name="siteId" list="hb-sites" placeholder="Site id (bind only)" autocomplete="off" style="min-width:220px" />
+      <textarea name="hostnames" rows="3" placeholder="example.app&#10;www.example.app" required style="min-width:240px"></textarea>
+      <input name="primaryHost" placeholder="Primary host (optional, bind only)" autocomplete="off" />
+      <button class="btn" type="submit">Preview</button>
+    </form>
+    <div id="hb-bulk" style="margin-bottom:12px"></div>` : "";
   const script = `<script nonce="${nonceToken()}">
 var HB = '/api/platform/host-bindings';
 var hbLast = null;
@@ -102,6 +128,140 @@ function hbRemove(id, host) {
   var v = prompt('Type ' + host + ' to remove the binding. The earlier primary address is restored and the site redeployed.');
   if (v) hbCall('DELETE', HB + '/' + encodeURIComponent(id), { confirmHostname: v }).then(hbDone);
 }
+function hbDoneN(d) { if (d.success && d.detail) alert(d.detail); hbDone(d); }
+function hbDetail(title) {
+  var box = document.getElementById('hb-detail'); box.textContent = '';
+  var card = document.createElement('div'); card.className = 'card'; card.style.marginBottom = '12px'; box.appendChild(card);
+  hbText(card, 'h3', title);
+  if (card.scrollIntoView) card.scrollIntoView({ block: 'nearest' });
+  return card;
+}
+function hbShowCheck(list, card) {
+  list.forEach(function (r) {
+    var row = hbText(card, 'div', '', 'margin:6px 0');
+    hbText(row, 'strong', (r.healthy ? 'OK: ' : 'PROBLEM: ') + r.hostname, 'color:' + (r.healthy ? '#2e9e5b' : '#e5484d'));
+    hbText(row, 'span', ' (' + r.status + (r.siteName ? ', ' + r.siteName : '') + ')', 'color:var(--text-dim)');
+    r.findings.forEach(function (f) { hbText(row, 'div', '- [' + f.severity + '] ' + f.message, 'margin-left:12px;color:' + (f.severity === 'error' ? '#e5484d' : '#d98e04')); });
+    if (!r.findings.length) hbText(row, 'div', 'Route, DNS and the host all look right.', 'margin-left:12px;color:var(--text-dim)');
+  });
+}
+function hbCheck(id) {
+  var card = hbDetail('Re-check'); var msg = hbText(card, 'div', 'Checking...');
+  hbCall('GET', HB + '/' + encodeURIComponent(id) + '/check').then(function (d) {
+    card.removeChild(msg);
+    if (!d.success) return hbFail(d);
+    hbShowCheck(d.results, card);
+    hbText(card, 'div', 'Nothing was changed. Run Verify on a binding to recreate a missing route or DNS record.', 'color:var(--text-dim);font-size:12px');
+  }).catch(function () { msg.textContent = 'Could not reach the server.'; });
+}
+function hbCheckAll() {
+  var card = hbDetail('Re-check all live bindings'); var msg = hbText(card, 'div', 'Checking...');
+  var total = 0, bad = 0;
+  function page(offset) {
+    hbCall('GET', HB + '/check?offset=' + offset).then(function (d) {
+      if (!d.success) { msg.textContent = ''; return hbFail(d); }
+      total += d.summary.checked; bad += d.summary.unhealthy;
+      hbShowCheck(d.results.filter(function (r) { return !r.healthy; }), card);
+      if (d.hasMore) { msg.textContent = 'Checked ' + total + '...'; page(d.nextOffset); }
+      else msg.textContent = 'Checked ' + total + ' binding(s); ' + bad + ' with problems (only those are listed). Nothing was changed.';
+    }).catch(function () { msg.textContent = 'Could not reach the server.'; });
+  }
+  page(0);
+}
+function hbHistory(id) {
+  var card = hbDetail('History'); var msg = hbText(card, 'div', 'Loading...');
+  hbCall('GET', HB + '/' + encodeURIComponent(id) + '/history').then(function (d) {
+    card.removeChild(msg);
+    if (!d.success) return hbFail(d);
+    hbText(card, 'div', d.binding.hostname + ' (' + d.binding.status + ')', 'color:var(--text-dim)');
+    if (!d.events.length) hbText(card, 'div', 'No recorded actions.');
+    d.events.forEach(function (e) {
+      hbText(card, 'div', e.at + '  ' + e.label + ' by ' + e.by + (e.success ? '' : ' (failed' + (e.error ? ': ' + e.error : '') + ')') + (e.note ? ' - ' + e.note : ''), 'margin:3px 0');
+    });
+  }).catch(function () { msg.textContent = 'Could not reach the server.'; });
+}
+function hbTransfer(id, host) {
+  var card = hbDetail('Transfer ' + host + ' to another site');
+  var f = document.createElement('div'); f.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px'; card.appendChild(f);
+  var site = document.createElement('input'); site.setAttribute('list', 'hb-sites'); site.placeholder = 'Pick or type the new site id'; site.style.minWidth = '260px'; f.appendChild(site);
+  var mp = document.createElement('select');
+  [['auto', 'Primary address: automatic'], ['1', 'Make it primary'], ['0', 'Leave unchanged']].forEach(function (o) { var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; mp.appendChild(op); });
+  f.appendChild(mp);
+  var go = hbText(f, 'button', 'Preview'); go.className = 'btn';
+  var out = hbText(card, 'div', '');
+  go.addEventListener('click', function () {
+    var to = site.value.trim(); if (!to) return;
+    out.textContent = 'Checking...';
+    hbCall('GET', HB + '/' + encodeURIComponent(id) + '/transfer/preview?toSiteId=' + encodeURIComponent(to) + (mp.value === 'auto' ? '' : '&makePrimary=' + mp.value)).then(function (d) {
+      out.textContent = '';
+      if (!d.success) return hbFail(d);
+      var p = d.data;
+      hbText(out, 'h4', 'Preview: ' + p.hostname + ' from ' + (p.fromSiteName || p.fromSiteId) + ' to ' + (p.toSiteName || p.toSiteId));
+      hbList(out, 'Will happen', p.effects, '#2e9e5b');
+      hbList(out, 'Warnings', p.warnings, '#d98e04');
+      hbList(out, 'Blocked by', p.blockers, '#e5484d');
+      if (p.blockers && p.blockers.length) return;
+      var b = hbText(out, 'button', 'Transfer ' + p.hostname); b.className = 'btn'; b.style.marginTop = '8px';
+      b.addEventListener('click', function () {
+        var v = prompt('Type ' + p.hostname + ' to confirm moving it to ' + (p.toSiteName || p.toSiteId) + '.'); if (!v) return;
+        hbCall('POST', HB + '/' + encodeURIComponent(id) + '/transfer', { toSiteId: to, makePrimary: mp.value === 'auto' ? undefined : mp.value === '1', confirmHostname: v }).then(hbDoneN);
+      });
+    }).catch(function () { out.textContent = 'Could not reach the server.'; });
+  });
+}
+function hbPrimary(id, host, make) {
+  var card = hbDetail((make ? 'Make ' + host + ' the primary address' : 'Give the platform address back (' + host + ' stays bound)'));
+  var out = hbText(card, 'div', 'Checking...');
+  hbCall('GET', HB + '/' + encodeURIComponent(id) + '/primary/preview?primary=' + (make ? '1' : '0')).then(function (d) {
+    out.textContent = '';
+    if (!d.success) return hbFail(d);
+    var p = d.data;
+    hbList(out, 'Will happen', p.effects, '#2e9e5b');
+    hbList(out, 'Warnings', p.warnings, '#d98e04');
+    hbList(out, 'Blocked by', p.blockers, '#e5484d');
+    if (p.unchanged || (p.blockers && p.blockers.length)) return;
+    var b = hbText(out, 'button', make ? 'Make primary' : 'Revert primary'); b.className = 'btn'; b.style.marginTop = '8px';
+    b.addEventListener('click', function () {
+      var v = prompt('Type ' + host + ' to confirm.'); if (!v) return;
+      hbCall('POST', HB + '/' + encodeURIComponent(id) + '/primary', { primary: make, confirmHostname: v }).then(hbDone);
+    });
+  }).catch(function () { out.textContent = 'Could not reach the server.'; });
+}
+function hbBulkPreview(f) {
+  var box = document.getElementById('hb-bulk'); box.textContent = 'Checking...';
+  var action = f.action.value, siteId = f.siteId.value.trim(), hosts = f.hostnames.value, primary = f.primaryHost.value.trim();
+  hbCall('GET', HB + '/bulk/preview?action=' + action + '&siteId=' + encodeURIComponent(siteId) + '&hostnames=' + encodeURIComponent(hosts) + (primary ? '&primaryHost=' + encodeURIComponent(primary) : '')).then(function (d) {
+    box.textContent = '';
+    if (!d.success) return hbFail(d);
+    var p = d.data;
+    var card = document.createElement('div'); card.className = 'card'; box.appendChild(card);
+    hbText(card, 'h3', (action === 'remove' ? 'Remove ' : 'Bind ') + p.items.length + ' host(s)' + (p.siteName ? ' to ' + p.siteName : ''));
+    p.items.forEach(function (i) {
+      hbText(card, 'strong', i.hostname, 'display:block;margin-top:8px');
+      hbList(card, 'Will happen', i.effects, '#2e9e5b');
+      hbList(card, 'Warnings', i.warnings, '#d98e04');
+      hbList(card, 'Blocked by', i.blockers, '#e5484d');
+    });
+    if (!p.canProceed) { hbText(card, 'div', 'Nothing will be changed until every host passes.', 'margin-top:8px;color:#e5484d'); return; }
+    var b = hbText(card, 'button', (action === 'remove' ? 'Remove ' : 'Bind ') + p.items.length + ' host(s)'); b.className = 'btn'; b.style.marginTop = '8px';
+    b.addEventListener('click', function () {
+      var v = prompt('Type ' + p.confirmPhrase + ' to confirm.'); if (!v) return;
+      var body = action === 'remove' ? { hostnames: hosts, confirmPhrase: v } : { siteId: siteId, hostnames: hosts, primaryHost: primary || undefined, confirmPhrase: v };
+      hbCall('POST', HB + '/bulk/' + action, body).then(function (r) {
+        box.textContent = '';
+        if (!r.success && !r.results) return hbFail(r);
+        var res = document.createElement('div'); res.className = 'card'; box.appendChild(res);
+        hbText(res, 'h3', r.partial || !r.success ? 'Done, with problems' : 'Done');
+        (r.results || []).forEach(function (x) {
+          hbText(res, 'div', (x.ok ? 'OK: ' : 'FAILED: ') + x.hostname + (x.state ? ' (' + x.state + ')' : '') + (x.ok ? '' : ' - ' + (x.detail || x.error)), 'color:' + (x.ok ? '#2e9e5b' : '#e5484d'));
+          (x.warnings || []).forEach(function (w) { hbText(res, 'div', w, 'margin-left:12px;color:#d98e04'); });
+        });
+        var rl = hbText(res, 'button', 'Refresh the list'); rl.className = 'btn'; rl.style.marginTop = '8px';
+        rl.addEventListener('click', function () { location.reload(); });
+      });
+    });
+  }).catch(function () { box.textContent = 'Could not reach the server.'; });
+}
 </script>`;
   return renderShell({
     title: "Platform host bindings", activeKey: "platform-host-bindings", admin, env,
@@ -109,6 +269,7 @@ function hbRemove(id, host) {
       <p style="color:var(--text-dim);max-width:760px">Serve a site from a name customers can never claim: the root of a platform domain (<code>lummet.app</code>, <code>www.lummet.app</code>) or a name in the portal's own zone (<code>shop.lummet.com</code>). The site keeps its platform address.</p>
       ${nav}
       ${tableHtml}
-      ${form}${script}`
+      <div id="hb-detail"></div>
+      ${form}${bulk}${script}`
   });
 }

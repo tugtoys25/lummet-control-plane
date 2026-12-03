@@ -18,6 +18,7 @@ import { getTotpStatus, verifyFactorForLogin } from "./totp.js";
 import { evaluateSessionUse } from "./org-security-policy.js";
 import { viewAsMode, endSession as endViewAsSession } from "./staff-view-as.js";
 import * as commercialRepo from "./repositories/commercial.js";
+import * as sessionsRepo from "./repositories/customer-sessions.js";
 import { cryptoReady } from "./billing-gateways.js";
 
 const SESSION_COOKIE = "lummet_customer_session";
@@ -417,7 +418,7 @@ export async function getCustomerSession(request, env) {
   if (row.session_impersonator_admin_id != null) {
     if (viewAsMode(env) === "off") {
       if (row.session_impersonation_id) await endViewAsSession(env, { impersonationId: row.session_impersonation_id, endedReason: "flag_off" });
-      else await env.LUMMET_DB.prepare(`DELETE FROM customer_sessions WHERE id = ?`).bind(sessionId).run();
+      else await sessionsRepo.deleteById(env, { sessionId });
       return none;
     }
     return {

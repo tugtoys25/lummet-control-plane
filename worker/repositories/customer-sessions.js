@@ -38,6 +38,12 @@ export async function deleteOne(env, { sessionId, userId }) {
   return Number(r.meta?.changes || 0);
 }
 
+/** Deletes one session by id alone (the session cookie already identified it). Used when a support session is refused because the feature is off. */
+export async function deleteById(env, { sessionId }) {
+  const r = await env.LUMMET_DB.prepare(`DELETE FROM customer_sessions WHERE id = ?`).bind(sessionId).run();
+  return Number(r.meta?.changes || 0);
+}
+
 /** Deletes every session of one person, except the one named (when given). Expired rows go too. Returns how many rows went. */
 export async function deleteAllForUser(env, { userId, exceptSessionId }) {
   const except = typeof exceptSessionId === "string" && exceptSessionId.length > 0;

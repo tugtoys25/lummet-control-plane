@@ -29,6 +29,7 @@ import * as dohResolver from "./dns-doh.js";
 import { routeZoneId } from "./repositories/site-resources.js";
 import * as repo from "./repositories/site-teardown.js";
 import * as customHosting from "./custom-hosting.js";
+import { releaseBindingsForSite } from "./platform-host-binding-release.js";
 
 export const TEARDOWN_STEPS = ["stop_routing", "remove_custom_domains", "delete_worker", "delete_database", "delete_kv", "delete_r2", "delete_backups", "finalize"];
 export const JOB_TYPE = "site_teardown";
@@ -97,7 +98,9 @@ export function createSiteTeardownService(infra, { zoneService = null } = {}) {
         }
         await repo.deleteRedirect(env, r.old_host);
       }
-      return { routes };
+      // Platform host bindings (migration 0116): release them with the site. Provider calls use the platform account (baseEnv).
+      const bindings = await releaseBindingsForSite(infra, baseEnv, site.id);
+      return bindings ? { routes, bindings } : { routes };
     },
     async remove_custom_domains(env, site, baseEnv = env) {
       // Customer-owned hosting extras (its Workers Custom Domain and Turnstile widget, a Lummet copy kept after a move).

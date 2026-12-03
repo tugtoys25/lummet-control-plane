@@ -11,6 +11,9 @@ import { normalizeDomainInput, normalizeSubdomainInput } from '../worker/zone-do
 import { setPermission } from '../worker/rbac.js';
 import * as pd from '../worker/platform-domains.js';
 import * as siteResources from '../worker/repositories/site-resources.js';
+import * as pdRepo from '../worker/repositories/platform-domains.js';
+import { createPlatformDomainAdmin } from '../worker/platform-domains-admin.js';
+import { releaseBindingsForSite } from '../worker/platform-host-binding-release.js';
 
 const q = (env, sql, ...a) => env.LUMMET_DB.prepare(sql).bind(...a).first();
 const ZONE_APP = 'zone-default';          // lummet.app (the platform domain's zone, from CF_ZONE_ID)
@@ -292,4 +295,79 @@ test('staff page script is valid JS and emits real newlines and ellipses, not li
   assert.match(src, /join\('\\n'\)/);
   assert.match(src, /mp === 'auto' \? ''/);
   assert.match(page, /<option value="auto">/);
+});
+
+test('a platform domain cannot be removed while a host binding uses its root; it can once the binding is removed', async () => {
+  const t = await setup();
+  await pdRepo.insert(t.env, { id: 'pd2', hostname: 'second.app', label: 'Second', cfZoneId: 'zone-second', status: 'active', sortOrder: 5 });
+  t.infra._seedZone('second.app', { zoneId: 'zone-second' });
+  t.dns.set('zone-second', []);
+  const admin = createPlatformDomainAdmin({ infra: t.infra });
+  const b = await bind(t, 'second.app');
+  assert.equal(b.ok, true, JSON.stringify(b));
+  const refused = await admin.remove(t.env, 'pd2');
+  assert.deepEqual([refused.ok, refused.error, refused.status], [false, 'domain_has_host_bindings', 409]);
+  assert.ok(await pdRepo.get(t.env, 'pd2'));
+  await t.svc.remove(t.env, b.bindingId, { confirmHostname: 'second.app' });
+  assert.equal((await admin.remove(t.env, 'pd2')).ok, true);
+});
+
+test('releasing a deleted site removes only what the binding created and never redeploys', async () => {
+  const t = await setup();
+  const b = await bind(t, 'lummet.app');
+  assert.equal(b.ok, true);
+  t.redeployed.length = 0;
+  t.infra._calls.length = 0;
+  assert.equal(await releaseBindingsForSite(t.infra, t.env, 's1'), 1);
+  assert.equal(calls(t, 'deleteWorkerRoute').length, 1);
+  assert.equal(calls(t, 'deleteDnsRecord').length, 1);
+  assert.deepEqual(t.redeployed, []);
+  assert.equal((await q(t.env, `SELECT status FROM platform_host_bindings`)).status, 'removed');
+  assert.equal(await releaseBindingsForSite(t.infra, t.env, 's1'), 0);            // second run is a no-op
+  // a route/record that existed before the binding is left alone
+  t.infra._routes.set(ZONE_COM, [{ id: 'pre-route', pattern: 'shop.lummet.com/*', script: 'lummet-tenant-brand' }]);
+  t.dns.set(ZONE_COM, [{ id: 'pre-dns', name: 'shop.lummet.com', type: 'AAAA', content: '100::', proxied: true }]);
+  const b2 = await bind(t, 'shop.lummet.com');
+  assert.equal(b2.ok, true, JSON.stringify(b2));
+  t.infra._calls.length = 0;
+  assert.equal(await releaseBindingsForSite(t.infra, t.env, 's1'), 1);
+  assert.equal(calls(t, 'deleteWorkerRoute').length, 0);
+  assert.equal(calls(t, 'deleteDnsRecord').length, 0);
+});
+
+test('a provider failure while releasing throws so the teardown job retries, and the binding stays live', async () => {
+  const t = await setup();
+  await bind(t, 'lummet.app');
+  t.infra._deleteFailures.set('deleteWorkerRoute', 'Cloudflare 500');
+  await assert.rejects(() => releaseBindingsForSite(t.infra, t.env, 's1'), /host binding route lummet\.app/);
+  assert.notEqual((await q(t.env, `SELECT status FROM platform_host_bindings`)).status, 'removed');
+});
+
+test('preview warns about cookies on the root of a platform domain, not on a portal-zone subdomain', async () => {
+  const t = await setup();
+  const root = await t.svc.preview(t.env, { siteId: 's1', hostname: 'lummet.app' });
+  assert.ok(root.warnings.some((w) => /cookies for every customer site/.test(w)));
+  const www = await t.svc.preview(t.env, { siteId: 's1', hostname: 'www.lummet.app' });
+  assert.ok(www.warnings.some((w) => /cookies for every customer site/.test(w)));
+  const sub = await t.svc.preview(t.env, { siteId: 's1', hostname: 'shop.lummet.com' });
+  assert.ok(!sub.warnings.some((w) => /cookies/.test(w)));
+});
+
+test('page: site picker lists sites (escaped); removed bindings hidden unless asked; paging works', async () => {
+  const t = await setup();
+  const json = (d, st = 200) => new Response(JSON.stringify(d), { status: st, headers: { 'content-type': 'application/json' } });
+  const get = async (path) => {
+    const request = new Request(`https://portal.test${path}`);
+    const res = await handlePlatformDomainsRoute({ env: t.env, request, url: new URL(request.url), method: 'GET', path: new URL(request.url).pathname, admin: { id: 'root', role: 'super_admin' }, requestId: 'r', ipHash: 'ip', json, html: (c) => new Response(c, { headers: { 'content-type': 'text/html' } }), logAudit: async () => {} }, { hostBindingService: t.svc });
+    return res.text();
+  };
+  await t.env.LUMMET_DB.prepare(`UPDATE sites SET name = ? WHERE id = 's1'`).bind('<b>Evil</b>').run();
+  const b = await bind(t, 'lummet.app');
+  const first = await get('/platform/host-bindings');
+  assert.match(first, /<datalist id="hb-sites"><option value="s1">&lt;b&gt;Evil&lt;\/b&gt; \(brand\)/);
+  assert.match(first, /Show removed/);
+  await t.svc.remove(t.env, b.bindingId, { confirmHostname: 'lummet.app' });
+  assert.doesNotMatch(await get('/platform/host-bindings'), /<strong>lummet\.app<\/strong>/);
+  assert.match(await get('/platform/host-bindings?removed=1'), /<strong>lummet\.app<\/strong>/);
+  assert.match(await get('/platform/host-bindings?removed=1&page=2'), /No host bindings yet/);
 });

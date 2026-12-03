@@ -5,6 +5,7 @@
 //
 // A domain becomes `active` (selectable) only after all five real checks pass. Nothing here creates a Cloudflare zone.
 import * as repo from "./repositories/platform-domains.js";
+import * as bindingsRepo from "./repositories/platform-host-bindings.js";
 import * as zonesRepo from "./repositories/domain-zones.js";
 import { normalizeHostname, isValidHostname, ensureBootstrap } from "./platform-domains.js";
 import { isLikelyApex } from "./zone-domains.js";
@@ -187,6 +188,8 @@ export function createPlatformDomainAdmin({ infra, fetcher } = {}) {
     const counts = await repo.siteCountsByStatus(env, id, { isDefault: false });
     const sites = Object.values(counts).reduce((a, b) => a + b, 0);
     if (sites > 0) return fail("domain_in_use", 409, { sites, detail: `${sites} site${sites === 1 ? "" : "s"} still use this domain. Move them first.` });
+    const bound = await bindingsRepo.countLiveUnder(env, d.hostname);
+    if (bound > 0) return fail("domain_has_host_bindings", 409, { detail: `${bound} host binding${bound === 1 ? "" : "s"} still use this domain. Remove them first (Host bindings page).` });
     await repo.remove(env, id);
     return { ok: true };
   }

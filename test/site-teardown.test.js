@@ -347,3 +347,18 @@ test('a resource a stuck job created after its teardown step passed is caught by
   assert.ok(infra._calls.some((c) => c.method === 'deleteKVNamespace'), 'the late namespace was removed at the provider');
   assert.equal((await sites.getSite(env, made.siteId)).status, 'deleted');
 });
+
+test('deleting a site releases its platform host bindings through the existing stop_routing step (route and DNS record it created)', async () => {
+  const env = makeEnv(); const org = await newOrg(env); const infra = createFakeInfraProvider();
+  const s = await liveSite(env, infra, org);
+  await run(env, `INSERT INTO platform_host_bindings (id, hostname, site_id, zone_id, worker_name, route_id, route_created, dns_record_id, dns_created, status) VALUES ('hb1', 'lummet.app', ?, 'zone-default', 'lummet-site-reviews', 'hb-route', 1, 'hb-dns', 1, 'active')`, s.siteId);
+  infra.deleteDnsRecord = async (_e, z, id) => { infra._calls.push({ method: 'deleteDnsRecord', zoneId: z, id }); return { ok: true }; };
+  const req = await changeRequests.requestSiteDeletion(env, { organizationId: org.organizationId, siteId: s.siteId, actorUserId: org.userId, confirmName: 'Reviews' });
+  infra._calls.length = 0;
+  const done = await service(infra).runJob(env, req.jobId);
+  assert.equal(done.ok, true, JSON.stringify(done));
+  assert.ok(infra._calls.some((c) => c.method === 'deleteWorkerRoute' && c.routeId === 'hb-route' && c.zoneId === 'zone-default'));
+  assert.ok(infra._calls.some((c) => c.method === 'deleteDnsRecord' && c.id === 'hb-dns'));
+  assert.equal((await one(env, `SELECT status FROM platform_host_bindings WHERE id = 'hb1'`)).status, 'removed');
+  assert.equal((await sites.getSite(env, s.siteId)).status, 'deleted');
+});

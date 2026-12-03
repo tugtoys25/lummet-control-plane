@@ -142,6 +142,14 @@ export function createPlatformHostBindingService({ infra, redeploy = async () =>
       }
     }
 
+    // ---- the root of a platform domain: a site there can set cookies that every customer site on the domain receives
+    for (const d of await pd.listDomains(env)) {
+      if (hostname === d.hostname || hostname === `www.${d.hostname}`) {
+        warnings.push(`${hostname} is the root of the platform domain ${d.hostname}. A site served there can set cookies for every customer site on *.${d.hostname}. Only bind a site you fully trust.`);
+        break;
+      }
+    }
+
     // ---- primary domain decision
     let wantPrimary = false;
     const platformHost = site.tenant_id ? (await resolveResourceNames(env, site)).host : null;

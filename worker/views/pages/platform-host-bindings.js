@@ -20,7 +20,7 @@ function actionsCell(b) {
   return `<div style="display:flex;gap:4px;flex-wrap:wrap">${out.join("")}</div>`;
 }
 
-export async function renderPlatformHostBindingsPage(env, admin, { canManage, bindings }) {
+export async function renderPlatformHostBindingsPage(env, admin, { canManage, bindings, hasNext = false, page = 1, includeRemoved = false, sites = [] }) {
   const rows = bindings.map((b) => `<tr>
     <td><strong>${h(b.hostname)}</strong>${dim(b.zone_name || "")}</td>
     <td>${h(b.site_name || b.site_id)}${dim(b.site_id)}</td>
@@ -28,6 +28,12 @@ export async function renderPlatformHostBindingsPage(env, admin, { canManage, bi
     <td>${b.made_primary ? "yes" : "no"}${b.made_primary && b.previous_primary ? dim(`was ${b.previous_primary}`) : ""}</td>
     <td>${h(b.created_at || "")}</td>
     <td>${canManage ? actionsCell(b) : ""}</td></tr>`);
+  const q = (n, rm) => `/platform/host-bindings?${rm ? "removed=1&" : ""}page=${n}`;
+  const nav = `<div style="display:flex;gap:8px;align-items:center;margin:8px 0">
+    <a class="btn" href="/platform/host-bindings${includeRemoved ? "" : "?removed=1"}">${includeRemoved ? "Hide removed" : "Show removed"}</a>
+    ${page > 1 ? `<a class="btn" href="${q(page - 1, includeRemoved)}">Previous</a>` : ""}
+    <span style="color:var(--text-dim)">Page ${page}</span>
+    ${hasNext ? `<a class="btn" href="${q(page + 1, includeRemoved)}">Next</a>` : ""}</div>`;
   const tableHtml = rows.length
     ? `<table><thead><tr><th>Host</th><th>Site</th><th>Status</th><th>Primary</th><th>Created</th><th>${canManage ? "Actions" : ""}</th></tr></thead><tbody>${rows.join("")}</tbody></table>`
     : `<p style="color:var(--text-dim)">No host bindings yet.</p>`;
@@ -35,7 +41,8 @@ export async function renderPlatformHostBindingsPage(env, admin, { canManage, bi
     <h2>Bind a host to a site</h2>
     <p style="color:var(--text-dim);max-width:720px">Preview first: it changes nothing and lists every blocker. Binding adds a Worker route and, if needed, a proxied DNS record. It never takes over an existing route or DNS record.</p>
     <form${onSubmit("hbPreview", ["$el"], { prevent: true })} style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-      <input name="siteId" placeholder="Site id" required autocomplete="off" />
+      <input name="siteId" list="hb-sites" placeholder="Pick or type a site id" required autocomplete="off" style="min-width:260px" />
+      <datalist id="hb-sites">${sites.map((x) => `<option value="${h(x.id)}">${h(`${x.name} (${x.slug})${x.organization_name ? ` · ${x.organization_name}` : ""}`)}</option>`).join("")}</datalist>
       <input name="hostname" placeholder="shop.example.com or example.app" required autocomplete="off" />
       <label style="display:flex;align-items:center;gap:4px">Primary address
         <select name="makePrimary"><option value="auto">Automatic (default)</option><option value="1">Make it primary</option><option value="0">Leave unchanged</option></select></label>
@@ -100,6 +107,7 @@ function hbRemove(id, host) {
     title: "Platform host bindings", activeKey: "platform-host-bindings", admin, env,
     bodyHtml: `<h1>Platform host bindings</h1>
       <p style="color:var(--text-dim);max-width:760px">Serve a site from a name customers can never claim: the root of a platform domain (<code>lummet.app</code>, <code>www.lummet.app</code>) or a name in the portal's own zone (<code>shop.lummet.com</code>). The site keeps its platform address.</p>
+      ${nav}
       ${tableHtml}
       ${form}${script}`
   });

@@ -58,9 +58,15 @@ The zone must be in the platform account and **Active**, and `CF_API_TOKEN` need
 Remove restores the site's earlier primary address first (and redeploys), then deletes only the route and DNS record this
 feature created. A route or record that existed before the binding is left alone.
 
+## Safeguards added later
+
+* **Removing a platform domain is refused** (`domain_has_host_bindings`, 409) while a live binding sits on its root or any name under it. Remove the bindings first.
+* **Deleting a site releases its bindings.** The existing `stop_routing` teardown step deletes the route and DNS record a binding created (never ones that
+  existed before), marks the binding `removed`, and does not redeploy or restore the primary address. A provider failure fails the step, so the durable job retries it.
+* **Cookie warning.** Previewing the root of a platform domain (or its `www`) warns that a site served there can set cookies for every customer site on the domain.
+* **Page:** a site picker (live sites with a Worker), 50 bindings per page, and a "Show removed" toggle.
+
 ## Not covered / open
 
-* Deleting or erasing a site does not release its binding automatically; remove the binding first (its route disappears with
-  the Worker, the row stays until removed).
-* A `www` to apex redirect is not created; bind both names to the site, or add a redirect rule in Cloudflare.
+* A `www` to apex redirect is not created; bind both names, or add a redirect rule in Cloudflare.
 * Tested with the fake infra provider; **not verified against real Cloudflare**.

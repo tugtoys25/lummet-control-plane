@@ -13,6 +13,7 @@
 import * as cloudflareProvider from "./infra-cloudflare.js";
 import { hasPermission } from "./rbac.js";
 import { createPlatformHostBindingService, PERMISSION } from "./platform-host-bindings.js";
+import * as bindingsRepo from "./repositories/platform-host-bindings.js";
 import { renderPlatformHostBindingsPage } from "./views/pages/platform-host-bindings.js";
 
 let defaultService = null;
@@ -27,7 +28,14 @@ export async function handlePlatformHostBindingsRoute(ctx, deps = {}) {
   const canRead = canManage || await hasPermission(env, admin, PERMISSION.area, PERMISSION.resource, PERMISSION.read);
   if (!canRead) return json({ success: false, error: "forbidden" }, 403);
   const needManage = () => (canManage ? null : json({ success: false, error: "forbidden" }, 403));
-  if (isPage) return html(await renderPlatformHostBindingsPage(env, admin, { canManage, bindings: await svc.list(env, {}) }));
+  if (isPage) {
+    const PAGE = 50;
+    const pageNo = Math.max(1, Number.parseInt(url.searchParams.get("page") || "1", 10) || 1);
+    const includeRemoved = url.searchParams.get("removed") === "1";
+    const rows = await svc.list(env, { includeRemoved, limit: PAGE + 1, offset: (pageNo - 1) * PAGE });
+    const sites = canManage ? await bindingsRepo.listBindableSites(env).catch(() => []) : [];
+    return html(await renderPlatformHostBindingsPage(env, admin, { canManage, bindings: rows.slice(0, PAGE), hasNext: rows.length > PAGE, page: pageNo, includeRemoved, sites }));
+  }
   const body = async () => (method === "GET" ? {} : await request.json().catch(() => ({})));
   const audit = (resourceId, action, result, reason = "") => logAudit(env, {
     adminId: admin.id, endpoint: path, method, resource: "platform_host_binding", resourceId, action,

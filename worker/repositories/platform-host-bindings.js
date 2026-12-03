@@ -11,7 +11,7 @@ export async function findLiveByHost(env, hostname) {
   return hydrate(await env.LUMMET_DB.prepare(`SELECT * FROM platform_host_bindings WHERE hostname = ? AND status != 'removed'`).bind(hostname).first());
 }
 
-export async function list(env, { siteId = null, includeRemoved = false } = {}) {
+export async function list(env, { siteId = null, includeRemoved = false, limit = 200, offset = 0 } = {}) {
   const where = [];
   const binds = [];
   if (siteId) { where.push(`b.site_id = ?`); binds.push(siteId); }
@@ -19,8 +19,8 @@ export async function list(env, { siteId = null, includeRemoved = false } = {}) 
   const r = await env.LUMMET_DB.prepare(
     `SELECT b.*, s.name AS site_name, s.status AS site_status, s.primary_domain AS site_primary_domain
        FROM platform_host_bindings b LEFT JOIN sites s ON s.id = b.site_id
-      ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY b.created_at DESC, b.rowid DESC LIMIT 200`
-  ).bind(...binds).all();
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY b.created_at DESC, b.rowid DESC LIMIT ? OFFSET ?`
+  ).bind(...binds, Math.max(1, Math.min(Number(limit) || 200, 500)), Math.max(0, Number(offset) || 0)).all();
   return r.results.map(hydrate);
 }
 
@@ -85,4 +85,21 @@ export async function hasActivePrimaryCustomDomain(env, siteId) {
 /** Sets only sites.primary_domain. It deliberately does NOT touch domains.is_primary (that belongs to customer custom domains). */
 export async function setSitePrimary(env, siteId, host) {
   await env.LUMMET_DB.prepare(`UPDATE sites SET primary_domain = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).bind(host, siteId).run();
+}
+
+/** Live bindings on a platform domain's root or any name under it (used to refuse removing the domain while they exist). A missing table counts as none. */
+export async function countLiveUnder(env, domainHostname) {
+  try {
+    const r = await env.LUMMET_DB.prepare(`SELECT COUNT(*) AS n FROM platform_host_bindings WHERE status != 'removed' AND (hostname = ? OR hostname LIKE ?)`).bind(domainHostname, `%.${domainHostname}`).first();
+    return Number(r?.n || 0);
+  } catch (_) { return 0; }
+}
+
+/** Sites staff can pick on the page: live sites with a Worker. Display only; bind() still checks everything. */
+export async function listBindableSites(env, limit = 500) {
+  const r = await env.LUMMET_DB.prepare(
+    `SELECT s.id, s.name, s.slug, o.name AS organization_name FROM sites s LEFT JOIN organizations o ON o.id = s.organization_id
+      WHERE s.status = 'active' AND s.tenant_id IS NOT NULL ORDER BY s.name LIMIT ?`
+  ).bind(limit).all();
+  return r.results;
 }

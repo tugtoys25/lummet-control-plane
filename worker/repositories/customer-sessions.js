@@ -15,7 +15,7 @@ const SCOPE = `FROM customer_sessions s
 export async function listInOrganization(env, { organizationId, nowIso, limit, beforeRowid }) {
   const paged = beforeRowid != null;
   const r = await env.LUMMET_DB.prepare(
-    `SELECT s.rowid AS rid, s.id, s.user_id, s.created_at, s.expires_at, m.role, u.email, u.full_name
+    `SELECT s.rowid AS rid, s.id, s.user_id, s.created_at, s.expires_at, m.role, u.email, u.full_name, (s.impersonator_admin_id IS NOT NULL) AS support
        ${SCOPE}${paged ? " AND s.rowid < ?" : ""}
       ORDER BY s.rowid DESC LIMIT ?`
   ).bind(...[organizationId, organizationId, nowIso, ...(paged ? [beforeRowid] : []), limit]).all();
@@ -25,7 +25,7 @@ export async function listInOrganization(env, { organizationId, nowIso, limit, b
 /** Every live session of one person that is in the organization's scope (at most 200). */
 export async function listForUserInOrganization(env, { organizationId, userId, nowIso }) {
   const r = await env.LUMMET_DB.prepare(
-    `SELECT s.rowid AS rid, s.id, s.user_id, s.created_at, s.expires_at, m.role, u.email, u.full_name
+    `SELECT s.rowid AS rid, s.id, s.user_id, s.created_at, s.expires_at, m.role, u.email, u.full_name, (s.impersonator_admin_id IS NOT NULL) AS support
        ${SCOPE} AND s.user_id = ?
       ORDER BY s.rowid DESC LIMIT 200`
   ).bind(organizationId, organizationId, nowIso, userId).all();

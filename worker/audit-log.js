@@ -13,7 +13,7 @@
 export async function listOrganizationAuditLog(env, organizationId, { limit = 100 } = {}) {
   const result = await env.LUMMET_DB.prepare(
     `SELECT endpoint, method, resource, resource_id, action, success, status_code, error_message, actor_type, customer_user_id, created_at
-     FROM lummet_audit_logs WHERE organization_id = ? ORDER BY id DESC LIMIT ?`
+     FROM lummet_audit_logs WHERE organization_id = ? AND (action IS NULL OR action NOT LIKE 'view_as_request%') ORDER BY id DESC LIMIT ?`
   )
     .bind(organizationId, Math.min(limit, 500))
     .all();

@@ -15,6 +15,7 @@ import * as siteLabels from "./site-labels.js";
 import * as customHosting from "./custom-hosting.js";
 import { hostingInfra as defaultHostingInfra } from "./custom-hosting-transfer.js";
 import { renderStaffCustomerSitesPage } from "./views/pages/staff-customer-sites.js";
+import * as viewAsRepo from "./repositories/staff-view-as.js";
 
 const { PERMISSION } = svc;
 const SAFE_ID = /^[A-Za-z0-9._:-]{1,120}$/;
@@ -46,7 +47,11 @@ export async function handleStaffCustomerSitesUiRoute(ctx, deps = {}) {
       can(PERMISSION.read), can(PERMISSION.create), can(PERMISSION.update),
       hasPermission(env, admin, "platform", "customer_access", "read")
     ]);
-    return html(await renderStaffCustomerSitesPage(env, admin, { canRead, canCreate, canAssign, canViewAs, tab: url.searchParams.get("tab") || "" }));
+    // A link from a staff organization page names the organization (?organizationId=). Only a real, existing id is carried into the page.
+    const wantedOrg = q("organizationId");
+    const org = SAFE_ID.test(wantedOrg) ? await viewAsRepo.getOrganization(env, wantedOrg).catch(() => null) : null;
+    const prefill = org ? { organizationId: org.id, label: org.name } : null;
+    return html(await renderStaffCustomerSitesPage(env, admin, { canRead, canCreate, canAssign, canViewAs, tab: url.searchParams.get("tab") || "", prefill }));
   }
 
   const target = { organizationId: q("organizationId"), userId: q("userId") };

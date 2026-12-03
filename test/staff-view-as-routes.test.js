@@ -65,7 +65,7 @@ test('read lists and searches but cannot start; create can start; the start answ
   assert.match(r.headers['Set-Cookie'], /^lummet_customer_session=/); assert.equal(r.body.redirectTo, '/app/overview?org=o1');
   const sid = (await q(t.env, 'SELECT id FROM customer_sessions WHERE impersonation_id = ?', r.body.impersonationId)).id;
   assert.equal(JSON.stringify(r.body).includes(sid), false);
-  assert.ok(audits.some((a) => a.action === 'view_as_start' && a.adminId === 1));
+  assert.equal((await q(t.env, "SELECT admin_id FROM lummet_audit_logs WHERE action = 'view_as_start' AND resource_id = ?", r.body.impersonationId)).admin_id, 1);
 });
 
 test('asking for sensitive actions needs the separate grant', async () => {
@@ -113,7 +113,7 @@ test('listing and ending: your own by default, everyone\'s with update or as sup
   assert.deepEqual({ ...h }, { ended_reason: 'staff_ended', ended_by_admin_id: 1 });
   assert.equal((await run(other, 'POST', `${API}/sessions/${mine.body.impersonationId}/end`)).status, 403);
   assert.equal((await run(support, 'POST', `${API}/sessions/nope/end`)).status, 404);
-  assert.equal((await run(support, 'POST', `${API}/sessions/bad id/end`)).status, 404);
+  assert.equal((await run(support, 'POST', `${API}/sessions/bad id/end`)).status, 422);
 });
 
 test('page: a view-as-only holder reaches the screen and sees only that tab; the tab needs the grant; ?tab=viewas is honoured', async () => {

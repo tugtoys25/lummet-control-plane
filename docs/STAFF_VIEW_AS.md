@@ -36,7 +36,14 @@ Super admins pass every check. Everyone else needs an explicit grant on the admi
 
 ## Blocked unless started with sensitive actions allowed
 
-Passwords and email, two-factor and passkeys (changes), exporting or deleting the account, ownership transfer, deactivating or deleting the organization, security policy, IP allowlist, SSO requirement, SSO and SCIM, API keys (any change). Answers: JSON 403 `support_session_restricted` with `code` and `message` for `/api`, a plain page otherwise.
+Passwords and email, two-factor and passkeys (changes), exporting or deleting the account, ownership transfer, deactivating or deleting the organization, security policy, IP allowlist, SSO requirement, SSO and SCIM, API keys (any change). Also blocked: adding, removing or changing members and sending invitations, exporting the organization's data, opening the billing portal, and creating or changing webhooks and integrations (anything that could keep access open after the session or move data out). Answers: JSON 403 `support_session_restricted` with `code` and `message` for `/api`, a plain page otherwise.
+
+## Who did it
+
+- A row the customer-side code writes during a support session (a site created, a setting changed) also carries the staff member's id and `initiated_by = support_session`, so it is never indistinguishable from the customer's own action.
+- The per-request `view_as_request` rows are staff-side detail and are not shown in the customer's audit list, CSV or dashboard feed. `view_as_start`, `view_as_end` and refused starts are shown, with the reason.
+- In the organization session list a support session carries `support: true` (the key is absent on ordinary sessions).
+- The staff organization page has links that open the Customer sites screen with that organization already chosen (create, move a site here, view as).
 
 ## Decisions
 

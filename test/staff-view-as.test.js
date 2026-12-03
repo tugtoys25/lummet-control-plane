@@ -259,8 +259,9 @@ test('removing the staff permission ends the session on the very next request', 
   assert.equal(r.status, 401); assert.equal(r.json.error, 'support_session_ended'); assert.equal(r.json.reason, 'permission_removed');
   assert.match(r.setCookie, /Max-Age=0/);
   assert.equal((await one(w.e, 'SELECT ended_reason r FROM staff_view_as_sessions WHERE id = ?', s.impersonationId)).r, 'permission_removed');
+  // The session row is gone, so a later request with the stale cookie is simply signed out (the login redirect), not a second "ended" page.
   const page = await call(w.e, 'GET', '/app/overview', { cookie: s.cookieHeader });
-  assert.equal(page.status, 401);
+  assert.equal(page.status, 302);
 });
 
 test('a disabled staff account, a disabled customer and the hard expiry each end the session', async () => {

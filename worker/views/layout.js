@@ -160,6 +160,7 @@ const NAV = [
     items: [
       { label: "Homepage sections", href: "/cms/homepage_sections", key: "cms-homepage-sections", area: "cms", resource: "homepage_sections" },
       { label: "Homepage rails", href: "/cms/homepage_rails", key: "cms-homepage-rails", area: "cms", resource: "homepage_rails" },
+      { label: "Geo overrides", href: "/cms/geo_overrides", key: "cms-geo_overrides", area: "cms", resource: "geo_overrides" },
       { label: "Features", href: "/cms/features", key: "cms-features", area: "cms", resource: "features" },
       { label: "FAQs", href: "/cms/faqs", key: "cms-faqs", area: "cms", resource: "faqs" },
       { label: "Navigation links", href: "/cms/nav_links", key: "cms-nav-links", area: "cms", resource: "nav_links" },

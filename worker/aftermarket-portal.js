@@ -19,6 +19,7 @@ import * as aftermarketNotify from "./aftermarket-notify.js";
 import * as images from "./aftermarket-images.js";
 import { cleanExternalUrl } from "./platform-media.js";
 import { loadSite } from "./public-site/context.js";
+import { geoContext } from "./geo-snapshot.js";
 import { normalizeDomain, isReservedDomain, newVerifyToken } from "./public-site/aftermarket-domains.js";
 import { escapeHtml } from "./views/customer-layout.js";
 import { nonceToken } from "./csp.js";
@@ -33,7 +34,7 @@ export const STATUS_LABEL = { pending: "Waiting for verification", listed: "List
 // ----------------------------------------------------------------- service
 
 async function baseUrlOf(env, request) {
-  try { return (await loadSite(env, new URL(request.url))).site.base_url; } catch (_) { return ""; }
+  try { return (await loadSite(env, new URL(request.url), { geo: await geoContext(env, request) })).site.base_url; } catch (_) { return ""; }
 }
 
 /** Create (or re-create) the organization's claim on a domain. */

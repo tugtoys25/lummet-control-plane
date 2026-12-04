@@ -37,6 +37,8 @@ export const CMS_RESOURCES = {
       { name: "content", label: "Content", type: "richtext" },
       { name: "author_id", label: "Author", type: "resource_select", optionsResource: "authors" },
       { name: "header_background", label: "Header band colour", type: "select", options: ["default", "soft", "blue", "dark"], optionLabels: { default: "Default (follows the site setting)", soft: "Soft grey", blue: "Blue band", dark: "Dark band" }, default: "blue", hint: "Colour behind the page title. Blue band is pre-selected for new pages." },
+      { name: "geo_allow", label: "Only show in these countries", type: "countries", hint: "Blank = everyone. Two-letter codes or groups, in bulk: DE, AT, CH or @EU @EEA @NORDIC @GCC @DACH @BENELUX. Use XX for visitors whose country is unknown." },
+      { name: "geo_deny", label: "Never show in these countries", type: "countries", hint: "Always wins. With the box above blank this means “everyone except these”." },
       { name: "status", label: "Status", type: "select", options: ["draft", "published"] },
       { name: "seo_title", label: "SEO title", type: "text" },
       { name: "seo_description", label: "SEO description", type: "textarea" },
@@ -184,6 +186,8 @@ export const CMS_RESOURCES = {
       { name: "link_url", label: "Link URL", type: "text" },
       { name: "alt_text", label: "Alt text", type: "text" },
       { name: "status", label: "Status", type: "select", options: ["draft", "active", "paused"] },
+      { name: "geo_allow", label: "Only show in these countries", type: "countries", hint: "Whole banner. Blank = everyone (each slide can have its own countries in the slider below). Two-letter codes or groups, in bulk: DE, AT, CH or @EU @EEA @NORDIC @GCC @DACH @BENELUX. Use XX for visitors whose country is unknown." },
+      { name: "geo_deny", label: "Never show in these countries", type: "countries", hint: "Always wins. With the box above blank this means “everyone except these”." },
       { name: "start_date", label: "Start date", type: "text", hint: "ISO date, optional" },
       { name: "end_date", label: "End date", type: "text", hint: "ISO date, optional" },
       { name: "sort_order", label: "Sort order", type: "number", default: 0 }
@@ -204,6 +208,8 @@ export const CMS_RESOURCES = {
       { name: "section_key", label: "Section key", type: "text", required: true, hint: "Anchor id, e.g. brands -> /#brands. Lowercase letters, numbers, dashes" },
       { name: "kind", label: "Kind", type: "select", options: ["text", "features", "steps", "checklist", "panel", "brands", "stats", "updates", "insights", "partners", "faq", "cta", "contact"], hint: "Which component renders this section. Data-driven kinds (brands, updates, insights, partners, stats) hide themselves when there is nothing published" },
       { name: "feature_group", label: "Feature group", type: "text", hint: "For features / steps / checklist / panel: which Features group to show. For faq: which FAQ group" },
+      { name: "geo_allow", label: "Only show in these countries", type: "countries", hint: "Blank = everyone. Two-letter codes or groups, in bulk: DE, AT, CH or @EU @EEA @NORDIC @GCC @DACH @BENELUX. Use XX for visitors whose country is unknown." },
+      { name: "geo_deny", label: "Never show in these countries", type: "countries", hint: "Always wins. With the box above blank this means “everyone except these”." },
       { name: "background", label: "Background colour", type: "select", options: ["default", "soft", "blue", "dark"], optionLabels: { default: "Default (site setting, normally white)", soft: "Soft grey", blue: "Blue band", dark: "Dark band" }, default: "blue", hint: "Blue band is pre-selected for new sections. Existing sections keep what they have." },
       { name: "title", label: "Title", type: "text", required: true },
       { name: "subtitle", label: "Subtitle / eyebrow", type: "text" },
@@ -222,6 +228,42 @@ export const CMS_RESOURCES = {
       { name: "sort_order", label: "Sort order", type: "number", hint: "lower shows first" }
     ]
   },
+  geo_overrides: {
+    label: "Geo overrides",
+    table: "lummet_geo_overrides",
+    listColumns: [
+      { key: "name", label: "Name" },
+      { key: "target", label: "Replaces" },
+      { key: "geo_allow", label: "Shown in" },
+      { key: "geo_deny", label: "Except" },
+      { key: "status", label: "Status" }
+    ],
+    orderBy: "target, sort_order, name",
+    beforeSave: "geo_override",
+    fields: [
+      { name: "name", label: "Name", type: "text", required: true, hint: "For staff only, e.g. “German-speaking header”" },
+      { name: "target", label: "What it replaces", type: "select", options: ["header", "announce", "hero", "footer"], optionLabels: { header: "Header links (menu and buttons)", announce: "Bar above the header", hero: "Homepage hero", footer: "Footer (links and text)" }, required: true, lockAfterCreate: true, hint: "Cannot be changed after saving. One override replaces one part of the page." },
+      { name: "geo_allow", label: "Show this version in", type: "countries", hint: "Required. Two-letter codes or groups, in bulk: DE, AT, CH or @EU @DACH. The first published override (lowest order) that matches the visitor wins." },
+      { name: "geo_deny", label: "Except in", type: "countries", hint: "Optional. Always wins." },
+      { name: "status", label: "Status", type: "select", options: ["draft", "published"], default: "draft" },
+      { name: "sort_order", label: "Order", type: "number", default: 0, hint: "Lower is checked first" },
+      { name: "hero_eyebrow", label: "Hero eyebrow", type: "text", forTargets: ["hero"], hint: "Blank keeps the default" },
+      { name: "hero_title", label: "Hero title", type: "text", forTargets: ["hero"], hint: "Blank keeps the default" },
+      { name: "hero_subtitle", label: "Hero subtitle", type: "textarea", forTargets: ["hero"] },
+      { name: "hero_cta_primary_label", label: "Primary button label", type: "text", forTargets: ["hero"] },
+      { name: "hero_cta_primary_href", label: "Primary button link", type: "text", forTargets: ["hero"] },
+      { name: "hero_cta_secondary_label", label: "Secondary button label", type: "text", forTargets: ["hero"] },
+      { name: "hero_cta_secondary_href", label: "Secondary button link", type: "text", forTargets: ["hero"] },
+      { name: "hero_background", label: "Hero colour", type: "select", options: ["", "default", "soft", "blue", "dark", "indigo", "teal", "plum"], optionLabels: { "": "Keep the default", default: "Default (original look)", soft: "Soft grey", blue: "Blue band", dark: "Dark band", indigo: "Indigo", teal: "Teal", plum: "Plum" }, forTargets: ["hero"] },
+      { name: "announce_text", label: "Bar text", type: "text", forTargets: ["announce"], hint: "Blank keeps the default" },
+      { name: "announce_link_text", label: "Bar link label", type: "text", forTargets: ["announce"] },
+      { name: "announce_url", label: "Bar link URL", type: "text", forTargets: ["announce"] },
+      { name: "footer_text", label: "Footer text", type: "textarea", forTargets: ["footer"], hint: "Blank keeps the default" },
+      { name: "footer_copyright", label: "Footer copyright line", type: "text", forTargets: ["footer"], hint: "Use {year} and {name}. Blank keeps the default" },
+      { name: "footer_note", label: "Footer legal / company note", type: "textarea", forTargets: ["footer"] }
+    ]
+  },
+
   homepage_rails: {
     label: "Homepage rails",
     table: "lummet_homepage_rails",
@@ -279,6 +321,8 @@ export const CMS_RESOURCES = {
       { name: "label", label: "Label", type: "text", required: true },
       { name: "href", label: "Link", type: "text", required: true, hint: "/brands, /#faq, https://..., mailto:..." },
       { name: "visible_when", label: "Show when", type: "select", options: ["always", "has_brands", "has_updates", "has_publications", "has_partners", "has_faq", "has_contact"], hint: "Hides the link until its destination has published content. For a page link use always and only publish the page" },
+      { name: "geo_allow", label: "Only show in these countries", type: "countries", hint: "Blank = everyone. Two-letter codes or groups, in bulk: DE, AT, CH or @EU @EEA @NORDIC @GCC @DACH @BENELUX. Use XX for visitors whose country is unknown." },
+      { name: "geo_deny", label: "Never show in these countries", type: "countries", hint: "Always wins. With the box above blank this means “everyone except these”." },
       { name: "status", label: "Status", type: "select", options: ["draft", "published"] },
       { name: "sort_order", label: "Sort order", type: "number", default: 0 }
     ]

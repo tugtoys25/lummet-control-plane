@@ -103,6 +103,7 @@ const PREVIOUS_HREFS = [
   "/cms/listing_images",
   "/cms/homepage_sections",
   "/cms/homepage_rails",
+  "/cms/geo_overrides",
   "/cms/features",
   "/cms/faqs",
   "/cms/nav_links",

@@ -5,7 +5,7 @@
 // is invented: if a query returns no rows the caller renders nothing.
 // =====================================================
 
-import { SQL_LIVE_AD_SLIDES, SQL_LIVE_AD_SETTINGS, toSlide as toAdSlide } from "./ad-slider.js";
+import { SQL_LIVE_AD_SLIDES, SQL_LIVE_AD_SETTINGS, toSlide as toAdSlide, loadSlider } from "./ad-slider.js";
 
 const db = (env) => env.LUMMET_DB;
 
@@ -96,7 +96,7 @@ async function listActiveAdsForPlacement(env, placement) {
 // ---- Site-wide ---------------------------------------
 
 const SQL_SETTINGS = `SELECT key, value FROM lummet_site_settings`;
-const SQL_NAV = `SELECT placement, label, href, visible_when FROM lummet_nav_links
+const SQL_NAV = `SELECT id, placement, label, href, visible_when FROM lummet_nav_links
      WHERE status = 'published' ORDER BY placement, sort_order, id`;
 const SQL_COUNTS = `SELECT
        (SELECT COUNT(*) FROM lummet_brands WHERE status = 'published') AS brands,
@@ -651,6 +651,13 @@ export async function loadAdSlider(env, placement = "homepage_banner") {
   return { slides: slides.map(toAdSlide), settings: parsed };
 }
 
+/** Slides and settings of ONE advertisement (by id). Used by the geo-aware homepage to move on to the next live banner when the first
+ *  one is hidden for the visitor's country. Same shape as loadAdSlider. */
+export async function loadAdSliderOf(env, adId) {
+  const { slides, settings } = await loadSlider(env, adId);
+  return { slides, settings };
+}
+
 // ---- Homepage (batched) --------------------------------
 
 const SQL_HOME_SECTIONS = `SELECT * FROM lummet_homepage_sections WHERE status = 'published' ORDER BY sort_order, id`;
@@ -674,5 +681,5 @@ export async function loadHomeSecondary(env) {
   const [updates, publications, partners, ads] = await readBatch(env, "home-secondary", [
     u, p, { sql: `SELECT * FROM lummet_partners WHERE status = 'published' ORDER BY sort_order, name LIMIT ?`, binds: [8] }, ad
   ]);
-  return { updates, publications, partners, banner: ads[0] || null };
+  return { updates, publications, partners, banner: ads[0] || null, banners: ads }; // banners: every live ad of the placement, in order (the first one is `banner`)
 }

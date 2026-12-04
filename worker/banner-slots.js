@@ -14,6 +14,7 @@
 import * as repo from "./repositories/banner-slots.js";
 import { renderAdSlider, slidesOf, normalizeSettings } from "./ad-slider.js";
 import { PAGE_ALIASES } from "./public-site/links.js";
+import { NO_GEO, adAllowed } from "./geo-site.js";
 
 export const LOCATIONS = {
   above_header: "Above the header (very top of the page)",
@@ -82,20 +83,21 @@ export const NO_BANNERS = Object.freeze({ has: false, page: { above_header: "", 
 const wrap = (html, slot) => (slot.width === "full" ? `<div class="banner-slot banner-slot--full">${html}</div>` : `<div class="container banner-slot">${html}</div>`);
 
 /** Everything the page's banners need, as ready HTML. Never throws: a page always renders, with or without banners. */
-export async function loadPageBanners(env, { template, path, now = new Date() }) {
+export async function loadPageBanners(env, { template, path, now = new Date(), geo = NO_GEO }) {
   const out = { has: false, page: { above_header: "", below_header: "", above_footer: "" }, hero_background: "", hero_tone: "", sections: {} };
   try {
     const scopeKey = scopeOf(template);
     const day = now.toISOString().slice(0, 10);
-    const rows = (await repo.listLiveSlots(env, scopeKey, day)).filter((r) => (r.scope === "path" ? pathMatches(r.scope_value, path) : true));
+    const country = geo.active ? geo.country : null; // geo-aware: a banner (or a slide of it) restricted for this visitor's country is left out
+    const rows = (await repo.listLiveSlots(env, scopeKey, day)).filter((r) => (r.scope === "path" ? pathMatches(r.scope_value, path) : true)).filter((r) => adAllowed(geo, r.ad_id));
     if (!rows.length) return out;
     const slides = await repo.slidesForAds(env, [...new Set(rows.map((r) => r.ad_id))]);
     for (const r of rows) {
       const ad = { id: r.ad_id, name: r.name, image_url: r.image_url, link_url: r.link_url, alt_text: r.alt_text };
       const stored = slides.get(r.ad_id) || [];
-      if (!slidesOf(ad, stored, now.getTime()).length) continue; // nothing usable to show
+      if (!slidesOf(ad, stored, now.getTime(), country).length) continue; // nothing usable to show
       const background = r.location === "hero_background" || r.location === "section_background";
-      const html = renderAdSlider({ ad, slides: stored, settings: r.settings, now: now.getTime(), label: r.name, mode: background ? "background" : "inline" });
+      const html = renderAdSlider({ ad, slides: stored, settings: r.settings, now: now.getTime(), label: r.name, mode: background ? "background" : "inline", country });
       if (!html) continue;
       out.has = true;
       const tone = normalizeSettings(r.settings).bg_tone; // light: a faded picture behind the section's own (dark) text · dark: a darkened picture, section headings turn white

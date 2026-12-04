@@ -14,6 +14,7 @@ import { normalizeBg } from "./backgrounds.js";
 import { cookieSettingsLabel } from "../cookie-consent.js";
 import { brandStripModels } from "./models.js";
 import { loadBranding, iconLinksHtml } from "../portal-branding.js";
+import { NO_GEO, filterNav, filterAnchors, allowedSlugs, applyOverrideLinks, applySettings } from "../geo-site.js";
 
 // Column titles come from lummet_ui_strings (footer_<name>_title).
 const FOOTER_COLUMNS = [
@@ -83,9 +84,16 @@ function anchorOf(href) {
   return m ? m[1] : null;
 }
 
-export async function loadSite(env, url) {
+export async function loadSite(env, url, { geo = NO_GEO } = {}) {
   // One D1 round trip for everything the layout needs (was seven parallel reads: seven chances to hit a transient error).
-  const { settings, counts, links, anchorRows, ui, brandRows } = await loadSiteData(env);
+  const loaded = await loadSiteData(env);
+  const { ui, brandRows } = loaded;
+  // Geo-aware site (migration 0121): with no rule these four lines return their input untouched. Otherwise the visitor's country
+  // hides restricted links, sections (and the anchors to them), pages (and the links to them), and swaps in the matching overrides.
+  const settings = applySettings(geo, loaded.settings);
+  const counts = geo.active ? { ...loaded.counts, pageSlugs: allowedSlugs(geo, loaded.counts.pageSlugs) } : loaded.counts;
+  const links = applyOverrideLinks(geo, filterNav(geo, loaded.links));
+  const anchorRows = filterAnchors(geo, loaded.anchorRows);
 
   const contactEmail = (settings.contact_email && settings.contact_email.trim()) || env.CONTACT_EMAIL || "";
   const hasContact = Boolean(contactEmail);
@@ -158,6 +166,7 @@ export async function loadSite(env, url) {
     : null;
 
   return {
+    geo,
     settings,
     counts,
     ui,

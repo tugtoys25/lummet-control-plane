@@ -16,6 +16,10 @@ import * as railsRepo from "./repositories/home-rails.js";
 import { prepareRailValues } from "./home-rails.js";
 import { decorateUsage } from "./cms-usage.js";
 import { pagePathFor, hasPageBanners } from "./banner-slots.js";
+import { parseCountryList, countryListError, formatCountryList } from "./geo-rules.js";
+import { prepareOverrideValues } from "./geo-overrides.js";
+import * as geoRepo from "./repositories/geo-rules.js";
+import { invalidateGeoSnapshot } from "./geo-snapshot.js";
 
 function isUniqueConstraintError(err) {
   return /UNIQUE constraint failed/i.test(String(err?.message || err));
@@ -90,6 +94,7 @@ async function beforeSave(env, config, values, id = null) {
     const existingKey = id ? await railsRepo.railKeyOf(env, id) : "";
     return prepareRailValues(values, { existingKey, taken: (k) => railsRepo.keyTaken(env, k) });
   }
+  if (config.beforeSave === "geo_override") return prepareOverrideValues(env, values, id);
   return { ok: true };
 }
 
@@ -97,6 +102,14 @@ function validateAndCoerce(config, form) {
   const values = {};
   for (const field of writableFields(config)) {
     const raw = form[field.name];
+    if (field.type === "countries") {
+      // Bulk country codes and groups (@EU ...) are checked, then stored expanded as "DE,AT,CH" (blank = no rule).
+      const bad = countryListError(field.label, raw);
+      if (bad) return { ok: false, status: 422, error: "validation_error", message: bad };
+      const codes = parseCountryList(raw).codes;
+      values[field.name] = codes.length ? formatCountryList(codes) : null;
+      continue;
+    }
     if (field.required && !field.hidden && (raw === undefined || String(raw).trim() === "")) {
       return { ok: false, status: 422, error: "validation_error", message: `${field.label} is required.` };
     }
@@ -123,6 +136,7 @@ export async function createCmsRecord(env, resourceKey, form) {
     const inserted = await env.LUMMET_DB.prepare(
       `INSERT INTO ${config.table} (${columns.join(", ")}) VALUES (${placeholders}) RETURNING id`
     ).bind(...binds).first();
+    invalidateGeoSnapshot(env); // a country rule may have just changed: the next page render in this isolate reads the rules again
     return { ok: true, id: inserted?.id ?? null };
   } catch (err) {
     if (isUniqueConstraintError(err)) {
@@ -153,6 +167,7 @@ export async function updateCmsRecord(env, resourceKey, id, form) {
     await env.LUMMET_DB.prepare(
       `UPDATE ${config.table} SET ${setClause}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
     ).bind(...binds).run();
+    invalidateGeoSnapshot(env);
     const newKey = validated.values.section_key;
     if (oldKey && newKey && oldKey !== newKey) await railsRepo.renameSectionKey(env, oldKey, newKey).catch(() => {});
     if (oldPath) { const newPath = pagePathFor(resourceKey, validated.values.slug); if (newPath && newPath !== oldPath) await slotsRepo.renamePath(env, oldPath, newPath).catch(() => {}); } // a page whose slug changes keeps its banners
@@ -173,6 +188,8 @@ export async function deleteCmsRecord(env, resourceKey, id) {
   const railKey = resourceKey === "homepage_rails" ? await railsRepo.railKeyOf(env, id).catch(() => null) : null;
   const pagePath = hasPageBanners(resourceKey) ? await pageSlugPath(env, config, resourceKey, id) : "";
   await env.LUMMET_DB.prepare(`DELETE FROM ${config.table} WHERE id = ?`).bind(id).run();
+  invalidateGeoSnapshot(env);
+  if (resourceKey === "geo_overrides") await geoRepo.purgeLinks(env, id).catch(() => {}); // an override's links go with it
   if (resourceKey === "advertisements") { await adSliderRepo.purge(env, id).catch(() => {}); await slotsRepo.purgeSlotsOfAd(env, id).catch(() => {}); } // slides, settings, numbers and places go with the advertisement
   if (sectionKey) { await slotsRepo.purgeSlotsOfSection(env, sectionKey).catch(() => {}); await railsRepo.purgeSectionFromRails(env, sectionKey).catch(() => {}); } // a deleted section leaves its rail and loses its banners
   if (pagePath) await slotsRepo.purgePath(env, pagePath).catch(() => {}); // a deleted page no longer carries banners
@@ -204,9 +221,13 @@ export const SITE_SETTING_KEYS = [
   "hero_cta_primary_href",
   "hero_cta_secondary_label",
   "hero_cta_secondary_href",
+  "hero_geo_allow",
+  "hero_geo_deny",
   "announce_text",
   "announce_link_text",
   "announce_url",
+  "announce_geo_allow",
+  "announce_geo_deny",
   "contact_email",
   "footer_text",
   "footer_copyright",
@@ -229,7 +250,18 @@ export async function getSiteSettings(env) {
   return out;
 }
 
+const GEO_SETTING_LABELS = { hero_geo_allow: "Hero: only show in", hero_geo_deny: "Hero: never show in", announce_geo_allow: "Announcement bar: only show in", announce_geo_deny: "Announcement bar: never show in" };
+
 export async function setSiteSettings(env, updates) {
+  // Country rules for the hero and the bar are checked and stored expanded ("DE,AT,CH"); nothing is saved if one is wrong.
+  const values = { ...updates };
+  for (const key of Object.keys(GEO_SETTING_LABELS)) {
+    if (!(key in values)) continue;
+    const bad = countryListError(GEO_SETTING_LABELS[key], values[key]);
+    if (bad) return { ok: false, status: 422, error: "validation_error", message: bad };
+    values[key] = formatCountryList(parseCountryList(values[key]).codes);
+  }
+  updates = values;
   const statements = [];
   for (const key of SITE_SETTING_KEYS) {
     if (!(key in updates)) continue;
@@ -241,6 +273,7 @@ export async function setSiteSettings(env, updates) {
     );
   }
   if (statements.length) await env.LUMMET_DB.batch(statements);
+  invalidateGeoSnapshot(env);
   return { ok: true };
 }
 

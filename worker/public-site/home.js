@@ -6,7 +6,7 @@
 // (no placeholder copy, no invented numbers).
 // =====================================================
 
-import { loadHomePrimary, loadHomeSecondary, loadAdSlider, loadPublishedRails } from "./data.js";
+import { loadHomePrimary, loadHomeSecondary, loadAdSlider, loadAdSliderOf, loadPublishedRails } from "./data.js";
 import { applyRails } from "../home-rails.js";
 import { renderAdSlider } from "../ad-slider.js";
 import { brandModel, updateModel, publicationModel, partnerModel, featureModel, faqModel } from "./models.js";
@@ -17,6 +17,7 @@ import { isLiveHref } from "./links.js";
 import { plansTeaser } from "./plans-teaser.js";
 import { sectionBg, heroBg } from "./backgrounds.js";
 import { sectionStyleClasses } from "./section-style.js";
+import { NO_GEO, filterSections, pickBanner } from "../geo-site.js";
 
 const KINDS = new Set([
   "text", "features", "steps", "checklist", "panel", "brands", "stats",
@@ -77,10 +78,17 @@ export async function buildHome(ctx) {
     soft("secondary", loadHomeSecondary(env), { updates: [], publications: [], partners: [], banner: null }),
     soft("plans", plansTeaser(ctx), null, 2500)
   ]);
-  const { rows, features, faqs, brands } = primary;
-  const { updates, publications, partners, banner } = secondary;
+  const geo = siteCtx.geo || NO_GEO;
+  const { features, faqs, brands } = primary;
+  const rows = filterSections(geo, primary.rows); // geo-aware: sections restricted for this visitor's country are left out (their anchors and banners go with them)
+  const { updates, publications, partners } = secondary;
   // The banner's slides and settings are a separate fail-soft read: without them the advertisement shows as one picture.
-  const slider = banner ? await soft("ad-slider", loadAdSlider(env), { slides: [], settings: {} }, 2000) : { slides: [], settings: {} };
+  // Geo-aware: if the first live banner (or every one of its slides) is hidden for this visitor's country, the next live banner takes its place.
+  const noSlides = { slides: [], settings: {} };
+  const bannerPick = await pickBanner(geo, secondary.banners || (secondary.banner ? [secondary.banner] : []), {
+    load: (ad) => soft("ad-slider", geo.active ? loadAdSliderOf(env, ad.id) : loadAdSlider(env), noSlides, 2000),
+    render: ({ ad, slides, settings }) => renderAdSlider({ ad, slides, settings, label: ad.name, country: geo.active ? geo.country : null })
+  });
 
   const featuresByGroup = groupBy(features, "group_key");
   const faqsByGroup = groupBy(faqs, "group_key");
@@ -198,8 +206,7 @@ export async function buildHome(ctx) {
     hero.has_secondary = Boolean(hero.secondary_label && hero.secondary_href && live(hero.secondary_href));
   }
 
-  const bannerHtml = banner ? renderAdSlider({ ad: banner, slides: slider.slides, settings: slider.settings, label: banner.name }) : "";
-  const bannerAd = bannerHtml ? { html: bannerHtml } : null;
+  const bannerAd = bannerPick ? { html: bannerPick.html } : null;
 
   const faqSection = sections.find((s) => s.is_faq);
   const previewed = ctx.previewRailId ? rails.find((r) => r.id === ctx.previewRailId) : null;

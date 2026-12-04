@@ -14,6 +14,8 @@ import * as adSliderRepo from "./repositories/ad-slider.js";
 import * as slotsRepo from "./repositories/banner-slots.js";
 import * as railsRepo from "./repositories/home-rails.js";
 import { prepareRailValues } from "./home-rails.js";
+import { decorateUsage } from "./cms-usage.js";
+import { pagePathFor, hasPageBanners } from "./banner-slots.js";
 
 function isUniqueConstraintError(err) {
   return /UNIQUE constraint failed/i.test(String(err?.message || err));
@@ -32,7 +34,7 @@ export async function listCmsRecords(env, resourceKey, { status } = {}) {
   sql += ` ORDER BY ${config.orderBy || "id DESC"}`;
 
   const result = await env.LUMMET_DB.prepare(sql).bind(...binds).all();
-  return { ok: true, data: result.results || [] };
+  return { ok: true, data: await decorateUsage(env, resourceKey, result.results || []) };
 }
 
 export async function getCmsRecord(env, resourceKey, id) {
@@ -76,6 +78,10 @@ function coerceValue(field, raw) {
 /** Fields an admin may write. readOnly fields (e.g. a visitor's submission) are displayed but never saved. */
 function writableFields(config) {
   return config.fields.filter((f) => !f.readOnly);
+}
+
+async function pageSlugPath(env, config, resourceKey, id) {
+  try { return pagePathFor(resourceKey, await slotsRepo.slugOfRecord(env, config.table, id)); } catch (_) { return ""; }
 }
 
 /** Resource-specific checks that need the database (a config opts in with `beforeSave`). Normalises `values` in place. */
@@ -136,6 +142,7 @@ export async function updateCmsRecord(env, resourceKey, id, form) {
   if (!checked.ok) return checked;
   // A section whose key is renamed keeps its place in a rail and its banners.
   const oldKey = resourceKey === "homepage_sections" ? await railsRepo.sectionKeyById(env, id).catch(() => null) : null;
+  const oldPath = hasPageBanners(resourceKey) ? await pageSlugPath(env, config, resourceKey, id) : "";
 
   const columns = writableFields(config).map((f) => f.name);
   const setClause = columns.map((c) => `${c} = ?`).join(", ");
@@ -148,6 +155,7 @@ export async function updateCmsRecord(env, resourceKey, id, form) {
     ).bind(...binds).run();
     const newKey = validated.values.section_key;
     if (oldKey && newKey && oldKey !== newKey) await railsRepo.renameSectionKey(env, oldKey, newKey).catch(() => {});
+    if (oldPath) { const newPath = pagePathFor(resourceKey, validated.values.slug); if (newPath && newPath !== oldPath) await slotsRepo.renamePath(env, oldPath, newPath).catch(() => {}); } // a page whose slug changes keeps its banners
     return { ok: true };
   } catch (err) {
     if (isUniqueConstraintError(err)) {
@@ -163,9 +171,11 @@ export async function deleteCmsRecord(env, resourceKey, id) {
 
   const sectionKey = resourceKey === "homepage_sections" ? await slotsRepo.sectionExists(env, id).catch(() => null) : null;
   const railKey = resourceKey === "homepage_rails" ? await railsRepo.railKeyOf(env, id).catch(() => null) : null;
+  const pagePath = hasPageBanners(resourceKey) ? await pageSlugPath(env, config, resourceKey, id) : "";
   await env.LUMMET_DB.prepare(`DELETE FROM ${config.table} WHERE id = ?`).bind(id).run();
   if (resourceKey === "advertisements") { await adSliderRepo.purge(env, id).catch(() => {}); await slotsRepo.purgeSlotsOfAd(env, id).catch(() => {}); } // slides, settings, numbers and places go with the advertisement
   if (sectionKey) { await slotsRepo.purgeSlotsOfSection(env, sectionKey).catch(() => {}); await railsRepo.purgeSectionFromRails(env, sectionKey).catch(() => {}); } // a deleted section leaves its rail and loses its banners
+  if (pagePath) await slotsRepo.purgePath(env, pagePath).catch(() => {}); // a deleted page no longer carries banners
   if (railKey) await railsRepo.purgeRail(env, id, railKey).catch(() => {}); // a deleted rail frees its sections (they return to the vertical list) and its banners
   return { ok: true };
 }

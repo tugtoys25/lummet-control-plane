@@ -68,7 +68,7 @@ export async function buildHome(ctx) {
 
   // Horizontal rails staff published start here, in parallel with the reads below (so they add no waiting). Fail-soft: if the rails
   // cannot be read the sections simply stay in the vertical list.
-  const railsRead = soft("rails", loadPublishedRails(env), [], 1500);
+  const railsRead = soft("rails", loadPublishedRails(env, { includeId: ctx.previewRailId }), [], 1500);
 
   // Two D1 round trips in parallel (was nine separate reads). The primary rows are strict; the optional ones (latest updates,
   // insights, partners, banner) and the plans block are fail-soft: if they cannot be read the section is left out.
@@ -202,5 +202,7 @@ export async function buildHome(ctx) {
   const bannerAd = bannerHtml ? { html: bannerHtml } : null;
 
   const faqSection = sections.find((s) => s.is_faq);
-  return { hero, sections: blocks, banner: bannerAd, faqItems: faqSection ? faqSection.items : [] };
+  const previewed = ctx.previewRailId ? rails.find((r) => r.id === ctx.previewRailId) : null;
+  const previewNotice = ctx.previewRailId ? (previewed ? `Staff preview: the rail “${previewed.title}” is shown as if published${previewed.keys.length ? "" : " (it has no sections yet)"}. Visitors do not see this.` : "Staff preview: that rail was not found.") : "";
+  return { hero, sections: blocks, banner: bannerAd, faqItems: faqSection ? faqSection.items : [], preview_notice: previewNotice };
 }

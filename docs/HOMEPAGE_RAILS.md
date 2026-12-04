@@ -5,7 +5,8 @@ A long homepage can be shortened by putting several sections in a **rail**: one 
 ## How staff use it
 1. **Content > Homepage rails > New**: just a title (and optional subtitle). Nothing to type or look up: the page anchor is made from the title automatically ("More to read" -> `/#more-to-read`, with a number added if that anchor is taken) and never changes when the title is edited. After **Create** the rail opens on its own page, where its sections are picked from a list. Options: **status** (draft = nothing changes), panel width (wide / full / half / third), arrow buttons and jump buttons on or off, and where the strip sits (where its first section was, or by sort order).
 2. Open the rail, **Sections in this rail**: add sections, put them in order (the first one is the first panel), **Save sections**. Or open any homepage section and use **Horizontal rail** to put it at the end of a rail.
-3. Set the rail's status to **published**. Its sections move out of the vertical list into the strip. Set it back to draft (or delete the rail) and every section returns to where it was.
+3. **Preview before publishing:** on the rail's page, *Preview on the homepage (staff only)* opens the homepage with that rail shown as if published (saved changes only). The preview is private to signed-in staff with access to rails, never cached or indexed, and shows a notice bar; anyone else is sent to the normal homepage.
+4. Set the rail's status to **published**. Its sections move out of the vertical list into the strip. Set it back to draft (or delete the rail) and every section returns to where it was.
 
 A section belongs to at most one rail (choosing one from another rail moves it). Sections that are not shown on the homepage are left out of the strip. A rail with nothing to show is not drawn.
 

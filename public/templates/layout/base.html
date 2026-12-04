@@ -26,6 +26,7 @@
 </head>
 <body id="top" class="{{body_class}}">
   <a class="skip-link" href="#main">{{ui.skip_to_content}}</a>
+  {{#if preview_notice}}<div role="status" style="position:sticky;top:0;z-index:9999;padding:8px 16px;background:#fef3c7;color:#78350f;border-bottom:1px solid #f59e0b;font:600 14px/1.4 system-ui,sans-serif;text-align:center">{{preview_notice}}</div>{{/if}}
   {{{banner_above_header}}}
   {{> layout/announce}}
   {{> layout/header}}

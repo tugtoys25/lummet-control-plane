@@ -19,6 +19,10 @@
 //
 // Editing the footer text, links or cookie text in the staff console therefore changes every page at once. Fail soft: if the site data
 // cannot be read, markers become a minimal header/footer and the page still works.
+//
+// Geo-aware site (migration 0121): these pages get the header, footer and bar the visitor's country is meant to see (restricted links
+// hidden, geo overrides applied), the same as the public pages. applySiteChrome reads the visitor's country from the request; with no
+// rule set nothing changes. A page that depends on the country is never left in a shared cache.
 // =====================================================
 
 import { loadSite } from "./public-site/context.js";
@@ -26,6 +30,8 @@ import { renderTemplate } from "./public-site/template.js";
 import { renderCookieBannerWithScript, cookieSettingsButton } from "./cookie-consent.js";
 import { loadBrandBand, renderBrandBand } from "./brand-band.js";
 import { headIconsHtml, FALLBACK_ICON_LINK, portalIdentity } from "./portal-branding.js";
+import { geoContext } from "./geo-snapshot.js";
+import { NO_GEO } from "./geo-site.js";
 
 export const MARKERS = {
   header: "<!--lummet:site-header-->",
@@ -84,12 +90,12 @@ const FALLBACK_BRAND = `<span class="brand-icon brand-icon-fallback" aria-hidden
 const FALLBACK_HEADER = `<header class="site-header"><div class="container header-inner"><a class="brand" href="/" aria-label="Home"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">Lummet</span></a></div></header>`;
 const FALLBACK_FOOTER = `<footer class="lummet-app-footer"><span>&copy; ${new Date().getUTCFullYear()} Lummet</span></footer>`;
 
-/** Replaces every marker in an HTML string. Never throws. */
-export async function injectSiteChrome(htmlText, env, url) {
+/** Replaces every marker in an HTML string. Never throws. `geo` (see geoContext) is optional: without it the default chrome is used. */
+export async function injectSiteChrome(htmlText, env, url, { geo = NO_GEO } = {}) {
   let out = String(htmlText);
   const wants = (m) => out.includes(m);
   let siteCtx = null;
-  try { siteCtx = await loadSite(env, url); } catch (err) { console.error(JSON.stringify({ msg: "site_chrome_load_failed", error: err?.message || String(err) })); }
+  try { siteCtx = await loadSite(env, url, { geo: geo || NO_GEO }); } catch (err) { console.error(JSON.stringify({ msg: "site_chrome_load_failed", error: err?.message || String(err) })); }
 
   const fill = async (marker, build, fallback) => {
     if (!wants(marker)) return;
@@ -129,9 +135,13 @@ export async function injectSiteChrome(htmlText, env, url) {
 export async function applySiteChrome(response, env, request) {
   if (!response || response.headers.get(CHROME_HEADER) !== "1") return response;
   const text = await response.text();
-  const body = await injectSiteChrome(text, env, new URL(request.url));
+  let geo = NO_GEO;
+  try { geo = await geoContext(env, request); } catch (err) { console.error(JSON.stringify({ msg: "site_chrome_geo_failed", error: err?.message || String(err) })); }
+  const body = await injectSiteChrome(text, env, new URL(request.url), { geo });
   const headers = new Headers(response.headers);
   headers.delete(CHROME_HEADER);
   headers.delete("Content-Length");
+  // The chrome now depends on the visitor's country: a response that said "public" must not be held by a shared cache.
+  if (geo.active && /\b(public|s-maxage)\b/i.test(headers.get("cache-control") || "")) headers.set("cache-control", "private, max-age=30");
   return new Response(body, { status: response.status, statusText: response.statusText, headers });
 }

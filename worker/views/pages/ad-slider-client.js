@@ -79,6 +79,8 @@ export const AD_SLIDER_CLIENT = String.raw`
       field('Text position', select(s, 'text_pos', data.choices.text_pos, { left: 'Left', center: 'Centre', right: 'Right' })),
       field('Seconds on screen (empty = slider default)', number(s, 'duration', 2, 60)),
       field('Show from (UTC, empty = now)', when(s, 'start_at')), field('Show until (UTC, empty = no end)', when(s, 'end_at')),
+      field('Only show this slide in these countries (empty = everyone)', text(s, 'geo_allow', 600, 'DE, AT, @EU'), 'Codes or groups in bulk: DE, AT or @EU @EEA @NORDIC @GCC @DACH @BENELUX.'),
+      field('Never show this slide in these countries', text(s, 'geo_deny', 600, 'US'), 'Always wins.'),
       el('div', { class: 'adx-tools' }, [btn('↑ Up', function () { swap(i - 1); }), btn('↓ Down', function () { swap(i + 1); }),
         btn('Duplicate', function () { if (state.slides.length >= data.limits.maxSlides) { say('A slider holds at most ' + data.limits.maxSlides + ' slides.', true); return; } var c = JSON.parse(JSON.stringify(s)); c.key = newKey(); state.slides.splice(i + 1, 0, c); draw(); }),
         btn('Remove', function () { state.slides.splice(i, 1); draw(); }, 'adx-danger')])

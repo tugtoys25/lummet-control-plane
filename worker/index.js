@@ -316,6 +316,9 @@ import {
   renderSiteSettingsPage,
   submitSiteSettings
 } from "./views/pages/cms.js";
+import { renderGeoCheckPage } from "./views/pages/geo-panels.js";
+import * as geoOverrides from "./geo-overrides.js";
+import { invalidateGeoSnapshot } from "./geo-snapshot.js";
 import {
   renderAdminsList,
   renderNewAdminForm,
@@ -5873,13 +5876,16 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
         const guard = await requirePermission("cms", "site_settings", "update");
         if (guard) return guard;
         const form = await parseForm(request);
-        await submitSiteSettings(env, form);
+        const settingsResult = await submitSiteSettings(env, form);
 
         await logAudit(env, {
           adminId: admin.id, tenantId: null, endpoint: path, method,
           resource: "lummet_site_settings", action: "update",
-          success: true, statusCode: 200, requestId, ipHash
+          success: settingsResult?.ok !== false, statusCode: settingsResult?.ok === false ? settingsResult.status || 422 : 200,
+          errorMessage: settingsResult?.ok === false ? settingsResult.message || settingsResult.error : null, requestId, ipHash
         });
+        // A wrong country code in the hero or bar rule saves nothing and says what to fix.
+        if (settingsResult?.ok === false) return redirect(`/cms/settings?flash=${encodeURIComponent(settingsResult.message || "Not saved.").replace(/%20/g, "+")}&flash_type=error`);
 
         return redirect("/cms/settings?flash=Homepage+settings+saved&flash_type=success");
       }
@@ -5945,6 +5951,7 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
           if (!checked.ok) return json({ success: false, errors: checked.errors }, 422);
           if (adPreview) return json({ success: true, html: adSlider.renderAdSlider({ ad: { id: Number(adTarget.id), name: "Preview" }, slides: checked.slides, settings: checked.settings, preview: true, now: null }) });
           await adSliderRepo.saveSlider(env, Number(adTarget.id), checked.settings, checked.slides);
+          invalidateGeoSnapshot(env); // a slide may carry a country rule
           await logAudit(env, { adminId: admin.id, tenantId: null, endpoint: path, method, resource: "lummet_ad_slider", resourceId: adTarget.id, action: "update", success: true, statusCode: 200, requestId, ipHash });
           return json({ success: true, slides: checked.slides.length });
         }
@@ -6043,6 +6050,35 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
           await slotsRepo.setSectionSlots(env, sectionKey, picks);
           await audit("lummet_banner_slots", sectionKey, "update", true, 200);
           return json({ success: true });
+        }
+      }
+
+      // Geo overrides (migration 0121): the "check a country" card and the links editor of an override. Plain forms, no script.
+      {
+        const flash = (message, type, to) => redirect(`${to}?flash=${encodeURIComponent(message).replace(/%20/g, "+")}&flash_type=${type}`);
+        if (method === "GET" && path === "/cms/geo-check") {
+          const guard = await requirePermission("cms", "geo_overrides", "read");
+          if (guard) return guard;
+          return html(await renderGeoCheckPage(env, admin, url.searchParams.get("country") || ""));
+        }
+        const geoCopy = method === "POST" ? matchPath("/cms/geo_overrides/:id/links/copy", path) : null;
+        const geoLinks = method === "POST" ? matchPath("/cms/geo_overrides/:id/links", path) : null;
+        const geoTarget = geoCopy || geoLinks;
+        if (geoTarget && /^\d+$/.test(geoTarget.id)) {
+          const guard = await requirePermission("cms", "geo_overrides", "update");
+          if (guard) return guard;
+          const back = `/cms/geo_overrides/${geoTarget.id}/edit`;
+          const audit = (ok, status, err) => logAudit(env, { adminId: admin.id, tenantId: null, endpoint: path, method, resource: "lummet_geo_override_links", resourceId: geoTarget.id, action: geoCopy ? "copy" : "update", success: ok, statusCode: status, errorMessage: err || null, requestId, ipHash });
+          if (geoCopy) {
+            const result = await geoOverrides.copyCurrentLinks(env, Number(geoTarget.id));
+            await audit(result.ok, result.ok ? 200 : result.status || 400, result.ok ? null : result.error);
+            if (!result.ok) return flash("These links could not be copied.", "error", back);
+            return flash(result.copied ? `Copied ${result.copied} current link${result.copied === 1 ? "" : "s"}. Edit them below, then save.` : "Nothing to copy: every part already has links.", "success", back);
+          }
+          const result = await geoOverrides.saveLinks(env, Number(geoTarget.id), await parseForm(request));
+          await audit(result.ok, result.ok ? 200 : result.status || 400, result.ok ? null : result.errors.join(" | "));
+          if (!result.ok) return flash(`Not saved. ${result.errors.slice(0, 3).join(" ")}`, "error", back);
+          return flash(`Saved ${result.count} link${result.count === 1 ? "" : "s"}. Visitors from those countries see them within a minute.`, "success", back);
         }
       }
 

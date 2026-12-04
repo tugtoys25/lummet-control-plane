@@ -83,10 +83,12 @@ function flaky(env, times) {
 test('a cold homepage render reads the layout and the page in a handful of round trips, not a dozen queries', async () => {
   const env = createPublicEnv(); env.HOME_PLANS = 'off';
   const real = env.LUMMET_DB; let calls = 0;
-  env.LUMMET_DB = { prepare: (sql) => real.prepare(sql), batch: (arr) => { calls++; return real.batch(arr); } };
+  let geoReads = 0; // the country rules (migration 0121) are one extra batched read, kept ~30 s per isolate: counted on their own
+  env.LUMMET_DB = { prepare: (sql) => real.prepare(sql), batch: (arr) => { if (arr.some((s) => /lummet_geo_overrides/.test(s._sql || ''))) geoReads++; else calls++; return real.batch(arr); } };
   const res = await home(env);
   assert.equal(res.status, 200);
   assert.ok(calls <= 3, `expected at most 3 batched round trips, saw ${calls}`);
+  assert.ok(geoReads <= 1, `the country rules are read in one round trip, saw ${geoReads}`);
 });
 
 test('transient database errors are retried per read: three failures in a row still give a 200', async () => {
@@ -98,7 +100,7 @@ test('transient database errors are retried per read: three failures in a row st
 test('a deterministic SQL error is not retried (no such table fails fast)', async () => {
   const env = createPublicEnv(); let seen = 0;
   const real = env.LUMMET_DB;
-  env.LUMMET_DB = { prepare: (sql) => real.prepare(sql), batch: () => { seen++; return Promise.reject(new Error('D1_ERROR: no such table: lummet_site_settings')); } };
+  env.LUMMET_DB = { prepare: (sql) => real.prepare(sql), batch: (arr) => { if (!arr.some((s) => /lummet_geo_overrides/.test(s._sql || ''))) seen++; return Promise.reject(new Error('D1_ERROR: no such table: lummet_site_settings')); } };
   const res = await quiet(() => home(env));
   assert.equal(res.status, 503);
   assert.equal(seen, 2, 'one attempt per render, two renders (router retry); the read itself is not retried');

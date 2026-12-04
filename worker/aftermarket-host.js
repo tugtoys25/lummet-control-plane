@@ -16,6 +16,8 @@
 
 import * as data from "./public-site/data.js";
 import { loadSite } from "./public-site/context.js";
+import { geoContext } from "./geo-snapshot.js";
+import { NO_GEO } from "./geo-site.js";
 import { normalizeDomain } from "./public-site/aftermarket-domains.js";
 import { isShellAssetPath } from "./perf/shell-bundle.js";
 
@@ -35,10 +37,10 @@ async function hostedRow(env, host) {
 }
 
 /** Where "the Lummet site" is: the configured public address, else the portal address. Never the domain itself. */
-async function lummetBase(env, url) {
+async function lummetBase(env, url, request) {
   const own = url.hostname.replace(/^www\./, "");
   const candidates = [];
-  try { candidates.push(new URL((await loadSite(env, url)).site.base_url).origin); } catch (_) { /* not configured */ }
+  try { candidates.push(new URL((await loadSite(env, url, { geo: request ? await geoContext(env, request) : NO_GEO })).site.base_url).origin); } catch (_) { /* not configured */ }
   try { candidates.push(new URL(env.PORTAL_BASE_URL).origin); } catch (_) { /* not configured */ }
   return candidates.find((o) => new URL(o).hostname.replace(/^www\./, "") !== own) || "";
 }
@@ -68,10 +70,10 @@ export async function hostedGate(request, env) {
   if (read && path === "/robots.txt") return { response: text("User-agent: *\nAllow: /\n", 200) };
   const own = path.replace(/\/+$/, "") === `/aftermarket/domains/${row.domain}`;
   if ((read && (path === "/" || own || path.startsWith("/static/") || path.startsWith("/brand-media/"))) || (method === "POST" && own)) {
-    return { base: await lummetBase(env, url) };
+    return { base: await lummetBase(env, url, request) };
   }
   if (read) {
-    const base = await lummetBase(env, url);
+    const base = await lummetBase(env, url, request);
     if (base) return { response: new Response(null, { status: 301, headers: { location: `${base}${path}${url.search}`, "cache-control": "no-store" } }) };
   }
   return { response: text("Not found", 404) };

@@ -9,6 +9,7 @@ import { xmlEscape } from "./format.js";
 import { pageCanonicalPath, trustMode, legalMode, LEGAL_SLUGS, approvedLegalPage } from "./pages.js";
 import { formPath, CONTACT_SALES_KEY } from "./forms.js";
 import { textResponse } from "./render.js";
+import { pageAllowed } from "../geo-site.js";
 
 const day = (v) => (v ? String(v).slice(0, 10) : "");
 
@@ -36,7 +37,7 @@ export async function sitemapXml(ctx) {
   for (const p of publications) urls.push({ loc: `${base}/insights/${p.slug}`, lastmod: day(p.updated_at || p.published_at) });
   if (partners.length) urls.push({ loc: `${base}/partners` });
   if ((await pricingRepo.listPricing(env)).length) urls.push({ loc: `${base}/pricing` });
-  for (const pg of pages) urls.push({ loc: `${base}${pageCanonicalPath(pg.slug)}`, lastmod: day(pg.updated_at) });
+  for (const pg of pages.filter((x) => pageAllowed(siteCtx.geo, x.slug))) urls.push({ loc: `${base}${pageCanonicalPath(pg.slug)}`, lastmod: day(pg.updated_at) });
   const trustLive = trustMode(env) === "on";
   for (const f of publishedForms) {
     if (f.form_key === CONTACT_SALES_KEY && !trustLive) continue;   // a trust route: listed only below, and only when live

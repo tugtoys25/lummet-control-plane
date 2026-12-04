@@ -13,6 +13,7 @@
 import * as repo from "./repositories/ad-slider.js";
 import * as media from "./platform-media.js";
 import { inspectFile, extensionOf } from "./image-inspect.js";
+import { parseCountryList, countryListError, formatCountryList, ruleOf, ruleAllows } from "./geo-rules.js";
 
 export const LIMITS = { maxSlides: 10, interval: [2, 30], speed: [200, 2000], duration: [2, 60] };
 export const CHOICES = {
@@ -24,7 +25,7 @@ export const CHOICES = {
 export const DEFAULTS = { autoplay: true, interval: 6, transition: "fade", speed: 600, pause_hover: true, loop: true, arrows: true, nav: "dots", progress: true, counter: false,
   swipe: true, keyboard: true, ratio: "3:1", mobile_ratio: "16:9", fit: "contain", overlay: "soft", ad_label: true, ad_text: "Ad", bg_tone: "light" };
 const SETTING_KEYS = Object.keys(DEFAULTS);
-export const SLIDE_FIELDS = ["key", "title", "subtitle", "badge", "image", "image_mobile", "alt", "url", "cta_label", "new_tab", "sponsored", "text_pos", "duration", "start_at", "end_at"];
+export const SLIDE_FIELDS = ["key", "title", "subtitle", "badge", "image", "image_mobile", "alt", "url", "cta_label", "new_tab", "sponsored", "text_pos", "duration", "start_at", "end_at", "geo_allow", "geo_deny"];
 
 const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const txt = (v, max) => String(v ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, max);
@@ -91,6 +92,14 @@ export function validateSlider(input) {
     if (o.end_at && !z) errors.push(`Slide ${n}: the end is not a valid date`);
     if (a && z && z < a) errors.push(`Slide ${n}: the end must be after the start`);
     out.start_at = a || ""; out.end_at = z || "";
+    // Countries (geo-aware site): bulk codes and groups such as @EU are expanded to explicit codes; a rule left empty is not stored.
+    for (const [k, label] of [["geo_allow", "Only show in"], ["geo_deny", "Never show in"]]) {
+      if (!o[k]) continue;
+      const bad = countryListError(label, o[k]);
+      if (bad) { errors.push(`Slide ${n}: ${bad}`); continue; }
+      const codes = parseCountryList(o[k]).codes;
+      if (codes.length) out[k] = formatCountryList(codes);
+    }
     slides.push(out);
   });
   return { ok: errors.length === 0, errors, settings: normalizeSettings(body.settings), slides };
@@ -103,8 +112,11 @@ const ratioCss = (r) => String(r).replace(":", " / ");
 const external = (u) => /^https?:\/\//i.test(u);
 
 /** The slides to show: the advertisement's own slides inside their window, or one made from its legacy fields. */
-export function slidesOf(ad, stored, now = Date.now()) {
-  if (stored && stored.length) return now === null ? stored : stored.filter((s) => inWindow(s, now)); // now === null: show every slide (editor preview)
+export function slidesOf(ad, stored, now = Date.now(), country = null) {
+  if (stored && stored.length) {
+    const live = now === null ? stored : stored.filter((s) => inWindow(s, now)); // now === null: show every slide (editor preview)
+    return country ? live.filter((s) => ruleAllows(ruleOf(s.geo_allow, s.geo_deny), country)) : live; // country: the geo-aware site hides a slide restricted for the visitor's country
+  }
   const image = pictureOf(ad?.image_url);
   return image ? [{ key: "main", image, url: linkOf(ad.link_url), alt: ad.alt_text || ad.name || "", sponsored: true, new_tab: true }] : [];
 }
@@ -137,8 +149,8 @@ function slideHtml(s, i, n, o) {
 }
 
 /** Complete markup of the slider. Returns "" when there is nothing to show. */
-export function renderAdSlider({ ad, slides, settings, now = Date.now(), preview = false, label = "", mode = "inline" }) {
-  const shown = slidesOf(ad, slides, now);
+export function renderAdSlider({ ad, slides, settings, now = Date.now(), preview = false, label = "", mode = "inline", country = null }) {
+  const shown = slidesOf(ad, slides, now, country);
   const bg = mode === "background";
   const cfg = normalizeSettings(settings);
   if (bg) Object.assign(cfg, { arrows: false, nav: "none", counter: false, progress: false, ad_label: false, swipe: false, keyboard: false, pause_hover: false, overlay: "none", fit: "cover" });

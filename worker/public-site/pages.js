@@ -17,6 +17,7 @@ import { API_V1_SCOPES, WEBHOOK_EVENT_TYPES, buildOpenApiSpec } from "./openapi.
 import { buildHead, breadcrumbLd, organizationLd, websiteLd, absoluteUrl } from "./seo.js";
 import { buildHome } from "./home.js";
 import { headerBg } from "./backgrounds.js";
+import { pageAllowed } from "../geo-site.js";
 import { stripTags, truncate, safeUrl, readingMinutes } from "./format.js";
 
 const UPDATES_PER_PAGE = 10;
@@ -320,6 +321,7 @@ export async function authorPage(ctx, { slug }) {
 export async function cmsPage(ctx, { slug }) {
   const row = await data.getPage(ctx.env, slug);
   if (!row) return null;
+  if (!pageAllowed(ctx.siteCtx.geo, slug)) return null; // geo-aware: restricted for this visitor's country = the router answers 404
   const { site, settings, ui } = ctx.siteCtx;
   const path = pageCanonicalPath(slug);
   const contentHtml = sanitizeHtml(row.content || "");

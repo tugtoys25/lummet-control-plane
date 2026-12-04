@@ -28,6 +28,12 @@ import { sitemapXml, robotsTxt } from "./sitemap.js";
 import { getCurrentAdmin } from "../auth.js";
 import { hasPermission } from "../rbac.js";
 import { textResponse, PAGE_CACHE_CONTROL } from "./render.js";
+import { geoContext } from "../geo-snapshot.js";
+import { NO_GEO } from "../geo-site.js";
+
+// With country rules a page depends on the visitor, so no shared cache may hold it. The edge copy kept by this router
+// (Cache API, keyed by country bucket) and the in-isolate memory are the only shared copies.
+const GEO_CONTROL = "private, max-age=30";
 
 function matchPath(pattern, path) {
   const a = pattern.split("/").filter(Boolean);
@@ -125,9 +131,9 @@ function unavailable(env, err, request) {
   return res;
 }
 
-async function notFoundFor({ env, request, url, execCtx }) {
+async function notFoundFor({ env, request, url, execCtx, geo = NO_GEO }) {
   try {
-    const siteCtx = await loadSite(env, url);
+    const siteCtx = await loadSite(env, url, { geo });
     return await pages.notFoundPage({ env, request, url, siteCtx, execCtx });
   } catch (err) {
     return unavailable(env, err, request);
@@ -152,9 +158,12 @@ async function serveStatic(request, env) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
-function cacheKeyFor(url) {
-  // Only the query parameters that change the rendered page are part of the key.
+function cacheKeyFor(url, bucket = "", version = "") {
+  // Only the query parameters that change the rendered page are part of the key. With country rules the visitor's bucket is too
+  // (only countries some rule mentions, plus one "other"): a copy cached for one country is never served to another. No rules = no bucket = the old key.
   const key = new URL(url.origin + url.pathname);
+  if (bucket) key.searchParams.set("geo", bucket);
+  if (bucket && version) key.searchParams.set("gv", version); // fingerprint of the rules: a changed rule can never meet a copy rendered under the old ones
   for (const name of ["page", "type", "domain"]) {
     if (url.searchParams.has(name)) key.searchParams.set(name, url.searchParams.get(name));
   }
@@ -227,20 +236,20 @@ function lastGoodFor(env) {
 }
 
 /** A cached or remembered copy, as sent to the visitor: normal page cache policy, internal stamp removed. */
-function outbound(source, method, state) {
+function outbound(source, method, state, geoActive = false) {
   const headers = new Headers(source.headers);
   headers.delete("x-lm-rendered-at");
-  headers.set("cache-control", state === "fresh" ? PAGE_CACHE_CONTROL : "public, max-age=5");
+  headers.set("cache-control", geoActive ? GEO_CONTROL : state === "fresh" ? PAGE_CACHE_CONTROL : "public, max-age=5");
   if (state !== "fresh") headers.set("x-lm-cache", state);
   const body = method === "HEAD" ? null : source.body;
   return new Response(body, { status: source.status, statusText: source.statusText, headers });
 }
 
-function memoryHit(memory, memKey, method) {
+function memoryHit(memory, memKey, method, geoActive = false) {
   const m = memory && memory.get(memKey);
   if (!m || Date.now() - m.at > KEEP_MS) return null;
   const headers = new Headers(m.headers);
-  headers.set("cache-control", "public, max-age=5");
+  headers.set("cache-control", geoActive ? GEO_CONTROL : "public, max-age=5");
   headers.set("x-lm-cache", "stale-if-error-memory");
   return new Response(method === "HEAD" ? null : m.body, { status: 200, headers });
 }
@@ -265,11 +274,11 @@ async function remember({ cache, key, memory, memKey, response, execCtx }) {
 }
 
 // One render with a pause and a second go; never throws. Each database read inside it has already been retried on its own.
-async function renderWithRetry({ env, request, url, execCtx, path }) {
+async function renderWithRetry({ env, request, url, execCtx, path, geo = NO_GEO }) {
   let lastErr;
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
-      const siteCtx = await loadSite(env, url);
+      const siteCtx = await loadSite(env, url, { geo });
       const response = await resolve({ env, request, url, siteCtx, execCtx });
       return { response: response || null, error: null };
     } catch (err) {
@@ -296,11 +305,11 @@ async function previewHome({ env, request, url, execCtx, method }) {
 }
 
 const refreshing = new Set();
-async function refresh({ env, request, url, execCtx, cache, key, memory, memKey }) {
+async function refresh({ env, request, url, execCtx, cache, key, memory, memKey, geo = NO_GEO }) {
   if (refreshing.has(memKey)) return; // one background render per page per isolate
   refreshing.add(memKey);
   try {
-    const rendered = await renderWithRetry({ env, request, url, execCtx, path: url.pathname });
+    const rendered = await renderWithRetry({ env, request, url, execCtx, path: url.pathname, geo });
     if (rendered.response && rendered.response.status === 200) await remember({ cache, key, memory, memKey, response: rendered.response, execCtx });
   } finally {
     refreshing.delete(memKey);
@@ -322,14 +331,15 @@ export async function handlePublicRoute({ request, env, ctx: execCtx }) {
     const route = FORM_POST_ROUTES.map(([pattern, handler]) => [matchPath(pattern, path), handler]).find(([params]) => params);
     if (!route) return null;
     let response;
+    const geo = await geoContext(env, request);
     try {
-      const siteCtx = await loadSite(env, url);
+      const siteCtx = await loadSite(env, url, { geo });
       response = await route[1]({ env, request, url, siteCtx, execCtx }, route[0]);
     } catch (err) {
       console.error("public-site form submit failed:", err?.message || err);
       return unavailable(env, err, request);
     }
-    return response || (await notFoundFor({ env, request, url, execCtx }));
+    return response || (await notFoundFor({ env, request, url, execCtx, geo }));
   }
 
   if (!isPublicPath(path)) return null;
@@ -345,9 +355,12 @@ export async function handlePublicRoute({ request, env, ctx: execCtx }) {
   // A page showing "sent" state, or anything carrying form state, is never shared.
   // Legal pages and the OpenAPI document depend on rollout flags and recorded approvals, so they are never shared-cached.
   const uncachedPath = path === "/legal" || path.startsWith("/legal/") || path === "/openapi.json" || path.startsWith("/aftermarket/sell-your-domain");
-  const cache = typeof caches !== "undefined" && !url.searchParams.has("sent") && !uncachedPath ? caches.default : null;
-  const key = cacheKeyFor(url);
-  const shareable = !url.searchParams.has("sent") && !uncachedPath;
+  // Country rules (migration 0121): read once (kept ~30 s per isolate). If they cannot be read at all, the page is rendered without
+  // them and is NOT stored anywhere (it might show a restricted element), and is not shared-cached either.
+  const geo = await geoContext(env, request);
+  const cache = typeof caches !== "undefined" && !url.searchParams.has("sent") && !uncachedPath && geo.reliable ? caches.default : null;
+  const key = cacheKeyFor(url, geo.bucket, geo.version);
+  const shareable = !url.searchParams.has("sent") && !uncachedPath && geo.reliable;
   const memory = shareable ? lastGoodFor(env) : null;
   const memKey = key.url;
 
@@ -360,10 +373,10 @@ export async function handlePublicRoute({ request, env, ctx: execCtx }) {
       const hit = await cache.match(key);
       if (hit) {
         const age = Date.now() - Number(hit.headers.get("x-lm-rendered-at") || 0);
-        if (age < FRESH_MS) return outbound(hit, method, "fresh");
+        if (age < FRESH_MS) return outbound(hit, method, "fresh", geo.active);
         if (age < SWR_MS) {
-          if (execCtx?.waitUntil) execCtx.waitUntil(refresh({ env, request, url, execCtx, cache, key, memory, memKey }));
-          return outbound(hit, method, "stale-revalidating");
+          if (execCtx?.waitUntil) execCtx.waitUntil(refresh({ env, request, url, execCtx, cache, key, memory, memKey, geo }));
+          return outbound(hit, method, "stale-revalidating", geo.active);
         }
         stale = hit;
       }
@@ -372,10 +385,10 @@ export async function handlePublicRoute({ request, env, ctx: execCtx }) {
     }
   }
 
-  const rendered = await renderWithRetry({ env, request, url, execCtx, path });
+  const rendered = await renderWithRetry({ env, request, url, execCtx, path, geo });
   if (rendered.error) {
     // The render failed even after the per-read retries. Prefer ANY previously rendered copy over an error page.
-    const fallback = stale ? outbound(stale, method, "stale-if-error") : memoryHit(memory, memKey, method);
+    const fallback = stale ? outbound(stale, method, "stale-if-error", geo.active) : memoryHit(memory, memKey, method, geo.active);
     if (fallback) {
       console.error(`public-site serving a stale copy of ${path}:`, rendered.error?.message || rendered.error);
       return fallback;
@@ -386,5 +399,12 @@ export async function handlePublicRoute({ request, env, ctx: execCtx }) {
   if (!response) return null;
 
   if (response.status === 200 && shareable) await remember({ cache, key, memory, memKey, response, execCtx });
-  return method === "HEAD" ? new Response(null, response) : response;
+  // A page that depends on the visitor's country (or was rendered without rules we could not read) must not be held by a shared cache.
+  let out = response;
+  if (geo.active || !geo.reliable) {
+    const headers = new Headers(response.headers);
+    headers.set("cache-control", geo.reliable ? GEO_CONTROL : "private, no-store");
+    out = new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  }
+  return method === "HEAD" ? new Response(null, out) : out;
 }

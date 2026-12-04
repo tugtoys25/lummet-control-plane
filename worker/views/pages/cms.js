@@ -19,6 +19,7 @@ import {
   SITE_SETTING_KEYS
 } from "../../cms.js";
 import { getCmsResourceConfig } from "../../cms-resources.js";
+import { ruleOf, describeRule, GROUPS } from "../../geo-rules.js";
 import { nonceToken } from "../../csp.js";
 import * as publicSiteRepo from "../../repositories/public-site.js";
 import * as marketImages from "../../aftermarket-images.js";
@@ -26,6 +27,7 @@ import { adSliderPanel } from "./ad-slider-panel.js";
 import { adSlotsPanel, sectionBannersPanel, pageBannersPanel } from "./banner-slots-panels.js";
 import { hasPageBanners } from "../../banner-slots.js";
 import { railItemsPanel, sectionRailPanel } from "./rail-panels.js";
+import { geoOverrideLinksPanel, geoCheckForm } from "./geo-panels.js";
 
 // The two lists whose items can carry images (uploaded here by staff, or by the seller in the portal).
 const IMAGE_KINDS = { listings: "listing", aftermarket_domains: "domain" };
@@ -100,6 +102,7 @@ export async function renderCmsList(env, admin, resourceKey, flash) {
     <h1>${escapeHtml(config.label)}</h1>
     <p class="subtitle">Lummet Site · ${escapeHtml(config.label)} — content shown on lummet.com itself.</p>
     ${flashHtml(flash)}
+    ${resourceKey === "geo_overrides" ? geoCheckForm() : ""}
     <div class="card">
       ${config.supportsCreate === false ? "" : `<div style="display:flex;justify-content:flex-end;margin-bottom:12px;">
         <a class="btn btn-primary" href="/cms/${resourceKey}/new">+ New ${escapeHtml(config.label.replace(/s$/, ""))}</a>
@@ -164,6 +167,12 @@ function renderField(field, value, options) {
     return renderRichTextField(field, val || "");
   }
 
+  if (field.type === "countries") {
+    // Bulk country codes: commas, spaces or new lines; groups such as @EU are expanded when saved.
+    return `<label>${escapeHtml(field.label)}${field.hint ? ` <span style="color:var(--text-dim);font-weight:400;">— ${escapeHtml(field.hint)}</span>` : ""}</label>
+      <textarea name="${field.name}" rows="2" placeholder="DE, AT, @EU" spellcheck="false" autocapitalize="characters">${escapeHtml(String(val).split(",").join(", "))}</textarea>`;
+  }
+
   if (field.type === "select") {
     const current = val === "" && field.default !== undefined ? String(field.default) : String(val);
     const opts = (field.options || [])
@@ -210,9 +219,13 @@ export async function renderCmsForm(env, admin, resourceKey, id, formError, flas
   const optionsByField = {};
   for (const f of optionFields) optionsByField[f.name] = await loadOptionsFor(env, f);
 
+  // Fields that belong to one target (a geo override's hero / bar / footer text) show only for that target; a locked field (the target)
+  // is shown as text after creation and sent along as a hidden value (the server keeps the stored one).
   const fieldsHtml = config.fields
-    .filter((f) => !f.hidden)
-    .map((f) => `<div class="form-group">${renderField(f, record[f.name], optionsByField[f.name])}</div>`)
+    .filter((f) => !f.hidden && (!f.forTargets || (record.target && f.forTargets.includes(record.target))))
+    .map((f) => (f.lockAfterCreate && id
+      ? `<div class="form-group">${renderField({ ...f, readOnly: true, type: "text" }, (f.optionLabels && f.optionLabels[record[f.name]]) || record[f.name], undefined)}<input type="hidden" name="${f.name}" value="${escapeHtml(String(record[f.name] ?? ""))}" /></div>`
+      : `<div class="form-group">${renderField(f, record[f.name], optionsByField[f.name])}</div>`))
     .join("");
 
   const body = `
@@ -227,6 +240,8 @@ export async function renderCmsForm(env, admin, resourceKey, id, formError, flas
         <a class="btn btn-secondary" href="/cms/${resourceKey}">Cancel</a>
       </div>
     </form>
+    ${id && resourceKey === "geo_overrides" ? await geoOverrideLinksPanel(env, record) : ""}
+    ${!id && resourceKey === "geo_overrides" ? `<p class="muted">Save first (name, what it replaces and the countries), then open it to fill in the replacement content.</p>` : ""}
     ${id && resourceKey === "advertisements" ? await adSliderPanel(env, record) : ""}
     ${id && resourceKey === "advertisements" ? await adSlotsPanel(env, record) : ""}
     ${id && resourceKey === "homepage_sections" ? await sectionBannersPanel(env, record) : ""}
@@ -283,6 +298,10 @@ const SETTING_LABELS = {
   hero_cta_primary_href: "Primary CTA link",
   hero_cta_secondary_label: "Secondary CTA label",
   hero_cta_secondary_href: "Secondary CTA link",
+  hero_geo_allow: "Hero: only show in these countries",
+  hero_geo_deny: "Hero: never show in these countries",
+  announce_geo_allow: "Announcement bar: only show in these countries",
+  announce_geo_deny: "Announcement bar: never show in these countries",
   announce_text: "Announcement bar text",
   announce_link_text: "Announcement bar link label",
   announce_url: "Announcement bar link URL",
@@ -305,8 +324,27 @@ const SETTING_HINTS = {
   page_header_background: "Colour behind the title on inner pages (brands, updates, insights, partners, pricing, forms) and on pages left on Default. Soft grey is the original look.",
   hero_background: "Colour behind the big title on the homepage. Default keeps the original look. Soft, Blue and Dark match the section bands; Indigo, Teal and Plum are hero-only. Text and buttons switch to light automatically on dark colours.",
   announce_text: "Solid blue bar above the header on every public page. Leave blank to hide it.",
-  announce_url: "Optional. Shown as a link after the text when the link label is also filled in."
+  announce_url: "Optional. Shown as a link after the text when the link label is also filled in.",
+  hero_geo_allow: "Blank = everyone. Only visitors from these countries see the hero. Two-letter codes or groups, in bulk (commas, spaces or new lines).",
+  hero_geo_deny: "Always wins. With the box above blank this means “everyone except these”. To show different hero text to some countries instead of hiding it, use Geo overrides.",
+  announce_geo_allow: "Blank = everyone. Only visitors from these countries see the bar above the header. Two-letter codes or groups, in bulk.",
+  announce_geo_deny: "Always wins. With the box above blank this means “everyone except these”. To show a different bar to some countries instead of hiding it, use Geo overrides."
 };
+
+/** Country rule boxes of the hero and the bar above the header: same behaviour as the other country boxes, with a hint, examples, the
+ *  list of groups and a plain-words summary of what the saved rule does today. */
+const GEO_RULE_KEYS = new Set(["hero_geo_allow", "hero_geo_deny", "announce_geo_allow", "announce_geo_deny"]);
+export const geoGroupsLegend = () => `Groups: ${Object.keys(GROUPS).map((g) => `@${g}`).join(" ")}. Use XX for visitors whose country is unknown.`;
+export function geoRuleField(key, settings) {
+  const prefix = key.startsWith("hero") ? "hero" : "announce";
+  const isDeny = key.endsWith("_deny");
+  const now = describeRule(ruleOf(settings[`${prefix}_geo_allow`], settings[`${prefix}_geo_deny`]));
+  return `<div class="form-group">
+    <label for="${key}">${escapeHtml(SETTING_LABELS[key] || key)} <span style="color:var(--text-dim);font-weight:400;">— ${escapeHtml(SETTING_HINTS[key] || "")}</span></label>
+    <textarea id="${key}" name="${key}" rows="2" placeholder="${isDeny ? "RU, @GCC" : "DE, AT, @DACH"}" spellcheck="false" autocapitalize="characters" aria-describedby="${key}_help">${escapeHtml(String(settings[key] || "").split(",").filter(Boolean).join(", "))}</textarea>
+    <small id="${key}_help" style="display:block;color:var(--text-dim);margin-top:4px;">${isDeny ? `Saved rule today: <strong>${escapeHtml(now)}</strong>. ` : ""}${escapeHtml(geoGroupsLegend())}${isDeny ? ` <a href="/cms/geo-check">Check a country</a> · <a href="/cms/geo_overrides">Geo overrides</a>` : ""}</small>
+  </div>`;
+}
 
 const BAND_LABELS = { default: "White (no band)", soft: "Soft grey", blue: "Blue band", dark: "Dark band", indigo: "Indigo", teal: "Teal", plum: "Plum" };
 const HERO_LABELS = { ...BAND_LABELS, default: "Default (original look)" };
@@ -358,9 +396,11 @@ export async function renderSiteSettingsPage(env, admin, flash) {
       <h3>Homepage copy</h3>
       ${SITE_SETTING_KEYS.filter((k) => !["site_name", "logo_url", "accent_color", "accent_color_secondary", "section_background", "page_header_background", "hero_background"].includes(k))
         .map((key) => {
+          if (GEO_RULE_KEYS.has(key)) return geoRuleField(key, settings);
           const isLong = ["hero_subtitle", "footer_text", "footer_note", "site_description", "brands_intro", "updates_intro", "insights_intro", "partners_intro"].includes(key);
+          const hint = SETTING_HINTS[key];
           return `<div class="form-group">
-            <label>${escapeHtml(SETTING_LABELS[key] || key)}</label>
+            <label>${escapeHtml(SETTING_LABELS[key] || key)}${hint ? ` <span style="color:var(--text-dim);font-weight:400;">— ${escapeHtml(hint)}</span>` : ""}</label>
             ${isLong
               ? `<textarea name="${key}" rows="3">${escapeHtml(settings[key] || "")}</textarea>`
               : `<input type="text" name="${key}" value="${escapeHtml(settings[key] || "")}" />`}

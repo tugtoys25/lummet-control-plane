@@ -26,7 +26,8 @@ export const CMS_RESOURCES = {
     listColumns: [
       { key: "title", label: "Title" },
       { key: "slug", label: "Slug" },
-      { key: "status", label: "Status" }
+      { key: "status", label: "Status" },
+      { key: "usage", label: "Banners" }
     ],
     orderBy: "title",
     fields: [
@@ -49,7 +50,8 @@ export const CMS_RESOURCES = {
     listColumns: [
       { key: "name", label: "Name" },
       { key: "slug", label: "Slug" },
-      { key: "title", label: "Title" }
+      { key: "title", label: "Title" },
+      { key: "usage", label: "Banners" }
     ],
     orderBy: "name",
     fields: [
@@ -68,7 +70,8 @@ export const CMS_RESOURCES = {
     listColumns: [
       { key: "name", label: "Name" },
       { key: "slug", label: "Slug" },
-      { key: "status", label: "Status" }
+      { key: "status", label: "Status" },
+      { key: "usage", label: "Banners" }
     ],
     orderBy: "sort_order, name",
     fields: [
@@ -117,7 +120,8 @@ export const CMS_RESOURCES = {
     listColumns: [
       { key: "title", label: "Title" },
       { key: "status", label: "Status" },
-      { key: "published_at", label: "Published at" }
+      { key: "published_at", label: "Published at" },
+      { key: "usage", label: "Banners" }
     ],
     orderBy: "created_at DESC",
     fields: [
@@ -141,7 +145,8 @@ export const CMS_RESOURCES = {
     listColumns: [
       { key: "title", label: "Title" },
       { key: "publication_type", label: "Type" },
-      { key: "status", label: "Status" }
+      { key: "status", label: "Status" },
+      { key: "usage", label: "Banners" }
     ],
     orderBy: "created_at DESC",
     fields: [
@@ -168,7 +173,8 @@ export const CMS_RESOURCES = {
     listColumns: [
       { key: "name", label: "Name" },
       { key: "placement", label: "Placement" },
-      { key: "status", label: "Status" }
+      { key: "status", label: "Status" },
+      { key: "usage", label: "Shown at" }
     ],
     orderBy: "sort_order, name",
     fields: [
@@ -190,7 +196,8 @@ export const CMS_RESOURCES = {
     listColumns: [
       { key: "title", label: "Title" },
       { key: "layout", label: "Layout" },
-      { key: "status", label: "Status" }
+      { key: "status", label: "Status" },
+      { key: "usage", label: "Rail / banners" }
     ],
     orderBy: "sort_order, title",
     fields: [
@@ -221,7 +228,8 @@ export const CMS_RESOURCES = {
     listColumns: [
       { key: "title", label: "Title" },
       { key: "panel_width", label: "Panel width" },
-      { key: "status", label: "Status" }
+      { key: "status", label: "Status" },
+      { key: "usage", label: "Sections" }
     ],
     orderBy: "sort_order, title",
     beforeSave: "rail",

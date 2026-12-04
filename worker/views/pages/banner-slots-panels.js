@@ -6,7 +6,7 @@ import { nonceToken } from "../../csp.js";
 import { AD_SLOTS_CLIENT, SECTION_BANNERS_CLIENT } from "./banner-slots-client.js";
 import { PANEL_STYLE } from "./ad-slider-panel.js";
 import * as repo from "../../repositories/banner-slots.js";
-import { LOCATIONS, SCOPES, WIDTHS } from "../../banner-slots.js";
+import { LOCATIONS, SCOPES, WIDTHS, PAGE_LOCATION_LABELS, pagePathFor } from "../../banner-slots.js";
 
 const json = (v) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 const MISSING = (what) => `<section class="card adx"><h2>${what}</h2><p class="hint">The banner placement tables are missing. Run the latest database migration (0114_banner_slots), then reload this page.</p></section>`;
@@ -39,6 +39,26 @@ export async function sectionBannersPanel(env, section, { postBase = "/cms/homep
   <div id="sectionBannersStatus" role="status" hidden></div>
   <div id="sectionBannersGrid" class="adx-grid"></div>
   <div class="adx-actions"><button type="button" class="btn btn-primary" id="sectionBannersSave">Save banners for this ${noun}</button></div>
+  <script type="application/json" id="sectionBannersData">${json(data)}</script>
+  <style>${PANEL_STYLE}</style>
+  <script nonce="${nonceToken()}">${SECTION_BANNERS_CLIENT}</script>
+</section>`;
+}
+
+/** "Banners on this page" on the editor of a page, insight, update, brand or author: banner above the header, below it, above the footer, for exactly this page. */
+export async function pageBannersPanel(env, resourceKey, record) {
+  const path = pagePathFor(resourceKey, record.slug);
+  if (!record.id || !path) return `<section class="card adx"><h2>Banners on this page</h2><p class="hint">Save the page with a slug first, then come back to place banners on it.</p></section>`;
+  let picks, banners;
+  try { [picks, banners] = await Promise.all([repo.slotsOfPath(env, path), repo.bannerChoices(env)]); } catch (_) { return MISSING("Banners on this page"); }
+  const places = Object.entries(PAGE_LOCATION_LABELS);
+  const data = { sectionId: record.id, sectionKey: path, label: record.slug, picks, banners, postBase: `/cms/${resourceKey}`, places };
+  return `<section class="card adx" aria-labelledby="pbTitle">
+  <h2 id="pbTitle">Banners on this page</h2>
+  <p class="hint">Pick a banner you already made, or create a new one, to show on <strong>${escapeHtml(path)}</strong> only. The same banner can be used on many pages. Banners are managed under Content &rarr; Advertisements; only active banners are shown. To show a banner on every page of one kind (all insights, for example) use that banner's own &ldquo;Where it shows&rdquo; card. The banners follow the page if its slug changes.</p>
+  <div id="sectionBannersStatus" role="status" hidden></div>
+  <div id="sectionBannersGrid" class="adx-grid"></div>
+  <div class="adx-actions"><button type="button" class="btn btn-primary" id="sectionBannersSave">Save banners for this page</button></div>
   <script type="application/json" id="sectionBannersData">${json(data)}</script>
   <style>${PANEL_STYLE}</style>
   <script nonce="${nonceToken()}">${SECTION_BANNERS_CLIENT}</script>

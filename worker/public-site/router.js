@@ -25,6 +25,8 @@ import * as forms from "./forms.js";
 import * as aftermarket from "./aftermarket.js";
 import * as listings from "./aftermarket-listings.js";
 import { sitemapXml, robotsTxt } from "./sitemap.js";
+import { getCurrentAdmin } from "../auth.js";
+import { hasPermission } from "../rbac.js";
 import { textResponse, PAGE_CACHE_CONTROL } from "./render.js";
 
 function matchPath(pattern, path) {
@@ -279,6 +281,20 @@ async function renderWithRetry({ env, request, url, execCtx, path }) {
   return { response: null, error: lastErr };
 }
 
+async function previewHome({ env, request, url, execCtx, method }) {
+  const id = Number(url.searchParams.get("preview_rail"));
+  let allowed = false;
+  if (Number.isInteger(id) && id > 0) {
+    try { const admin = await getCurrentAdmin(request, env); allowed = Boolean(admin) && await hasPermission(env, admin, "cms", "homepage_rails", "read"); } catch { allowed = false; }
+  }
+  if (!allowed) return new Response(null, { status: 302, headers: { location: "/", "cache-control": "no-store" } });
+  const siteCtx = await loadSite(env, url);
+  const response = await pages.homePage({ env, request, url, siteCtx, execCtx, previewRailId: id });
+  const headers = new Headers(response.headers);
+  headers.set("cache-control", "private, no-store"); headers.set("x-robots-tag", "noindex, nofollow");
+  return new Response(method === "HEAD" ? null : response.body, { status: response.status, headers });
+}
+
 const refreshing = new Set();
 async function refresh({ env, request, url, execCtx, cache, key, memory, memKey }) {
   if (refreshing.has(memKey)) return; // one background render per page per isolate
@@ -318,6 +334,10 @@ export async function handlePublicRoute({ request, env, ctx: execCtx }) {
 
   if (!isPublicPath(path)) return null;
   if (path.startsWith("/static/")) return serveStatic(request, env);
+
+  // Staff-only preview of one draft homepage rail: /?preview_rail=<id>. Never shared, never cached, never indexed; visitors (and
+  // anyone not signed in as staff with access to rails) are sent to the normal homepage.
+  if (path === "/" && method !== "POST" && url.searchParams.has("preview_rail")) return previewHome({ env, request, url, execCtx, method });
 
   // "/" is the public homepage for everyone, signed in or not. The staff
   // dashboard lives at /dashboard.

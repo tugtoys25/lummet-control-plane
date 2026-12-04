@@ -3,10 +3,10 @@ const db = (env) => env.LUMMET_DB;
 
 /** Published rails with their sections' keys in order: [{ id, rail_key, title, ..., keys: [...] }], rails by sort order.
  *  One statement (one round trip): the homepage starts it alongside its other reads, so it adds no waiting. */
-export async function loadPublishedRails(env) {
+export async function loadPublishedRails(env, { includeId = 0 } = {}) {
   const { results } = await db(env).prepare(`SELECT r.id, r.rail_key, r.title, r.subtitle, r.panel_width, r.show_arrows, r.show_chips, r.position, r.sort_order, i.section_key
     FROM lummet_homepage_rails r LEFT JOIN lummet_homepage_rail_items i ON i.rail_id = r.id
-    WHERE r.status = 'published' ORDER BY r.sort_order, r.id, i.position, i.section_key`).all();
+    WHERE r.status = 'published' OR r.id = ? ORDER BY r.sort_order, r.id, i.position, i.section_key`).bind(Number(includeId) || 0).all(); // includeId: staff preview of one draft rail
   const rails = new Map();
   for (const row of results || []) {
     const { section_key, ...rail } = row;
@@ -86,4 +86,20 @@ export async function purgeRail(env, railId, railKey) {
 }
 export async function purgeSectionFromRails(env, sectionKey) {
   await db(env).prepare("DELETE FROM lummet_homepage_rail_items WHERE section_key = ?").bind(sectionKey).run();
+}
+
+// ---- usage, for the staff lists ---------------------------------------------------------------------------------------------------
+/** Map<section key, rail title> */
+export async function railTitlesBySection(env) {
+  const { results } = await db(env).prepare("SELECT i.section_key, r.title, r.status FROM lummet_homepage_rail_items i JOIN lummet_homepage_rails r ON r.id = i.rail_id").all();
+  return new Map((results || []).map((r) => [r.section_key, r.status === "published" ? r.title : `${r.title} (draft)`]));
+}
+/** Map<rail id, number of sections> */
+export async function sectionCountPerRail(env) {
+  const { results } = await db(env).prepare("SELECT rail_id, COUNT(*) AS n FROM lummet_homepage_rail_items GROUP BY rail_id").all();
+  return new Map((results || []).map((r) => [r.rail_id, r.n]));
+}
+export async function railKeysById(env) {
+  const { results } = await db(env).prepare("SELECT id, rail_key FROM lummet_homepage_rails").all();
+  return new Map((results || []).map((r) => [r.id, r.rail_key]));
 }

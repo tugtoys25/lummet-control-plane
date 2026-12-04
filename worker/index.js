@@ -60,6 +60,7 @@ import * as adSlider from "./ad-slider.js";
 import * as adSliderRepo from "./repositories/ad-slider.js";
 import * as slotsRepo from "./repositories/banner-slots.js";
 import * as bannerSlots from "./banner-slots.js";
+import { hasPageBanners, pagePathFor } from "./banner-slots.js";
 import * as railsRepo from "./repositories/home-rails.js";
 import { validateRailItems } from "./home-rails.js";
 import * as requestErrorsRepo from "./repositories/request-errors.js";
@@ -305,6 +306,7 @@ import { handleChatMessage, listConversations, getOwnedConversation, getMessages
 import { confirmPendingOperation } from "./ai/confirm.js";
 import { runHealthChecks, pruneOldAuditLogs } from "./cron.js";
 import { getCmsResourceConfig } from "./cms-resources.js";
+import { getCmsRecord } from "./cms.js";
 import {
   renderCmsList,
   renderCmsForm,
@@ -5955,7 +5957,29 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
         const railBanners = method === "POST" ? matchPath("/cms/homepage_rails/:id/banners", path) : null;
         const railItems = method === "POST" ? matchPath("/cms/homepage_rails/:id/items", path) : null;
         const sectionRail = method === "POST" ? matchPath("/cms/homepage_sections/:id/rail", path) : null;
+        const pageBannersM = method === "POST" ? matchPath("/cms/:resource/:id/banners", path) : null;
+        const pageBanners = pageBannersM && hasPageBanners(pageBannersM.resource) ? pageBannersM : null;
         const quick = method === "POST" && path === "/cms/advertisements/quick";
+        if (pageBanners) {
+          const guard = await requirePermission("cms", pageBanners.resource, "update");
+          if (guard) return guard;
+          let body = null;
+          try { const text = await request.text(); body = text.length <= 5000 ? JSON.parse(text) : null; } catch (_) { body = null; }
+          const found = /^\d+$/.test(pageBanners.id) ? await getCmsRecord(env, pageBanners.resource, Number(pageBanners.id)) : null;
+          const pagePath = found?.ok ? pagePathFor(pageBanners.resource, found.data?.slug ?? found.record?.slug) : "";
+          if (!pagePath) return json({ success: false, error: "not_found" }, 404);
+          const picks = {}; const wanted = [];
+          for (const loc of slotsRepo.PAGE_LOCATIONS) {
+            const v = body?.[loc]; if (v === null || v === undefined || v === "") { picks[loc] = null; continue; }
+            if (!Number.isInteger(v) || v < 1) return json({ success: false, errors: ["Choose a banner from the list."] }, 422);
+            picks[loc] = v; wanted.push(v);
+          }
+          const known = await slotsRepo.adIdsThatExist(env, wanted);
+          if (wanted.some((id) => !known.has(id))) return json({ success: false, errors: ["One of the banners no longer exists. Reload the page."] }, 422);
+          await slotsRepo.setPathSlots(env, pagePath, picks);
+          await logAudit(env, { adminId: admin.id, tenantId: null, endpoint: path, method, resource: "lummet_banner_slots", resourceId: pagePath, action: "update", success: true, statusCode: 200, requestId, ipHash });
+          return json({ success: true });
+        }
         if (railItems || sectionRail) {
           const guard = railItems ? await requirePermission("cms", "homepage_rails", "update") : await requirePermission("cms", "homepage_sections", "update");
           if (guard) return guard;

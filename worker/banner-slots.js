@@ -13,6 +13,7 @@
 
 import * as repo from "./repositories/banner-slots.js";
 import { renderAdSlider, slidesOf, normalizeSettings } from "./ad-slider.js";
+import { PAGE_ALIASES } from "./public-site/links.js";
 
 export const LOCATIONS = {
   above_header: "Above the header (very top of the page)",
@@ -121,4 +122,20 @@ export function decorateSections(sections, banners) {
     return s.panels ? { ...out, panels: s.panels.map(one) } : out;
   };
   return (sections || []).map(one);
+}
+
+// ---- banners set from a page's own editor (pages, insights, updates, brands, authors) ----------------------------------------------
+export const PAGE_LOCATION_LABELS = { above_header: "Above the header (very top of the page)", below_header: "Below the header", above_footer: "Above the footer (end of the page content)" };
+const PAGE_PATHS = {
+  pages: (slug) => (PAGE_ALIASES.has(slug) ? `/${slug}` : `/p/${slug}`),
+  publications: (slug) => `/insights/${slug}`,
+  updates: (slug) => `/updates/${slug}`,
+  brands: (slug) => `/brands/${slug}`,
+  authors: (slug) => `/authors/${slug}`
+};
+export const hasPageBanners = (resourceKey) => Object.hasOwn(PAGE_PATHS, resourceKey);
+/** The public path of a CMS record ("" when it has none yet). The editor's banners are slots for exactly this path. */
+export function pagePathFor(resourceKey, slug) {
+  const s = String(slug ?? "");
+  return hasPageBanners(resourceKey) && /^[A-Za-z0-9][A-Za-z0-9_.~-]{0,120}$/.test(s) ? PAGE_PATHS[resourceKey](s) : "";
 }

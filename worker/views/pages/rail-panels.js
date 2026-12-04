@@ -15,11 +15,11 @@ export async function railItemsPanel(env, rail) {
   const data = { railId: rail.id, railStatus: rail.status, items, sections: sections.map((s) => ({ key: s.section_key, title: s.title, kind: s.kind, status: s.status, rail_id: s.rail_id || null, rail_title: s.rail_title || "" })) };
   return `<section class="card adx" aria-labelledby="riTitle">
   <h2 id="riTitle">Sections in this rail</h2>
-  <p class="hint">Choose which homepage sections sit side by side in this horizontal strip and in what order (the first one is the first panel). Nothing on the homepage changes until this rail is <strong>published</strong>. A section is in at most one rail; choosing one from another rail moves it here. Sections that are not shown on the homepage (unpublished, or with nothing to show) are simply left out of the strip. Panels in a strip share one height, so sections of a similar length look best side by side.</p>
+  <p class="hint">Choose which homepage sections sit side by side in this horizontal strip and in what order (the first one is the first panel). Nothing on the homepage changes until this rail is <strong>published</strong>; use <em>Preview on the homepage</em> to see it first (saved changes only; visitors never see a preview). A section is in at most one rail; choosing one from another rail moves it here. Sections that are not shown on the homepage (unpublished, or with nothing to show) are simply left out of the strip. Panels in a strip share one height, so sections of a similar length look best side by side.</p>
   <div id="railItemsStatus" role="status" hidden></div>
   <div id="railItemsList"></div>
   <div class="adx-actions"><select id="railItemsPick" aria-label="Section to add"></select><button type="button" class="btn btn-secondary" id="railItemsAdd">+ Add to the rail</button></div>
-  <div class="adx-actions"><button type="button" class="btn btn-primary" id="railItemsSave">Save sections</button></div>
+  <div class="adx-actions"><button type="button" class="btn btn-primary" id="railItemsSave">Save sections</button><a class="btn btn-secondary" href="/?preview_rail=${rail.id}" target="_blank" rel="noopener">Preview on the homepage (staff only)</a></div>
   <script type="application/json" id="railItemsData">${json(data)}</script>
   <style>${PANEL_STYLE}</style>
   <script nonce="${nonceToken()}">${RAIL_ITEMS_CLIENT}</script>

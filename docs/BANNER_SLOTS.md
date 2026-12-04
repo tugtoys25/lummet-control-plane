@@ -16,6 +16,8 @@ Each place can be limited to **one kind of page** (every page, homepage, content
 ## How staff use it
 - **From the banner:** edit the advertisement, then **Where it shows**: add places, choose location, section, pages or path, width and order, **Save places**.
 - **From a homepage section:** edit the section, then **Banners around this section**: pick an existing banner, or choose **Create a new banner...** (it is created as a draft; open it, add a picture, set it active), for above, below and behind; **Save banners for this section**.
+- **From a page's own editor:** edit a content page, an insight, an update, a brand or an author: the **Banners on this page** card picks (or quick-creates) the banner above the header, below it, and above the footer, for exactly that page. These are slots for that page's path (`/insights/<slug>` etc.) and follow the page if its slug changes; deleting the page removes them.
+- **Usage at a glance:** the Advertisements list shows where each banner is placed ("2 places", "Not placed yet"), the Homepage sections list shows the rail and banners of each section, the Homepage rails list shows how many sections each holds, and the lists of pages, insights, updates, brands and authors show how many banners each carries.
 - Placement field of an advertisement: **Wherever I place it** (reusable) or **Classic: homepage, under the hero** (the old single placement, unchanged and still shown once).
 
 ## Behaviour and safety

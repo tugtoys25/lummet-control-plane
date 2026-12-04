@@ -90,7 +90,7 @@ export const SECTION_BANNERS_CLIENT = String.raw`
   var data = JSON.parse(document.getElementById('sectionBannersData').textContent);
   var status = document.getElementById('sectionBannersStatus');
 ` + COMMON_CLIENT + String.raw`
-  var PLACES = [['section_before', 'Above this section'], ['section_after', 'Below this section'], ['section_background', 'Behind this section (background)']];
+  var PLACES = data.places || [['section_before', 'Above this section'], ['section_after', 'Below this section'], ['section_background', 'Behind this section (background)']];
   var picks = {}; var selects = {};
   function label(b) { return b.name + (b.status === 'active' ? '' : ' — ' + b.status + ', not shown until active'); }
   function option(b) { return el('option', { value: String(b.id), text: label(b) }); }
@@ -104,7 +104,7 @@ export const SECTION_BANNERS_CLIENT = String.raw`
     var link = el('span', { class: 'hint' }); editLink(link, current);
     s.addEventListener('change', function () {
       if (s.value === '__new') {
-        var name = window.prompt('Name of the new banner (staff only, not shown to visitors):', 'Banner ' + (data.sectionKey || ''));
+        var name = window.prompt('Name of the new banner (staff only, not shown to visitors):', 'Banner ' + (data.sectionKey || data.label || ''));
         if (!name || !name.trim()) { s.value = picks[key] || ''; return; }
         post('/cms/advertisements/quick', { name: name.trim() }).then(function (r) {
           if (r.body && r.body.success) {

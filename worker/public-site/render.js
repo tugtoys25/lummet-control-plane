@@ -72,6 +72,7 @@ export async function renderPage(ctx, { template, data = {}, head = "", status =
     banner_above_header: banners.page.above_header,
     banner_below_header: banners.page.below_header,
     banner_above_footer: banners.page.above_footer,
+    preview_notice: data.preview_notice || "",
     has_banners: banners.has || Boolean(data.banner),
     has_rails: template === "home" && Array.isArray(data.sections) && data.sections.some((s) => s.is_rail),
     body_class: bodyClass,

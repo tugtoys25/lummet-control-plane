@@ -88,3 +88,50 @@ export async function purgeSlotsOfAd(env, adId) {
 export async function purgeSlotsOfSection(env, sectionKey) {
   await db(env).prepare("DELETE FROM lummet_banner_slots WHERE target = ? AND location IN ('section_before', 'section_after', 'section_background')").bind(sectionKey).run();
 }
+
+// ---- banners on one specific page (exact path), set from the page's own editor ----------------------------------------------------
+export const PAGE_LOCATIONS = ["above_header", "below_header", "above_footer"];
+const inList = (xs) => xs.map(() => "?").join(",");
+
+/** { above_header: adId, ... } for the slots that name exactly this path. */
+export async function slotsOfPath(env, path) {
+  const { results } = await db(env).prepare(`SELECT location, ad_id FROM lummet_banner_slots WHERE scope = 'path' AND scope_value = ? AND location IN (${inList(PAGE_LOCATIONS)}) ORDER BY sort_order, id`).bind(path, ...PAGE_LOCATIONS).all();
+  const out = {};
+  for (const r of results || []) if (!(r.location in out)) out[r.location] = r.ad_id;
+  return out;
+}
+/** Set (or clear, with null) the banner above the header / below it / above the footer on exactly this path. Slots for other paths are untouched. */
+export async function setPathSlots(env, path, picks) {
+  const stmts = [db(env).prepare(`DELETE FROM lummet_banner_slots WHERE scope = 'path' AND scope_value = ? AND location IN (${inList(PAGE_LOCATIONS)})`).bind(path, ...PAGE_LOCATIONS)];
+  for (const [location, adId] of Object.entries(picks)) if (adId && PAGE_LOCATIONS.includes(location)) stmts.push(db(env).prepare("INSERT INTO lummet_banner_slots (ad_id, location, target, scope, scope_value, width, sort_order) VALUES (?, ?, '', 'path', ?, 'contained', 0)").bind(adId, location, path));
+  await db(env).batch(stmts);
+}
+/** A page's slug changed: its banners follow it. */
+export async function renamePath(env, oldPath, newPath) {
+  await db(env).prepare("UPDATE lummet_banner_slots SET scope_value = ? WHERE scope = 'path' AND scope_value = ?").bind(newPath, oldPath).run();
+}
+export async function purgePath(env, path) {
+  await db(env).prepare("DELETE FROM lummet_banner_slots WHERE scope = 'path' AND scope_value = ?").bind(path).run();
+}
+
+// ---- usage, for the staff lists ---------------------------------------------------------------------------------------------------
+/** Map<adId, number of places> */
+export async function placesPerAd(env) {
+  const { results } = await db(env).prepare("SELECT ad_id, COUNT(*) AS n FROM lummet_banner_slots GROUP BY ad_id").all();
+  return new Map((results || []).map((r) => [r.ad_id, r.n]));
+}
+/** Map<section key or rail key, number of banners above / below / behind it> */
+export async function bannersPerTarget(env) {
+  const { results } = await db(env).prepare("SELECT target, COUNT(*) AS n FROM lummet_banner_slots WHERE target <> '' AND location IN ('section_before', 'section_after', 'section_background') GROUP BY target").all();
+  return new Map((results || []).map((r) => [r.target, r.n]));
+}
+/** Map<exact path, number of banners> */
+export async function bannersPerPath(env) {
+  const { results } = await db(env).prepare("SELECT scope_value, COUNT(*) AS n FROM lummet_banner_slots WHERE scope = 'path' GROUP BY scope_value").all();
+  return new Map((results || []).map((r) => [r.scope_value, r.n]));
+}
+
+/** The slug of a CMS record. `table` is always a table name from cms-resources.js (never request input). */
+export async function slugOfRecord(env, table, id) {
+  return (await db(env).prepare(`SELECT slug FROM ${table} WHERE id = ?`).bind(id).first())?.slug || "";
+}

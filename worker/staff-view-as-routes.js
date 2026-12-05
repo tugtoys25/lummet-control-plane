@@ -11,7 +11,7 @@
 //   GET  /api/platform/customer-access/status                 what the screen needs: flag, time limit, what stays blocked, your rights   (read)
 //   GET  /api/platform/customer-access/customers?q=           users (with their organizations) and organizations                           (read)
 //   GET  /api/platform/customer-access/sessions?limit=        recent support sessions: yours, or everyone's with update                   (read)
-//   POST /api/platform/customer-access/start                  { userId?, organizationId?, reason, allowSensitive? }                       (create)
+//   POST /api/platform/customer-access/start                  { userId?, organizationId?, reason, allowSensitive?, notifyCustomer?, silenceReason? }                       (create)
 //   POST /api/platform/customer-access/sessions/:id/end       { }  ends a live session (your own, or anyone's with update)                (read / update)
 //
 // The start route answers with the customer cookie in Set-Cookie and the page to open in `redirectTo`; the session id itself is never
@@ -41,7 +41,7 @@ export async function handleStaffViewAsRoute(ctx, deps = {}) {
       can(PERMISSION.create), can(PERMISSION.update),
       hasPermission(env, admin, SENSITIVE_PERMISSION.area, SENSITIVE_PERMISSION.resource, SENSITIVE_PERMISSION.action)
     ]);
-    return json({ success: true, data: { ...(await service.startInfo(env, { canSensitive })), canStart, canSeeAll } });
+    return json({ success: true, data: { ...(await service.startInfo(env, { canSensitive, canSilence: isSuperAdmin(admin) || canSeeAll })), canStart, canSeeAll } });
   }
 
   if (method === "GET" && path === `${PREFIX}/customers`) {
@@ -61,12 +61,13 @@ export async function handleStaffViewAsRoute(ctx, deps = {}) {
     const canSensitive = await hasPermission(env, admin, SENSITIVE_PERMISSION.area, SENSITIVE_PERMISSION.resource, SENSITIVE_PERMISSION.action);
     const r = await service.startViewAs(env, {
       admin, userId: b.userId, organizationId: b.organizationId, reason: b.reason, allowSensitive: b.allowSensitive === true, canSensitive,
+      notifyCustomer: b.notifyCustomer !== false, silenceReason: b.silenceReason, canSilence: isSuperAdmin(admin) || (await can(PERMISSION.update)),
       requestId, ipHash, endpoint: path, method
     });
     if (!r.ok) return fail(r);
     const body = {
       success: true, shadow: !!r.shadow, mode: r.mode, minutes: r.minutes, expiresAt: r.expiresAt, redirectTo: r.redirectTo,
-      sensitiveAllowed: !!r.sensitiveAllowed, user: r.user, organization: r.organization, ...(r.impersonationId ? { impersonationId: r.impersonationId } : {})
+      sensitiveAllowed: !!r.sensitiveAllowed, notice: r.notice || null, user: r.user, organization: r.organization, ...(r.impersonationId ? { impersonationId: r.impersonationId } : {})
     };
     return json(body, 200, r.cookie ? { "Set-Cookie": r.cookie } : {});
   }

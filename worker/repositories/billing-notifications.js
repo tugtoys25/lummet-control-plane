@@ -229,3 +229,8 @@ export async function stuckNotificationCount(env) {
   ).bind(MAX_ATTEMPTS).first();
   return r.n;
 }
+
+/** One active customer user with the fields a notice needs (used by the staff support-session notice). */
+export async function getActiveUserForNotice(env, userId) {
+  return env.LUMMET_DB.prepare(`SELECT id, email, full_name, email_verified_at FROM customer_users WHERE id = ? AND status = 'active'`).bind(userId).first();
+}

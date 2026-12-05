@@ -201,7 +201,12 @@ function renderField(field, value, options) {
     <input type="text" name="${field.name}" value="${escapeHtml(val)}" ${field.required ? "required" : ""} />`;
 }
 
-export async function renderCmsForm(env, admin, resourceKey, id, formError, flash = null) {
+// New geo override: the replacement fields of every target are on the form from the start and the target choice shows the right ones
+// (so a hero override can be created in one go). Without script every group stays visible; the server clears the other targets' fields.
+const GEO_TARGET_SCRIPT = `(function(){var sel=document.querySelector('select[name="target"]');if(!sel)return;var boxes=document.querySelectorAll('[data-for-targets]');function apply(){var t=sel.value;boxes.forEach(function(b){b.style.display=(' '+b.getAttribute('data-for-targets')+' ').indexOf(' '+t+' ')<0?'none':'';});}sel.addEventListener('change',apply);apply();})();`;
+
+/** `prefill` (geo overrides only): what the person typed, shown again after a refused save instead of an empty form. */
+export async function renderCmsForm(env, admin, resourceKey, id, formError, flash = null, prefill = null) {
   const config = getCmsResourceConfig(resourceKey);
   const activeKey = activeKeyFor(resourceKey);
   if (!config) return renderShell({ title: "Not found", activeKey, admin, bodyHtml: `<h1>Not found</h1>`, env });
@@ -214,6 +219,11 @@ export async function renderCmsForm(env, admin, resourceKey, id, formError, flas
     }
     record = result.data;
   }
+  if (resourceKey === "geo_overrides" && prefill && typeof prefill === "object") {
+    record = { ...record };
+    for (const f of config.fields) if (!(id && f.lockAfterCreate) && f.name in prefill) record[f.name] = prefill[f.name];
+  }
+  const geoNew = resourceKey === "geo_overrides" && !id;
 
   const optionFields = config.fields.filter((f) => f.type === "resource_select" || f.type === "tenant_select");
   const optionsByField = {};
@@ -222,10 +232,10 @@ export async function renderCmsForm(env, admin, resourceKey, id, formError, flas
   // Fields that belong to one target (a geo override's hero / bar / footer text) show only for that target; a locked field (the target)
   // is shown as text after creation and sent along as a hidden value (the server keeps the stored one).
   const fieldsHtml = config.fields
-    .filter((f) => !f.hidden && (!f.forTargets || (record.target && f.forTargets.includes(record.target))))
+    .filter((f) => !f.hidden && (!f.forTargets || geoNew || (record.target && f.forTargets.includes(record.target))))
     .map((f) => (f.lockAfterCreate && id
       ? `<div class="form-group">${renderField({ ...f, readOnly: true, type: "text" }, (f.optionLabels && f.optionLabels[record[f.name]]) || record[f.name], undefined)}<input type="hidden" name="${f.name}" value="${escapeHtml(String(record[f.name] ?? ""))}" /></div>`
-      : `<div class="form-group">${renderField(f, record[f.name], optionsByField[f.name])}</div>`))
+      : `<div class="form-group"${geoNew && f.forTargets ? ` data-for-targets="${f.forTargets.join(" ")}"` : ""}>${renderField(f, record[f.name], optionsByField[f.name])}</div>`))
     .join("");
 
   const body = `
@@ -241,7 +251,7 @@ export async function renderCmsForm(env, admin, resourceKey, id, formError, flas
       </div>
     </form>
     ${id && resourceKey === "geo_overrides" ? await geoOverrideLinksPanel(env, record) : ""}
-    ${!id && resourceKey === "geo_overrides" ? `<p class="muted">Save first (name, what it replaces and the countries), then open it to fill in the replacement content.</p>` : ""}
+    ${geoNew ? `<script nonce="${nonceToken()}">${GEO_TARGET_SCRIPT}</script><p class="muted">Header and footer links are added after saving: open the override and use “Links shown instead of the default”.</p>` : ""}
     ${id && resourceKey === "advertisements" ? await adSliderPanel(env, record) : ""}
     ${id && resourceKey === "advertisements" ? await adSlotsPanel(env, record) : ""}
     ${id && resourceKey === "homepage_sections" ? await sectionBannersPanel(env, record) : ""}

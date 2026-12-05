@@ -6112,7 +6112,7 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
             errorMessage: result.ok ? null : result.message || result.error, requestId, ipHash
           });
 
-          if (!result.ok) return html(await renderCmsForm(env, admin, cmsNewParams.resource, null, result.message || result.error));
+          if (!result.ok) return html(await renderCmsForm(env, admin, cmsNewParams.resource, null, result.message || result.error, null, form));
           // A new rail opens straight on its own page, where its sections are picked (nothing to type, nothing to look up).
           if (cmsNewParams.resource === "homepage_rails" && result.id) return redirect(`/cms/homepage_rails/${result.id}/edit?flash=Rail+created.+Now+choose+its+sections+below.&flash_type=success`);
           return redirect(`/cms/${cmsNewParams.resource}?flash=Created&flash_type=success`);
@@ -6140,7 +6140,7 @@ async function handleRequest(request, env, ctx, requestId = crypto.randomUUID(),
             errorMessage: result.ok ? null : result.message || result.error, requestId, ipHash
           });
 
-          if (!result.ok) return html(await renderCmsForm(env, admin, cmsEditParams.resource, cmsEditParams.id, result.message || result.error));
+          if (!result.ok) return html(await renderCmsForm(env, admin, cmsEditParams.resource, cmsEditParams.id, result.message || result.error, null, form));
           return redirect(`/cms/${cmsEditParams.resource}?flash=Saved&flash_type=success`);
         }
       }

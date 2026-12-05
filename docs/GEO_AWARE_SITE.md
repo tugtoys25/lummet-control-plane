@@ -87,3 +87,9 @@ Not started: everything in the Next list below.
 - The staff preview of a draft homepage rail (`/?preview_rail=<id>`) shows the default site.
 - The tenant repository is unchanged.
 - Nothing in this pass was executed, including `test/geo-gaps.test.js` and `test/sql-boundary.test.js` (no file gained a direct `.prepare(` call; counted by hand).
+
+## Editor fix (after v4)
+- New override form: the replacement fields of all targets are on the form; a small script (nonce, no inline handlers) shows the group of the chosen target. Without script all groups show and the server clears the fields of the other targets, so nothing breaks.
+- A refused save (new or edit) renders the form again with the typed values (`renderCmsForm(..., prefill)`, geo overrides only). The target of an existing override stays the stored one.
+- Links editor: one card per link (`.gl-row`), fields `l<i>_placement|label|href|show|status|sort|allow|deny` unchanged, so saving is unchanged; blank rows sit in a `<details>` block (open when a part has no links yet).
+- Checked by `test/geo-override-editor.test.js`: each kind of override created the way staff create it (bar, hero, footer, header links) is shown to the right country only, including lowest-order-wins, Except in, and drafts.

@@ -206,6 +206,8 @@
     "CUSTOMER_SESSION_ADMIN": "off",
     // Staff view-as-customer support sessions (migration 0119): off (default), shadow (checks and records a start, opens nothing), on. Also needs the platform / customer_access grant on each staff member who may use it.
     "STAFF_VIEW_AS": "off",
+    // Email the customer when a support session opens: on (default; staff may switch it off for one session with a written reason), always (cannot be switched off) or off (never). Also editable in the staff console under Platform settings.
+    "STAFF_VIEW_AS_NOTIFY": "on",
     "STAFF_VIEW_AS_TTL_MINUTES": "60",
     "CUSTOMER_AUDIT_CSV": "off",
     "CUSTOMER_2FA_ENROLL_PAGE": "off",

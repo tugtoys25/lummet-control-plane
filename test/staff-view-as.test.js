@@ -204,7 +204,7 @@ test('every request is audited with the staff id and the customer id, and blocke
   assert.equal(blocked.status, 403); assert.equal(blocked.json.error, 'support_session_restricted'); assert.equal(blocked.json.code, 'credentials'); assert.match(blocked.json.message, /cannot be changed in a support session/);
   const page = await call(w.e, 'GET', '/app/security/2fa', { cookie: s.cookieHeader });
   assert.equal(page.status, 403); assert.match(page.text, /Two-factor settings cannot be changed/); assert.match(page.headers.get('content-type'), /text\/html/);
-  const rows = await all(w.e, `SELECT action, admin_id, customer_user_id, organization_id, endpoint, method, success, error_message, reason, request_id FROM lummet_audit_logs WHERE action LIKE 'view_as_request%' ORDER BY id`);
+  const rows = await all(w.e, `SELECT action, admin_id, customer_user_id, organization_id, endpoint, method, success, error_message, reason, request_id FROM lummet_audit_logs WHERE action LIKE 'view_as_request%' AND action NOT LIKE 'view_as_request_notice%' ORDER BY id`);
   assert.equal(rows.length, 3);
   for (const r of rows) { assert.equal(r.admin_id, 1); assert.equal(r.customer_user_id, w.ann.userId); assert.equal(r.organization_id, w.ann.organizationId); assert.equal(r.reason, 'ticket 4411 billing question'); assert.ok(r.request_id); }
   assert.deepEqual(rows.map((r) => [r.action, r.success, r.error_message]), [['view_as_request', 1, null], ['view_as_request_blocked', 0, 'credentials'], ['view_as_request_blocked', 0, 'two_factor']]);

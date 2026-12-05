@@ -66,6 +66,9 @@ const TEXT = {
     version_required: "The published release has no version. Publish a complete release first.",
     site_not_active: "That site is not live, so it cannot be redeployed this way.",
     release_not_found: "No release is published for this site's product yet. Publish one first.",
+    notice_required: "Customers are always emailed about support sessions, so the email cannot be switched off. An owner can change this in Platform settings.",
+    silence_not_permitted: "Switching the customer email off needs update access to Customer access.",
+    silence_reason_required: "Write why the customer is not being emailed (at least 5 characters).",
     site_not_probeable: "Only sites that are live or set up can be checked.",
     no_address: "This site has no public address yet.",
     address_not_probeable: "This site's address cannot be checked from here.",
@@ -84,6 +87,15 @@ const TEXT = {
     live: "The site is live.",
     suspended: "The site is suspended. Lift the suspension from the site's own page first.",
     none: ""
+  },
+  notice: {
+    queued: "The customer was emailed that this session opened.",
+    queued_unconfigured: "The customer email is queued, but email sending is not configured yet, so it cannot be delivered until it is.",
+    silenced: "The customer was not emailed, as you chose. Your reason is recorded.",
+    off: "The customer is not emailed about support sessions (a Platform setting).",
+    no_recipient: "Nobody could be emailed: no owner or user has a verified address.",
+    failed: "The email could not be queued. The session is open and this is recorded.",
+    dry_run: ""
   },
   health: {
     healthy: "Answering normally", held: "Answering, but the platform is holding it (maintenance gate)", degraded: "Reachable, but its health page returned an error", down: "Not answering"
@@ -321,6 +333,11 @@ function viewAsPanel(on) {
         <p class="csx-hint">At least 5 characters, for example the ticket number and what you are checking. It is shown to the customer in the banner and saved with the audit record.</p>
         <textarea id="cs-va-reason" rows="2" maxlength="500"${onInput("csVaGate", [])}></textarea>
         <div class="csx-check" id="cs-va-sensitive-wrap" style="display:none"><input type="checkbox" id="cs-va-sensitive" /><label for="cs-va-sensitive">Also allow the blocked sensitive actions in this session (needs the separate sensitive-actions permission).</label></div>
+        <div id="cs-va-notice" style="display:none;margin-top:12px">
+          <p class="csx-hint" id="cs-va-notice-text"></p>
+          <div class="csx-check" id="cs-va-silence-wrap" style="display:none"><input type="checkbox" id="cs-va-silence"${onChange("csVaGate", [])} /><label for="cs-va-silence">Do not email the customer about this session</label></div>
+          <div id="cs-va-silence-reason-wrap" style="display:none"><label class="csx-label" for="cs-va-silence-reason">Why the customer is not being told</label><textarea id="cs-va-silence-reason" rows="2" maxlength="300"${onInput("csVaGate", [])}></textarea></div>
+        </div>
       </div></div>
       <div class="csx-actions"><button class="btn btn-primary" type="button" id="cs-va-btn" disabled${onClick("csVaStart", [])}>Open the dashboard as this customer</button></div>
     </div>
@@ -829,21 +846,35 @@ function csVaLoad() {
 function csVaPicked() {
   csId('cs-va-rest').style.display = ''; csClear(csId('cs-va-out'));
   var i = cs.va.info; csId('cs-va-sensitive-wrap').style.display = i && i.canSensitive ? '' : 'none';
+  var n = i && i.notice, tip = csId('cs-va-notice-text');
+  if (n) {
+    csId('cs-va-notice').style.display = '';
+    tip.textContent = (n.policy === 'always' ? 'The customer is always emailed when a support session opens. This cannot be switched off.'
+      : n.policy === 'off' ? 'Customers are not emailed about support sessions (a Platform setting).'
+      : 'The customer is emailed when this session opens.' + (n.canSilence ? ' You can switch that off for this session if you write why.' : '')) + ' The session also appears in their activity log with your reason.';
+    csId('cs-va-silence-wrap').style.display = n.canSilence ? '' : 'none';
+    if (!n.canSilence) { csId('cs-va-silence').checked = false; }
+  }
   csVaGate();
 }
 function csVaGate() {
   var i = cs.va.info, reason = (csId('cs-va-reason').value || '').trim();
-  csId('cs-va-btn').disabled = !(i && i.enabled && i.canStart && cs.viewas.t && reason.length >= i.reasonMin);
+  var silent = !!(i && i.notice && i.notice.canSilence && csId('cs-va-silence').checked), why = (csId('cs-va-silence-reason').value || '').trim();
+  csId('cs-va-silence-reason-wrap').style.display = silent ? '' : 'none';
+  csId('cs-va-btn').disabled = !(i && i.enabled && i.canStart && cs.viewas.t && reason.length >= i.reasonMin && (!silent || why.length >= i.notice.reasonMin));
 }
 function csVaStart() {
   var t = cs.viewas.t, i = cs.va.info, out = csId('cs-va-out'); if (!t || !i) return;
   var reason = (csId('cs-va-reason').value || '').trim();
-  if (!csAsk('Open ' + t.label + ' as this customer? Everything you do will be recorded under your name.')) return;
+  var silent = !!(i.notice && i.notice.canSilence && csId('cs-va-silence').checked);
+  if (!csAsk('Open ' + t.label + ' as this customer? Everything you do will be recorded under your name.' + (silent ? ' The customer will NOT be emailed.' : ''))) return;
   csId('cs-va-btn').disabled = true;
-  csCall('POST', CA + '/start', { userId: t.userId || '', organizationId: t.organizationId, reason: reason, allowSensitive: !!csId('cs-va-sensitive').checked }).then(function (d) {
+  csCall('POST', CA + '/start', { userId: t.userId || '', organizationId: t.organizationId, reason: reason, allowSensitive: !!csId('cs-va-sensitive').checked, notifyCustomer: !silent, silenceReason: silent ? (csId('cs-va-silence-reason').value || '').trim() : '' }).then(function (d) {
     if (!d.success) { csVaGate(); csFlash(out, 'bad', csErr(d)); return; }
     if (d.shadow) { csVaGate(); csFlash(out, 'ok', 'Dry run complete: nothing was opened.', ['It would have opened ' + (d.user ? d.user.email : 'the customer') + (d.organization ? ' in ' + d.organization.name : '') + '.']); csVaSessions(); return; }
-    csFlash(out, 'ok', 'Opening the customer dashboard...', ['Use "Exit support view" in the red banner to come back here.']);
+    var items = ['Use "Exit support view" in the red banner to come back here.'], nt = d.notice && d.notice.status;
+    if (nt) items.push((nt === 'queued' && d.notice.emailConfigured === false ? CS_TEXT.notice.queued_unconfigured : CS_TEXT.notice[nt]) || '');
+    csFlash(out, 'ok', 'Opening the customer dashboard...', items.filter(Boolean));
     csGo(d.redirectTo || '/app/overview');
   });
 }

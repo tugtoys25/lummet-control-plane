@@ -55,3 +55,19 @@ Passwords and email, two-factor and passkeys (changes), exporting or deleting th
 ## Erasure
 
 `staff_view_as_sessions` is registered in `retention-policy.js` for organization and person erasure. The audit rows follow the existing audit retention.
+
+## Telling the customer (STAFF_VIEW_AS_NOTIFY)
+
+When a support session opens, the organization's owners and the person whose account was opened get one email: who (the support team, no staff name), when it started and ends, the reason staff wrote (the same one the customer's banner shows) and what staff cannot do in it. It goes only to verified, unsuppressed addresses, once per address per session. A missing email provider, no recipient or a queue error never stops the session: it is recorded and the session still opens.
+
+`STAFF_VIEW_AS_NOTIFY` is a managed setting (staff console > Platform settings > Security, or wrangler):
+
+| Value | Meaning |
+|---|---|
+| `on` (default; also for unset or invalid) | The customer is emailed. Staff with **update** access to Customer access, and super admins, may switch the email off for **one session** by ticking "Do not email the customer about this session" and writing why (5 to 300 characters). |
+| `always` | The customer is always emailed. Nobody can switch it off, and the option is not offered. |
+| `off` | The customer is never emailed. |
+
+Every start is audited with one staff-only row (`view_as_request_notice_queued`, `_silenced`, `_skipped`, `_off` or `_failed`). A silenced session keeps its reason in that row. A refused switch-off (no permission, no reason, or policy `always`) opens nothing.
+
+What the setting does not do: it does not hide the session from the customer. The start and end of every support session, with the staff reason, stay in the customer's activity log and the red banner is unchanged, whatever this setting says. Hiding those rows is a separate decision and is not implemented.

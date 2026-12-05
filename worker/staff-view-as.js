@@ -28,6 +28,7 @@
 import { logAudit } from "./audit.js";
 import { hasPermission } from "./rbac.js";
 import * as repo from "./repositories/staff-view-as.js";
+import { noticePolicy, decideNotice, announceSession, SILENCE_REASON_MIN } from "./staff-view-as-notice.js";
 
 export const VIEW_AS_MODES = ["off", "shadow", "on"];
 export const PERMISSION = { area: "platform", resource: "customer_access", read: "read", create: "create", update: "update" };
@@ -131,7 +132,7 @@ async function resolveTarget(env, { userId, organizationId }) {
  * `canSensitive` is the caller's verdict on the separate permission; asking for sensitive actions without it is refused, not downgraded.
  * Every attempt, refused or not, is audited.
  */
-export async function startViewAs(env, { admin, userId, organizationId, reason, allowSensitive = false, canSensitive = false, requestId = null, ipHash = null, endpoint = null, method = null }) {
+export async function startViewAs(env, { admin, userId, organizationId, reason, allowSensitive = false, canSensitive = false, notifyCustomer = true, silenceReason = "", canSilence = false, requestId = null, ipHash = null, endpoint = null, method = null }) {
   const mode = viewAsMode(env);
   if (mode === "off") return { ok: false, status: 404, error: "not_available" };
   const trimmed = cleanReason(reason);
@@ -145,6 +146,9 @@ export async function startViewAs(env, { admin, userId, organizationId, reason, 
   if (!admin || admin.id == null) return refuse(403, "forbidden");
   if (trimmed.length < REASON_MIN || trimmed.length > REASON_MAX) return refuse(422, "reason_required");
   if (allowSensitive && !canSensitive) return refuse(403, "sensitive_not_permitted");
+  // Whether the customer is told (STAFF_VIEW_AS_NOTIFY). Decided up front so a refused silence request opens nothing.
+  const decision = decideNotice({ policy: noticePolicy(env), notifyCustomer, silenceReason, canSilence });
+  if (!decision.ok) return refuse(decision.status, decision.error);
 
   const target = await resolveTarget(env, { userId, organizationId });
   if (!target.ok) return refuse(target.status, target.error, { organizations: target.organizations });
@@ -163,7 +167,7 @@ export async function startViewAs(env, { admin, userId, organizationId, reason, 
 
   if (mode === "shadow") {
     await audit("view_as_start_shadow", true, 200, null, extra);
-    return { ok: true, shadow: true, mode, minutes, expiresAt, redirectTo, ...summary };
+    return { ok: true, shadow: true, mode, minutes, expiresAt, redirectTo, notice: { status: "dry_run" }, ...summary };
   }
 
   const sessionId = crypto.randomUUID();
@@ -173,7 +177,11 @@ export async function startViewAs(env, { admin, userId, organizationId, reason, 
     sensitive: allowSensitive, startedAt: nowIso, expiresAt, ipHash
   });
   await audit("view_as_start", true, 200, null, { ...extra, impersonationId });
-  return { ok: true, shadow: false, mode, impersonationId, cookie: sessionCookie(sessionId, minutes * 60), minutes, expiresAt, redirectTo, sensitiveAllowed: !!allowSensitive, ...summary };
+  const notice = await announceSession(env, {
+    decision, admin, impersonationId, organization: summary.organization, user: summary.user, reason: trimmed, startedAt: nowIso, expiresAt, minutes,
+    sensitive: !!allowSensitive, restrictions: RESTRICTED_RULES.map((r) => r.text), requestId, ipHash, endpoint, method
+  });
+  return { ok: true, shadow: false, mode, impersonationId, cookie: sessionCookie(sessionId, minutes * 60), minutes, expiresAt, redirectTo, sensitiveAllowed: !!allowSensitive, notice, ...summary };
 }
 
 // -----------------------------------------------------
@@ -288,11 +296,12 @@ export async function sweepExpired(env, nowMs = Date.now()) {
 }
 
 /** What the staff screen needs to know before it offers the button. */
-export async function startInfo(env, { canSensitive = false } = {}) {
+export async function startInfo(env, { canSensitive = false, canSilence = false } = {}) {
   const mode = viewAsMode(env);
   return {
     mode, enabled: mode !== "off", dryRun: mode === "shadow", ttlMinutes: ttlMinutes(env), maxOpen: MAX_OPEN_PER_ADMIN,
     reasonMin: REASON_MIN, reasonMax: REASON_MAX, canSensitive: !!canSensitive,
+    notice: { policy: noticePolicy(env), canSilence: !!canSilence && noticePolicy(env) === "on", reasonMin: SILENCE_REASON_MIN },
     restrictions: RESTRICTED_RULES.map((r) => ({ code: r.code, text: r.text }))
   };
 }

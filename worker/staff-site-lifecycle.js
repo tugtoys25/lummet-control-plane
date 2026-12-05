@@ -109,6 +109,45 @@ export async function listForOrganization(env, { organizationId } = {}) {
   return { ok: true, organization: { id: organization.id, name: organization.name }, sites: list };
 }
 
+export const STUCK_MINUTES_DEFAULT = 30;
+export const WAITING_HOURS_DEFAULT = 24;
+const clampInt = (v, min, max, dflt) => { const n = Number.parseInt(v, 10); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : dflt; };
+const utcText = (ms) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+const attentionReason = (status) => (status === "failed" ? "failed" : status === "pending" ? "waiting" : status === "provisioned" ? "not_live" : "stuck");
+
+/**
+ * The morning list: every site, in any organization, that is not where it should be.
+ *   failed    the setup or deploy job failed
+ *   stuck     provisioning / configuring / deploying for longer than `stuckMinutes` (default 30)
+ *   not_live  set up (provisioned) but not live for longer than `stuckMinutes`
+ *   waiting   still "pending" after `waitingHours` (default 24): nobody pressed Set up
+ * Read-only. Failed sites carry the failed step and its error so staff see why before opening the site.
+ */
+export async function needsAttention(env, { stuckMinutes, waitingHours, limit, now = Date.now() } = {}) {
+  const minutes = clampInt(stuckMinutes, 10, 1440, STUCK_MINUTES_DEFAULT);
+  const hours = clampInt(waitingHours, 1, 720, WAITING_HOURS_DEFAULT);
+  const max = clampInt(limit, 1, 100, 50);
+  const cuts = { stuckBefore: utcText(now - minutes * 60000), pendingBefore: utcText(now - hours * 3600000) };
+  const [rows, counted] = await Promise.all([repo.listAttentionRows(env, { ...cuts, limit: max }), repo.countAttentionByStatus(env, cuts)]);
+  const counts = { failed: 0, stuck: 0, not_live: 0, waiting: 0, total: 0 };
+  for (const c of counted) { counts[attentionReason(c.status)] += c.n; counts.total += c.n; }
+  const items = [];
+  for (const r of rows) {
+    // A site nobody set up is aged from when it was created; every other status from when it last changed.
+    const since = Date.parse(`${String(r.status === "pending" ? r.created_at : r.updated_at).replace(" ", "T")}Z`);
+    const item = {
+      id: r.id, name: r.name, status: r.status, reason: attentionReason(r.status), organizationId: r.organization_id, organizationName: r.organization_name || null,
+      product: r.product_name || null, minutesInStatus: Number.isFinite(since) ? Math.max(0, Math.round((now - since) / 60000)) : null, failedStep: null, error: null
+    };
+    if (r.status === "failed") {
+      const job = await jobView(env, await repo.latestJob(env, r.id, PROVISIONING_JOB)) || await jobView(env, await repo.latestJob(env, r.id, DEPLOYMENT_JOB));
+      if (job) { item.failedStep = job.failedStep; item.error = (job.steps.find((x) => x.status === "failed") || {}).error || job.error || null; }
+    }
+    items.push(item);
+  }
+  return { ok: true, counts, items, truncated: counts.total > items.length, thresholds: { stuckMinutes: minutes, waitingHours: hours } };
+}
+
 export async function siteStatus(env, { siteId } = {}) {
   const sid = asId(siteId);
   if (!sid) return { ok: false, status: 422, error: "site_required" };

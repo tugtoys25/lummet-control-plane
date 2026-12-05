@@ -40,3 +40,20 @@ The top of **Sites and status** lists every site, in any organization, that is n
 **Open this customer** loads that organization's sites below, where Set up now, Retry setup, Deploy release and Remove override work as before. The staff organization page also links to the tab ("See its sites and status").
 
 `GET /api/platform/customer-sites/lifecycle/attention?stuckMinutes=&waitingHours=&limit=` (read permission) returns `counts`, `items` and `truncated`. `stuckMinutes` is clamped to 10-1440, `waitingHours` to 1-720 and `limit` to 1-100. Read-only: it changes nothing.
+
+## Live health check ("is it answering right now?")
+
+`worker/site-health.js` reports uptime from recorded status changes; it never contacts a site. **Check now** (on each live or set-up site in Sites and status) and **Check all live sites now** (per organization, at most 10 at a time) make one request to the site's own address and say what came back:
+
+| Result | Meaning |
+|---|---|
+| Answering normally | 2xx or 3xx |
+| Answering, but the platform is holding it | The site sent the maintenance header (`x-lummet-access`), for example a billing hold |
+| Reachable, but its health page returned an error | 4xx |
+| Not answering | 5xx, no answer within 8 seconds, or unreachable |
+
+It probes the same address the deploy health step uses (primary domain, the platform address for hosts inside the control plane's zone, or the customer's own Cloudflare host) on the product line's health path (`/` for casino, `/healthz` for brokerage). Read-only: nothing is stored or audited, no response body is read, no redirect is followed, and only public https hostnames are requested (no IP addresses, `localhost` or internal names). Needs the customer-sites read permission.
+
+`GET /api/platform/customer-sites/lifecycle/health?siteId=` or `?organizationId=`.
+
+Not included: automatic or scheduled probing. A scheduled probe would need a table to keep results and a place to alert, so it is a separate, deliberate step.

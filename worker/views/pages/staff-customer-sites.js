@@ -66,6 +66,9 @@ const TEXT = {
     version_required: "The published release has no version. Publish a complete release first.",
     site_not_active: "That site is not live, so it cannot be redeployed this way.",
     release_not_found: "No release is published for this site's product yet. Publish one first.",
+    site_not_probeable: "Only sites that are live or set up can be checked.",
+    no_address: "This site has no public address yet.",
+    address_not_probeable: "This site's address cannot be checked from here.",
     not_found: "Not found."
   },
   status: {
@@ -81,6 +84,9 @@ const TEXT = {
     live: "The site is live.",
     suspended: "The site is suspended. Lift the suspension from the site's own page first.",
     none: ""
+  },
+  health: {
+    healthy: "Answering normally", held: "Answering, but the platform is holding it (maintenance gate)", degraded: "Reachable, but its health page returned an error", down: "Not answering"
   },
   attn: {
     failed: "Failed", stuck: "Taking too long", not_live: "Set up, not live", waiting: "Never set up",
@@ -295,7 +301,8 @@ function statusPanel(on, canAct) {
     <h2>Sites and status</h2>
     <p class="csx-sub">See where each of a customer's sites is, why one is not live, and carry it forward${canAct ? " with the same Set up, Retry and Deploy actions the customer has" : ""}. ${canAct ? "Every action needs a written reason and is recorded under your name." : "You can look, but running an action needs the create permission."}</p>
     <div class="csx-step"><span class="csx-num">1</span><div class="csx-body">${customerPicker("status", "Pick the organization whose sites you want to see.")}<div id="cs-pick-err-status"></div></div></div>
-    <div class="csx-actions"><button class="btn btn-secondary" type="button" id="cs-st-refresh" style="display:none"${onClick("csStatusLoad", [])}>Refresh</button><span class="csx-hint" style="margin:0" id="cs-st-note"></span></div>
+    <div class="csx-actions"><button class="btn btn-secondary" type="button" id="cs-st-refresh" style="display:none"${onClick("csStatusLoad", [])}>Refresh</button><button class="btn btn-secondary" type="button" id="cs-st-health-all" style="display:none"${onClick("csHealthAll", [])}>Check all live sites now</button><span class="csx-hint" style="margin:0" id="cs-st-note"></span></div>
+    <div id="cs-st-health-out" aria-live="polite" style="margin-top:10px"></div>
     <div id="cs-st-out" aria-live="polite" style="margin-top:10px"></div>
   </div></section>`;
 }
@@ -415,7 +422,7 @@ function csUnpick(panel) {
   if (panel === 'create') csId('cs-create-rest').style.display = 'none';
   if (panel === 'assign') csAssignOptionChanged();
   if (panel === 'viewas') { csId('cs-va-rest').style.display = 'none'; csClear(csId('cs-va-out')); }
-  if (panel === 'status') { clearTimeout(cs.timers.poll); csClear(csId('cs-st-out')); csId('cs-st-refresh').style.display = 'none'; }
+  if (panel === 'status') { clearTimeout(cs.timers.poll); csClear(csId('cs-st-out')); csClear(csId('cs-st-health-out')); csId('cs-st-refresh').style.display = 'none'; csId('cs-st-health-all').style.display = 'none'; }
 }
 function csQuery(panel) {
   var t = cs[panel].t; if (!t) return '';
@@ -614,12 +621,40 @@ function csAttentionLoad() {
   });
 }
 
+/* ---------- live health check ---------- */
+function csHealthText(r) {
+  if (!r.ok) return (r.name ? r.name + ': ' : '') + (CS_TEXT.errors[r.error] || r.error);
+  return (r.name ? r.name + ': ' : '') + (CS_TEXT.health[r.state] || r.state) + ' - ' + (r.statusCode ? 'HTTP ' + r.statusCode : 'no answer') + ' in ' + r.latencyMs + ' ms (' + r.url + ')';
+}
+function csHealthShow(box, r) {
+  csFlash(box, r.ok && r.state === 'healthy' ? 'ok' : r.ok && r.state === 'held' ? 'warn' : 'bad', csHealthText(r));
+}
+function csHealthOne(site, box, btn) {
+  btn.disabled = true; csClear(box); csEl(box, 'div', 'Checking...', 'csx-hint');
+  csCall('GET', CS + '/lifecycle/health?siteId=' + encodeURIComponent(site.id)).then(function (d) {
+    btn.disabled = false; csClear(box);
+    if (!d.success) return csFlash(box, 'bad', csErr(d));
+    csHealthShow(box, d.data.results[0]);
+  });
+}
+function csHealthAll() {
+  var t = cs.status.t, box = csId('cs-st-health-out'); if (!t) return;
+  csClear(box); csEl(box, 'div', 'Checking every live site of this organization...', 'csx-hint');
+  csCall('GET', CS + '/lifecycle/health?organizationId=' + encodeURIComponent(t.organizationId)).then(function (d) {
+    csClear(box);
+    if (!d.success) return csFlash(box, 'bad', csErr(d));
+    if (!d.data.results.length) return csEl(box, 'div', 'This organization has no live sites to check.', 'csx-empty');
+    d.data.results.forEach(function (r) { csHealthShow(csEl(box, 'div'), r); });
+    if (d.data.skipped) csEl(box, 'div', d.data.skipped + ' more live sites were not checked. Use Check now on each.', 'csx-hint');
+  });
+}
+
 /* ---------- sites and status ---------- */
 function csLifeCall(action, body) { return csCall('POST', CS + '/lifecycle/' + action, body); }
 function csStatusLoad() {
   var out = csId('cs-st-out'), t = cs.status.t; clearTimeout(cs.timers.poll);
   if (!t) { csClear(out); return; }
-  csId('cs-st-refresh').style.display = ''; csClear(csId('cs-pick-err-status'));
+  csId('cs-st-refresh').style.display = ''; csId('cs-st-health-all').style.display = ''; csClear(csId('cs-pick-err-status'));
   var first = !cs.status.last || cs.status.last !== t.organizationId;
   if (first) { csClear(out); csEl(out, 'div', 'Loading...', 'csx-hint'); }
   csCall('GET', CS + '/lifecycle?organizationId=' + encodeURIComponent(t.organizationId)).then(function (d) {
@@ -650,6 +685,10 @@ function csRenderSite(out, x) {
     csFlash(csEl(card, 'div'), 'warn', 'Staff lifted for this site: ' + ov.join(' and ') + '.', ['Reason: ' + x.override.reason]);
   }
   [['Setup', x.provisioningJob], ['Deployment', x.deploymentJob]].forEach(function (pair) { if (pair[1]) csRenderJob(card, pair[0], pair[1]); });
+  if (x.status === 'active' || x.status === 'provisioned') {
+    var hrow = csEl(card, 'div', null, 'csx-actions'), hb = csEl(hrow, 'button', 'Check now', 'btn btn-secondary'), hout = csEl(card, 'div');
+    hb.type = 'button'; hb.setAttribute('aria-label', 'Check whether ' + x.name + ' is answering'); hb.addEventListener('click', function () { csHealthOne(x, hout, hb); });
+  }
   if (!CS_CAN.create) return;
   var acts = x.actions || {};
   if (!acts.provision && !acts.retry && !acts.deploy && !x.override) return;

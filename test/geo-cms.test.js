@@ -247,7 +247,7 @@ describe('screens and deletion', () => {
     const list = await (await call('GET', '/cms/geo_overrides')).text(); assert.match(list, /Check a country/); assert.match(list, /DE header/);
     const h = await (await call('GET', `/cms/geo_overrides/${header}/edit`)).text(); assert.match(h, /Copy current links/); assert.match(h, new RegExp(PLACEMENT_LABELS.header)); assert.match(h, /name="count"/);
     const b = await (await call('GET', `/cms/geo_overrides/${bar}/edit`)).text(); assert.ok(!/Copy current links/.test(b)); assert.match(b, /name="announce_text"/); assert.ok(!/name="hero_title"/.test(b));
-    assert.match(await (await call('GET', '/cms/geo_overrides/new')).text(), /Save first/);
+    const fresh = await (await call('GET', '/cms/geo_overrides/new')).text(); assert.match(fresh, /after saving/); assert.match(fresh, /name="hero_title"/); assert.match(fresh, /data-for-targets="hero"/);
   });
   test('the navigation lists Geo overrides', async () => {
     const { call } = await setup(); assert.match(await (await call('GET', '/cms/geo_overrides')).text(), /href="\/cms\/geo_overrides"/);

@@ -43,3 +43,25 @@ export async function recentStatusEvents(env, siteId, limit = 5) {
   ).bind(siteId, limit).all();
   return r.results || [];
 }
+
+// Sites that are not where they should be, across every organization. "Stuck" and "set up but not live" are judged by how long the
+// row has sat in that status (sites.updated_at moves on every status change); the cut-offs arrive as UTC "YYYY-MM-DD HH:MM:SS" text.
+const ATTENTION_WHERE = `s.status != 'deleted' AND (
+    s.status = 'failed'
+    OR (s.status IN ('provisioning', 'configuring', 'deploying', 'provisioned') AND s.updated_at < ?)
+    OR (s.status = 'pending' AND s.created_at < ?))`;
+
+export async function listAttentionRows(env, { stuckBefore, pendingBefore, limit }) {
+  const r = await env.LUMMET_DB.prepare(
+    `SELECT s.id, s.organization_id, s.name, s.status, s.tenant_id, s.created_at, s.updated_at, p.name AS product_name, o.name AS organization_name
+       FROM sites s JOIN products p ON p.id = s.product_id LEFT JOIN organizations o ON o.id = s.organization_id
+      WHERE ${ATTENTION_WHERE}
+      ORDER BY CASE s.status WHEN 'failed' THEN 0 WHEN 'pending' THEN 3 WHEN 'provisioned' THEN 2 ELSE 1 END, s.updated_at ASC LIMIT ?`
+  ).bind(stuckBefore, pendingBefore, limit).all();
+  return r.results || [];
+}
+
+export async function countAttentionByStatus(env, { stuckBefore, pendingBefore }) {
+  const r = await env.LUMMET_DB.prepare(`SELECT s.status AS status, COUNT(*) AS n FROM sites s WHERE ${ATTENTION_WHERE} GROUP BY s.status`).bind(stuckBefore, pendingBefore).all();
+  return r.results || [];
+}

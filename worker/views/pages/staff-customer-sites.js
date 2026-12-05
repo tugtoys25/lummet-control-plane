@@ -82,6 +82,11 @@ const TEXT = {
     suspended: "The site is suspended. Lift the suspension from the site's own page first.",
     none: ""
   },
+  attn: {
+    failed: "Failed", stuck: "Taking too long", not_live: "Set up, not live", waiting: "Never set up",
+    failed_detail: "Failed", stuck_detail: "Has been {status} for {age}.", not_live_detail: "Set up {age} ago but never put live.", waiting_detail: "Created {age} ago and nobody has pressed Set up.",
+    none: "Nothing needs attention. Every site is live or still within its normal time."
+  },
   lifeBlockers: {
     billing_restricted: "The organization's billing blocks changes. Tick the billing override to go ahead for this site.",
     site_limit: "The organization is past its plan's site limit. Tick the site limit override to go ahead for this site.",
@@ -281,6 +286,12 @@ function statusPanel(on, canAct) {
   return `
   <section class="csx-panel${on ? " is-on" : ""}" id="cs-panel-status" role="tabpanel">
   <div class="csx-card">
+    <h2>Needs attention</h2>
+    <p class="csx-sub">Every site, in any organization, that failed, is taking too long, was set up but never went live, or was created and never set up. Failed sites come first.</p>
+    <div class="csx-actions"><button class="btn btn-secondary" type="button" id="cs-attn-refresh"${onClick("csAttentionLoad", [])}>Refresh the list</button><span class="csx-hint" style="margin:0" id="cs-attn-note"></span></div>
+    <div id="cs-attn-out" aria-live="polite" style="margin-top:10px"></div>
+  </div>
+  <div class="csx-card">
     <h2>Sites and status</h2>
     <p class="csx-sub">See where each of a customer's sites is, why one is not live, and carry it forward${canAct ? " with the same Set up, Retry and Deploy actions the customer has" : ""}. ${canAct ? "Every action needs a written reason and is recorded under your name." : "You can look, but running an action needs the create permission."}</p>
     <div class="csx-step"><span class="csx-num">1</span><div class="csx-body">${customerPicker("status", "Pick the organization whose sites you want to see.")}<div id="cs-pick-err-status"></div></div></div>
@@ -344,7 +355,7 @@ function csTab(name) {
   if (name === 'history') csHistory('');
   if (name === 'viewas') csVaLoad();
   if (name !== 'status') clearTimeout(cs.timers.poll);
-  if (name === 'status' && cs.status.t) csStatusLoad();
+  if (name === 'status') { csAttentionLoad(); if (cs.status.t) csStatusLoad(); }
 }
 
 /* ---------- customer picker (both tabs) ---------- */
@@ -573,6 +584,36 @@ function csAfterCreate(out, d, name, reason, t) {
   see.addEventListener('click', function () { csTab('status'); csPick('status', t); });
 }
 
+/* ---------- needs attention (all organizations) ---------- */
+function csAge(minutes) {
+  if (minutes === null || minutes === undefined) return 'a while';
+  if (minutes < 90) return minutes + ' minutes';
+  if (minutes < 2880) return Math.round(minutes / 60) + ' hours';
+  return Math.round(minutes / 1440) + ' days';
+}
+function csAttentionLoad() {
+  var out = csId('cs-attn-out'), note = csId('cs-attn-note');
+  csClear(out); csEl(out, 'div', 'Loading...', 'csx-hint'); note.textContent = '';
+  csCall('GET', CS + '/lifecycle/attention').then(function (d) {
+    csClear(out);
+    if (!d.success) return csFlash(out, 'bad', csErr(d));
+    var c = d.data.counts, list = d.data.items || [];
+    if (!list.length) return csEl(out, 'div', CS_TEXT.attn.none, 'csx-empty');
+    note.textContent = [c.failed ? c.failed + ' failed' : '', c.stuck ? c.stuck + ' taking too long' : '', c.not_live ? c.not_live + ' not live' : '', c.waiting ? c.waiting + ' never set up' : ''].filter(Boolean).join(', ') + (d.data.truncated ? ' (showing the first ' + list.length + ')' : '');
+    list.forEach(function (x) {
+      var card = csEl(out, 'div', null, 'csx-site'), head = csEl(card, 'div', null, 'csx-site-head');
+      csEl(head, 'strong', x.name + ' - ' + (x.organizationName || x.organizationId));
+      csEl(head, 'span', CS_TEXT.attn[x.reason] || x.reason, 'csx-badge ' + (x.reason === 'failed' ? 'bad' : 'warn'));
+      var detail = x.reason === 'failed'
+        ? 'Failed' + (x.failedStep ? ' at "' + (CS_TEXT.steps[x.failedStep] || x.failedStep) + '"' : '') + (x.error ? ': ' + x.error : '') + '.'
+        : (CS_TEXT.attn[x.reason + '_detail'] || '').replace('{status}', (CS_TEXT.status[x.status] || x.status).toLowerCase()).replace('{age}', csAge(x.minutesInStatus));
+      csEl(card, 'div', detail, 'csx-hint');
+      var row = csEl(card, 'div', null, 'csx-actions'), open = csEl(row, 'button', 'Open this customer', 'btn'); open.type = 'button';
+      open.addEventListener('click', function () { csPick('status', { organizationId: x.organizationId, userId: '', label: x.organizationName || x.organizationId }); });
+    });
+  });
+}
+
 /* ---------- sites and status ---------- */
 function csLifeCall(action, body) { return csCall('POST', CS + '/lifecycle/' + action, body); }
 function csStatusLoad() {
@@ -631,7 +672,7 @@ function csRenderSite(out, x) {
         if (!r.success) return csFlash(res, 'bad', csErr(r));
         cs.status.draft[x.id] = '';
         csFlash(res, 'ok', action === 'override/clear' ? 'The override is removed.' : 'Started. This page refreshes by itself.');
-        cs.status.poll = 0; setTimeout(csStatusLoad, 800);
+        cs.status.poll = 0; setTimeout(csStatusLoad, 800); setTimeout(csAttentionLoad, 1200);
       });
     });
   }
@@ -820,6 +861,7 @@ var CS_PREFILL = __PREFILL__;
   var t = '__TAB__';
   if (t === 'history') csHistory('');
   if (t === 'viewas') csVaLoad();
+  if (t === 'status') csAttentionLoad();
   // Opened from a staff organization page: the organization is already chosen (create, assign and view-as pick the same way a search result does).
   if (CS_PREFILL && (t === 'create' || t === 'assign' || t === 'viewas' || t === 'status') && csId('cs-picked-' + t)) csPick(t, { organizationId: CS_PREFILL.organizationId, userId: '', label: CS_PREFILL.label });
 })();

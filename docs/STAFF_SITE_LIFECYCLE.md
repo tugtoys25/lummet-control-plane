@@ -25,3 +25,18 @@ The screen tab and a "Provision now" button on the create result, the permission
 ## Screen
 
 Customer sites > **Sites and status** (needs the `customer_sites` read grant; the action buttons need create). Pick an organization to see each site's state, the failed step with its error, what blocks it, any staff override, and the one next step. **Set up now**, **Retry setup**, **Deploy release** and **Remove override** each ask for a written reason. After **Create site** the screen offers **Set up now** straight away. While a site is being worked on the list refreshes by itself every few seconds.
+
+## Needs attention (all organizations)
+
+The top of **Sites and status** lists every site, in any organization, that is not where it should be, failed sites first:
+
+| Reason | Meaning |
+|---|---|
+| Failed | The setup or deploy job failed. The failed step and its error are shown. |
+| Taking too long | Provisioning, configuring or deploying for more than 30 minutes. |
+| Set up, not live | Set up (provisioned) more than 30 minutes ago but never put live. |
+| Never set up | Still `pending` after 24 hours: nobody pressed Set up. |
+
+**Open this customer** loads that organization's sites below, where Set up now, Retry setup, Deploy release and Remove override work as before. The staff organization page also links to the tab ("See its sites and status").
+
+`GET /api/platform/customer-sites/lifecycle/attention?stuckMinutes=&waitingHours=&limit=` (read permission) returns `counts`, `items` and `truncated`. `stuckMinutes` is clamped to 10-1440, `waitingHours` to 1-720 and `limit` to 1-100. Read-only: it changes nothing.

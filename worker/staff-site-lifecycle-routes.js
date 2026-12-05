@@ -2,6 +2,7 @@
 // runs inside the authenticated staff section of worker/index.js; the only new wiring in index.js is handing it dispatchJob.
 //
 //   GET  /api/platform/customer-sites/lifecycle?organizationId=|siteId=   status of an organization's sites, or of one site      (read)
+//   GET  /api/platform/customer-sites/lifecycle/attention?stuckMinutes=&waitingHours=&limit=   every failed / stuck / not-live site, all organizations (read)
 //   POST /api/platform/customer-sites/lifecycle/provision                 { siteId, reason, overrideLimit?, bypassBilling? }     (create)
 //   POST /api/platform/customer-sites/lifecycle/retry                     { siteId, reason, overrideLimit?, bypassBilling? }     (create)
 //   POST /api/platform/customer-sites/lifecycle/deploy                    { siteId, reason, bypassBilling? }                     (create)
@@ -19,6 +20,11 @@ export async function handleStaffSiteLifecycleRoute(ctx, deps = {}, helpers = {}
   const service = deps.staffSiteLifecycle || svc;
   const fail = (r) => json({ success: false, error: r.error, ...(r.currentStatus ? { currentStatus: r.currentStatus } : {}), ...(r.message ? { message: r.message } : {}), ...(r.reasonCode ? { reasonCode: r.reasonCode } : {}), ...(r.limit !== undefined ? { limit: r.limit } : {}) }, r.status || 400);
   const dispatch = async (jobId) => { if (jobId && typeof ctx.dispatchJob === "function") { try { await ctx.dispatchJob(jobId); } catch (_) { /* the maintenance sweep starts a job that was never started */ } } };
+
+  if (method === "GET" && path === `${LIFECYCLE_PREFIX}/attention`) {
+    const r = await service.needsAttention(env, { stuckMinutes: url.searchParams.get("stuckMinutes"), waitingHours: url.searchParams.get("waitingHours"), limit: url.searchParams.get("limit") });
+    return json({ success: true, data: { counts: r.counts, items: r.items, truncated: r.truncated, thresholds: r.thresholds } });
+  }
 
   if (method === "GET" && path === LIFECYCLE_PREFIX) {
     const siteId = url.searchParams.get("siteId") || "";

@@ -2,6 +2,7 @@
 // runs inside the authenticated staff section of worker/index.js; the only new wiring in index.js is handing it dispatchJob.
 //
 //   GET  /api/platform/customer-sites/lifecycle?organizationId=|siteId=   status of an organization's sites, or of one site      (read)
+//   GET  /api/platform/customer-sites/lifecycle/health?siteId=|organizationId=   probe the live site(s) now: healthy / held / degraded / down (read)
 //   GET  /api/platform/customer-sites/lifecycle/attention?stuckMinutes=&waitingHours=&limit=   every failed / stuck / not-live site, all organizations (read)
 //   POST /api/platform/customer-sites/lifecycle/provision                 { siteId, reason, overrideLimit?, bypassBilling? }     (create)
 //   POST /api/platform/customer-sites/lifecycle/retry                     { siteId, reason, overrideLimit?, bypassBilling? }     (create)
@@ -10,6 +11,7 @@
 //
 // Every write goes through logAudit (staff id, the organization touched, the written reason, which overrides were used).
 import * as svc from "./staff-site-lifecycle.js";
+import * as healthSvc from "./staff-site-health.js";
 
 export const LIFECYCLE_PREFIX = "/api/platform/customer-sites/lifecycle";
 
@@ -20,6 +22,15 @@ export async function handleStaffSiteLifecycleRoute(ctx, deps = {}, helpers = {}
   const service = deps.staffSiteLifecycle || svc;
   const fail = (r) => json({ success: false, error: r.error, ...(r.currentStatus ? { currentStatus: r.currentStatus } : {}), ...(r.message ? { message: r.message } : {}), ...(r.reasonCode ? { reasonCode: r.reasonCode } : {}), ...(r.limit !== undefined ? { limit: r.limit } : {}) }, r.status || 400);
   const dispatch = async (jobId) => { if (jobId && typeof ctx.dispatchJob === "function") { try { await ctx.dispatchJob(jobId); } catch (_) { /* the maintenance sweep starts a job that was never started */ } } };
+
+  // Is it answering right now? One on-demand request to the site's own address. Read-only, nothing is stored (staff-site-health.js).
+  if (method === "GET" && path === `${LIFECYCLE_PREFIX}/health`) {
+    const health = deps.staffSiteHealth || healthSvc;
+    const siteId = url.searchParams.get("siteId") || "";
+    if (siteId) { const r = await health.checkSite(env, { siteId }); return r.ok ? json({ success: true, data: { results: [r] } }) : fail(r); }
+    const r = await health.checkOrganization(env, { organizationId: url.searchParams.get("organizationId") || "" });
+    return r.ok ? json({ success: true, data: { results: r.results, skipped: r.skipped } }) : fail(r);
+  }
 
   if (method === "GET" && path === `${LIFECYCLE_PREFIX}/attention`) {
     const r = await service.needsAttention(env, { stuckMinutes: url.searchParams.get("stuckMinutes"), waitingHours: url.searchParams.get("waitingHours"), limit: url.searchParams.get("limit") });
